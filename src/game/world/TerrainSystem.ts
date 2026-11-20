@@ -29,10 +29,32 @@ export class TerrainSystem {
   readonly mesh: THREE.Mesh;
   readonly mountainsMesh: THREE.Mesh;
   readonly opts: TerrainOptions;
+  readonly mainRoad: THREE.CatmullRomCurve3;
+  readonly branchRoad: THREE.CatmullRomCurve3;
   private heights: Float32Array; // (segments+1)^2 grid of heights
+  private roadSamples: Float32Array; // flattened (x,z) samples of both roads
 
   constructor(opts: Partial<TerrainOptions> = {}) {
     this.opts = { ...DEFAULT_TERRAIN, ...opts };
+
+    // Spec §7.1: winding main road and branch to the bridge. Pre-sampling
+    // keeps the per-vertex road-distance queries used below cheap.
+    this.mainRoad = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 38),
+      new THREE.Vector3(2, 0, 18),
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(-4, 0, -18),
+      new THREE.Vector3(-2, 0, -36),
+      new THREE.Vector3(0, 0.4, -52),
+    ], false, 'centripetal');
+    this.branchRoad = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(2, 0, 6),
+      new THREE.Vector3(12, 0, 2),
+      new THREE.Vector3(18, 0.8, -2),
+      new THREE.Vector3(28, 0.2, -8),
+    ], false, 'centripetal');
+    this.roadSamples = this.sampleCurveXZ([this.mainRoad, this.branchRoad], 56);
+
     const { size, segments } = this.opts;
     const geo = new THREE.PlaneGeometry(size, size, segments, segments);
     geo.rotateX(-Math.PI / 2); // XZ plane, Y up
@@ -101,7 +123,7 @@ export class TerrainSystem {
     h *= clamp(distFromCenter / (size * 0.45), 0.2, 1);
 
     // River channel: a gentle sine-winding curve running along Z.
-    const riverCenter = Math.sin(z * 0.045) * 7.5;
+    const riverCenter = this.riverCenterAt(z);
     const dRiver = Math.abs(x - riverCenter);
     if (dRiver < riverHalfWidth) {
       const t = 1 - dRiver / riverHalfWidth; // 1 at center, 0 at bank
@@ -125,51 +147,74 @@ export class TerrainSystem {
     h = lerp(h, Math.max(h, 1.4), plateau * 0.75);
 
     // Village road leveling: slightly flatten along the village thoroughfare.
-    const roadDist = this.villageRoadDistance(x, z);
-    if (roadDist < 2.5) {
-      const roadBlend = 1 - roadDist / 2.5;
+    const roadDist = this.roadDistanceAt(x, z);
+    if (roadDist < 3.0) {
+      const roadBlend = 1 - roadDist / 3.0;
       h = lerp(h, 0.45 + (z * 0.01), roadBlend * 0.25);
     }
 
     return h;
   }
 
-  /** Distance to the winding village dirt road. */
-  private villageRoadDistance(x: number, z: number): number {
-    // Road segments: Bridge (0, 0) -> Village Gate (14, 6) -> Village Center (18, -10) -> Shrine (14, -22)
-    const seg1 = this.distToSegment(x, z, 0, 0, 14, 6);
-    const seg2 = this.distToSegment(x, z, 14, 6, 18, -10);
-    const seg3 = this.distToSegment(x, z, 18, -10, 14, -22);
-    const seg4 = this.distToSegment(x, z, 14, 6, 6, -2); // Path to campfire
-    return Math.min(seg1, seg2, seg3, seg4);
+  /** Flatten the given curves into interleaved (x,z) samples for fast queries. */
+  private sampleCurveXZ(curves: THREE.CatmullRomCurve3[], perCurve: number): Float32Array {
+    const out = new Float32Array(curves.length * perCurve * 2);
+    const v = new THREE.Vector3();
+    let k = 0;
+    for (const curve of curves) {
+      for (let i = 0; i < perCurve; i++) {
+        curve.getPoint(i / (perCurve - 1), v);
+        out[k++] = v.x;
+        out[k++] = v.z;
+      }
+    }
+    return out;
   }
 
-  private distToSegment(px: number, pz: number, x1: number, z1: number, x2: number, z2: number): number {
-    const dx = x2 - x1;
-    const dz = z2 - z1;
-    const lenSq = dx * dx + dz * dz;
-    if (lenSq === 0) return Math.hypot(px - x1, pz - z1);
-    const t = clamp(((px - x1) * dx + (pz - z1) * dz) / lenSq, 0, 1);
-    const projX = x1 + t * dx;
-    const projZ = z1 + t * dz;
-    return Math.hypot(px - projX, pz - projZ);
+  /** Distance in meters to the nearest point on the main road or its branch. */
+  private roadDistanceAt(x: number, z: number): number {
+    let best = Infinity;
+    const s = this.roadSamples;
+    for (let i = 0; i < s.length; i += 2) {
+      const dx = x - s[i]!;
+      const dz = z - s[i + 1]!;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < best) best = d2;
+    }
+    return Math.sqrt(best);
+  }
+
+  /**
+   * Spec §8.2 splat weight: 0 on compacted dirt, 1 in grass, with a noisy
+   * ragged edge. Shared by the vertex-color painter and grass placement so
+   * tufts never sprout on the road itself.
+   */
+  roadWeightAt(x: number, z: number): number {
+    const dist = this.roadDistanceAt(x, z) + (fbm2(x * 0.09, z * 0.09, 2, this.opts.seed + 17) - 0.5) * 0.8;
+    return THREE.MathUtils.smoothstep(dist, 2.2, 3.8);
+  }
+
+  /** Centerline X of the carved river channel at a given Z (kept in sync with WaterSystem). */
+  riverCenterAt(z: number): number {
+    return Math.sin(z * 0.045) * 7.5;
   }
 
   private paintVertexColors(geo: THREE.PlaneGeometry): void {
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
 
-    // Studio Ghibli lush color palette
-    const grassSun = new THREE.Color(0x6cae44);   // vibrant sunlit warm green
-    const grassMid = new THREE.Color(0x4f8b38);   // balanced meadow green
-    const grassShade = new THREE.Color(0x386b2c); // deep emerald shadow
-    const pathDirt = new THREE.Color(0x8a6842);   // warm packed village road earth
-    const pathPebble = new THREE.Color(0x6b563c); // darker road rut / stone edge
+    // Ghibli golden-hour palette (spec §1.1/§2): warm ochre road, olive grass.
+    const grassSun = new THREE.Color(0x6b8e3d);   // lit olive-emerald
+    const grassMid = new THREE.Color(0x587a30);   // meadow midtone
+    const grassShade = new THREE.Color(0x436129); // shaded olive
+    const pathDirt = new THREE.Color(0xc89d6c);   // compacted ochre center
+    const pathEdge = new THREE.Color(0x9e7850);   // worn path edge
     const paddyShoot = new THREE.Color(0x79bc49); // bright rice paddy sprout green
     const paddyMud = new THREE.Color(0x513d2b);   // dark terraced clay bund
     const sand = new THREE.Color(0xd2bc91);       // golden river sand
-    const rock = new THREE.Color(0x81878e);       // cliff slate rock
-    const clearing = new THREE.Color(0x93714a);   // campfire / bench packed earth
+    const rock = new THREE.Color(0x7a766e);       // river-stone grey
+    const rockMoss = new THREE.Color(0x4e6338);   // moss tint on stone faces
+    const clearing = new THREE.Color(0x8a6842);   // campfire / bench packed earth
     const tmp = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
@@ -177,8 +222,8 @@ export class TerrainSystem {
       const z = pos.getZ(i);
       const h = pos.getY(i);
       const slope = this.slopeAt(x, z);
-      const roadDist = this.villageRoadDistance(x, z);
-      const bankDist = Math.abs(x - Math.sin(z * 0.045) * 7.5);
+      const roadW = this.roadWeightAt(x, z);
+      const bankDist = Math.abs(x - this.riverCenterAt(z));
       const clearingDist = Math.min(
         Math.hypot(x - 6, z + 2),   // campfire clearing
         Math.hypot(x - 8.5, z + 1), // bench overlook
@@ -186,22 +231,22 @@ export class TerrainSystem {
 
       if (h < -0.55) {
         // Submerged riverbed
-        tmp.copy(sand).lerp(pathPebble, 0.3);
+        tmp.copy(sand).lerp(pathEdge, 0.3);
       } else if (slope > 0.72) {
-        // Steep rocky bluffs
-        tmp.copy(rock);
+        // Steep rocky bluffs, with moss creeping across some faces (§2.2).
+        const moss = clamp((fbm2(x * 0.11, z * 0.11, 2, this.opts.seed + 5) - 0.45) * 2, 0, 0.6);
+        tmp.copy(rock).lerp(rockMoss, moss);
       } else if (clearingDist < 2.1) {
         // Warm packed-earth clearing around the campfire and bench.
         const edge = clearingDist / 2.1;
         tmp.copy(clearing).lerp(pathDirt, (Math.sin(x * 2.4 + z * 1.7) + 1) * 0.18);
         if (edge > 0.7) tmp.lerp(grassMid, (edge - 0.7) / 0.3);
-      } else if (roadDist < 1.7) {
-        // Village dirt road with soft blend at edges
-        const edge = roadDist / 1.7;
-        tmp.copy(pathDirt).lerp(pathPebble, (Math.sin(x * 2 + z * 2) + 1) * 0.2);
-        if (edge > 0.6) {
-          tmp.lerp(grassMid, (edge - 0.6) / 0.4);
-        }
+      } else if (roadW < 0.85) {
+        // 4.5–6m winding dirt road: ochre center fading through a worn edge
+        // into grass. roadW is 0 on dirt and 1 in grass (spec §8.2).
+        const centerMix = clamp(this.roadDistanceAt(x, z) / 3.4, 0, 1);
+        tmp.copy(pathDirt).lerp(pathEdge, centerMix * 0.85);
+        if (roadW > 0) tmp.lerp(grassMid, roadW);
       } else if (x < -10 && z > -15 && z < 45 && h > 0.2 && h < 6.5) {
         // Rice terrace area: step floors are bright green, rims are darker mud
         const stepFrac = (h % 0.85) / 0.85;
@@ -284,8 +329,7 @@ export class TerrainSystem {
   }
 
   private nearRiver(x: number, z: number, pad: number): boolean {
-    const riverCenter = Math.sin(z * 0.045) * 7.5;
-    return Math.abs(x - riverCenter) < this.opts.riverHalfWidth + pad;
+    return Math.abs(x - this.riverCenterAt(z)) < this.opts.riverHalfWidth + pad;
   }
 
   private slopeAt(x: number, z: number): number {

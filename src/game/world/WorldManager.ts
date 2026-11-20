@@ -47,6 +47,7 @@ export class WorldManager {
 
   update(elapsed: number): void {
     this.water.update(elapsed);
+    this.vegetation.update(elapsed); // grass sway + falling petals
   }
 
   dispose(): void {

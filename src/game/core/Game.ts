@@ -102,9 +102,9 @@ export class Game {
     this.composer.addPass(renderPass);
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(container.clientWidth, container.clientHeight),
-      0.08,
+      0.3,
       0.4,
-      1.05,
+      0.85,
     );
     this.composer.addPass(bloom);
     const fxaa = new ShaderPass(FXAAShader);
@@ -257,23 +257,28 @@ export class Game {
       },
     });
 
-    // Peaceful NPCs: 5 distinct villager archetypes from Image 4
+    // Peaceful NPCs: 5 villager archetypes placed per npc.md §2.
     const npcRng = new Rng(4242);
-    const villageCenter = this.worldManager.village.group.position;
-    const npcDefs: Array<{ name: string; role: NPCRole; dx: number; dz: number }> = [
-      { name: 'Mika', role: 'maiden', dx: 3, dz: 4 },
-      { name: 'Jiro', role: 'elder-man', dx: -5, dz: -2 },
-      { name: 'Kashi', role: 'elder-woman', dx: 5, dz: -3 },
-      { name: 'Haru', role: 'child', dx: -8, dz: 6 },
-      { name: 'Devan', role: 'farmer', dx: 8, dz: 7 },
+    // `y: null` means settle onto the terrain; explicit y is the spec spawn height.
+    const npcDefs: Array<{
+      name: string;
+      role: NPCRole;
+      x: number;
+      y: number | null;
+      z: number;
+      wanderRadius: number;
+    }> = [
+      { name: 'Aoi', role: 'maiden', x: 8, y: 0.2, z: 4, wanderRadius: 4.5 }, // flower garden
+      { name: 'Hiroshi', role: 'elder-man', x: -5, y: null, z: -20, wanderRadius: 3.5 }, // bridge/pagoda path
+      { name: 'Yuki', role: 'elder-woman', x: 15, y: null, z: -9, wanderRadius: 3.0 }, // tea house west road
+      { name: 'Haru', role: 'child', x: 1, y: 0, z: 4, wanderRadius: 2.5 }, // plaza/campfire
+      { name: 'Devan', role: 'farmer', x: -10, y: 0.2, z: -16, wanderRadius: 5.0 }, // rice/vegetable patch
     ];
     for (const def of npcDefs) {
-      const posX = villageCenter.x + def.dx;
-      const posZ = villageCenter.z + def.dz;
-      const y = this.worldManager.heightAt(posX, posZ);
+      const y = def.y ?? this.worldManager.heightAt(def.x, def.z);
       const npc = new NPC(
-        { name: def.name, role: def.role, wanderRadius: 4.5, seed: npcRng.int(0, 9999) },
-        new THREE.Vector3(posX, y, posZ),
+        { name: def.name, role: def.role, wanderRadius: def.wanderRadius, seed: npcRng.int(0, 9999) },
+        new THREE.Vector3(def.x, y, def.z),
       );
       this.npcs.push(npc);
       scene.add(npc.group);

@@ -16,10 +16,10 @@ export class Lighting {
   private readonly sunDirScratch = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, renderer?: THREE.WebGLRenderer) {
-    this.hemi = new THREE.HemisphereLight(0xbfd8e0, 0x4a6b3a, 0.9);
+    this.hemi = new THREE.HemisphereLight(0x8faadc, 0x5e5240, 0.9);
     scene.add(this.hemi);
 
-    this.sun = new THREE.DirectionalLight(0xfff1d0, 2.2);
+    this.sun = new THREE.DirectionalLight(0xffcc88, 2.6);
     this.sun.position.set(20, 30, 10);
     this.target = new THREE.Object3D();
     scene.add(this.target);
@@ -37,13 +37,14 @@ export class Lighting {
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 120;
-    const s = 34;
+    // Tight frustum around the followed player/village centre (§1.2).
+    const s = 28;
     this.sun.shadow.camera.left = -s;
     this.sun.shadow.camera.right = s;
     this.sun.shadow.camera.top = s;
     this.sun.shadow.camera.bottom = -s;
-    this.sun.shadow.bias = -0.0003;
-    this.sun.shadow.normalBias = 0.035;
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.02;
     scene.add(this.sun);
 
     if (renderer) {
@@ -81,12 +82,12 @@ export class Lighting {
       this.fill.color.setHex(0xffe4c8);
       this.fill.intensity = 0.36;
     } else if (height > -0.05) {
-      // Golden hour: honey-amber sun, rose-lavender sky, warm soil bounce.
-      this.sun.color.setHex(0xffbc74);
-      this.sun.intensity = 1.78;
-      this.hemi.intensity = 0.64;
-      this.hemi.color.setHex(0xffd4ba);
-      this.hemi.groundColor.setHex(0x775b42);
+      // Golden hour: warm amber key + cool lavender sky fill (§1.1, §1.3).
+      this.sun.color.setHex(0xffcc88);
+      this.sun.intensity = 2.6;
+      this.hemi.intensity = 0.9;
+      this.hemi.color.setHex(0x8faadc);
+      this.hemi.groundColor.setHex(0x5e5240);
       this.fill.color.setHex(0xffdfc6);
       this.fill.intensity = 0.32;
     } else if (height > -0.2) {

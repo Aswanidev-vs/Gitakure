@@ -129,12 +129,13 @@ export function createAnimeFaceTexture(
     ctx.fillStyle = jaw;
     ctx.fillRect(16, 150, 224, 106);
 
-    // Cheek blush.
-    const blushAlpha = gender === 'female' ? 0.4 : 0.18;
+    // Cheek blush: female rosy pink, male soft warm peach (#EAA888).
+    const blushAlpha = gender === 'female' ? 0.4 : 0.35;
+    const blushRGB = gender === 'female' ? '236,120,136' : '234,168,136';
     for (const bx of [60, 196]) {
       const blush = ctx.createRadialGradient(bx, 150, 2, bx, 150, 30);
-      blush.addColorStop(0, `rgba(236,120,136,${blushAlpha})`);
-      blush.addColorStop(1, 'rgba(236,120,136,0)');
+      blush.addColorStop(0, `rgba(${blushRGB},${blushAlpha})`);
+      blush.addColorStop(1, `rgba(${blushRGB},0)`);
       ctx.fillStyle = blush;
       ctx.fillRect(bx - 34, 118, 68, 64);
     }
@@ -377,6 +378,7 @@ export function buildFemaleCharacter(): CharacterRig {
   add(legL, taperedCylinder(0.075, 0.055, 0.56, 7), skin, 0, -0.56);
   add(legL, box(0.12, 0.035, 0.22), sandal, 0, -0.58, 0.04);
   add(legL, box(0.125, 0.018, 0.05), sandal, 0, -0.54, 0.09);
+  add(legL, box(0.125, 0.018, 0.05), sandal, 0, -0.535, 0.09, 0, 0.6, 0); // crossing toe strap
   root.add(legL);
 
   const legR = new THREE.Group();
@@ -384,6 +386,7 @@ export function buildFemaleCharacter(): CharacterRig {
   add(legR, taperedCylinder(0.075, 0.055, 0.56, 7), skin, 0, -0.56);
   add(legR, box(0.12, 0.035, 0.22), sandal, 0, -0.58, 0.04);
   add(legR, box(0.125, 0.018, 0.05), sandal, 0, -0.54, 0.09);
+  add(legR, box(0.125, 0.018, 0.05), sandal, 0, -0.535, 0.09, 0, -0.6, 0); // crossing toe strap
   root.add(legR);
 
   return { root, head, torso, armL, armR, legL, legR, hairExtra, faceMaterial: faceMat, setExpression: updateExpression };
@@ -416,6 +419,7 @@ export function buildMaleCharacter(): CharacterRig {
   collarPanel(torso, cream, 0.08, 0.14, 0.28, -0.5, 0.07, 0.3);
   add(torso, taperedCylinder(0.255, 0.255, 0.16, 10), sash, 0, -0.22);
   add(torso, box(0.15, 0.3, 0.05), sash, -0.16, -0.36, 0.2, 0, 0, 0.08);
+  add(torso, box(0.11, 0.26, 0.05), sash, -0.07, -0.38, 0.2, 0, 0, -0.12); // second left-hip sash tail
   add(torso, box(0.13, 0.26, 0.05), creamShade, 0, -0.03, 0.27);
   root.add(torso);
 
@@ -470,6 +474,7 @@ export function buildMaleCharacter(): CharacterRig {
   add(legL, taperedCylinder(0.075, 0.055, 0.34, 7), skin, 0, -0.84);
   add(legL, box(0.13, 0.035, 0.23), sandal, 0, -0.86, 0.04);
   add(legL, box(0.135, 0.018, 0.05), sandal, 0, -0.82, 0.09);
+  add(legL, box(0.135, 0.018, 0.05), sandal, 0, -0.815, 0.09, 0, 0.6, 0); // crossing sandal strap
   root.add(legL);
 
   const legR = new THREE.Group();
@@ -478,6 +483,7 @@ export function buildMaleCharacter(): CharacterRig {
   add(legR, taperedCylinder(0.075, 0.055, 0.34, 7), skin, 0, -0.84);
   add(legR, box(0.13, 0.035, 0.23), sandal, 0, -0.86, 0.04);
   add(legR, box(0.135, 0.018, 0.05), sandal, 0, -0.82, 0.09);
+  add(legR, box(0.135, 0.018, 0.05), sandal, 0, -0.815, 0.09, 0, -0.6, 0); // crossing sandal strap
   root.add(legR);
 
   return { root, head, torso, armL, armR, legL, legR, faceMaterial: faceMat, setExpression: updateExpression };

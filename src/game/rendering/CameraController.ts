@@ -46,7 +46,8 @@ export class CameraController {
     this.mode = opts.mode;
     this.followDistance = opts.followDistance;
     this.focusHeight = opts.focusHeight ?? 1.3;
-    this.camera = new THREE.PerspectiveCamera(opts.fov, aspect, 0.1, 500);
+    // Blueprint framing stays in the 45–50° band regardless of saved settings (§6).
+    this.camera = new THREE.PerspectiveCamera(clamp(opts.fov, 45, 50), aspect, 0.1, 500);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentTarget);
   }
@@ -69,7 +70,7 @@ export class CameraController {
   }
 
   setFov(fov: number): void {
-    this.camera.fov = fov;
+    this.camera.fov = clamp(fov, 45, 50);
     this.camera.updateProjectionMatrix();
   }
 

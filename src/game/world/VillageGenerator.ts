@@ -3,7 +3,7 @@ import { TerrainSystem } from './TerrainSystem';
 import { createHouse } from '@/game/procedural/buildings/house';
 import { createTorii } from '@/game/procedural/buildings/torii';
 import { createBridge } from '@/game/procedural/buildings/bridge';
-import { createRock, createStoneLantern, createPaddyPlot, createRiverBoat } from '@/game/procedural/props';
+import { createRock, createStoneLantern, createPaddyPlot, createRiverBoat, createPagoda } from '@/game/procedural/props';
 import { createGhibliTree } from '@/game/procedural/vegetation/ghibliTree';
 import { createGhibliCottage } from '@/game/procedural/buildings/ghibliCottage';
 import { MAT } from '@/game/procedural/materials';
@@ -28,49 +28,70 @@ export class VillageGenerator {
   }
 
   build(): VillageResult {
-    // Village plateau is centered around (18, -10) per TerrainSystem.
+    // Kept for the campfire/bench vista and secondary props; the landmark
+    // footprints themselves now follow the exact §7.3 coordinate map.
     const cx = 18;
     const cz = -10;
 
-    // Houses: a loose cluster with varied styles and rotations.
-    // First house is the main two-story Japanese manor house (Image 1 & 5 signature)
-    const houseSpots: Array<{ dx: number; dz: number; style: 'japanese' | 'kerala'; rot: number; secondFloor?: boolean }> = [
-      { dx: -6, dz: -4, style: 'japanese', rot: 0.2, secondFloor: true },
-      { dx: 6, dz: -2, style: 'kerala', rot: -0.4 },
-      { dx: -2, dz: 6, style: 'japanese', rot: 1.2 },
-      { dx: 8, dz: 6, style: 'kerala', rot: 2.8 },
+    // Four minka at the documented footprints (spec §7.3).
+    const houseSpots: Array<{
+      x: number; z: number; y: number; w: number; d: number;
+      style: 'japanese' | 'kerala'; rot: number; secondFloor?: boolean;
+    }> = [
+      { x: -11, z: 8, y: 0.35, w: 9, d: 7, style: 'japanese', rot: 0.25 },
+      { x: 10, z: 16, y: 0.35, w: 8, d: 6.5, style: 'kerala', rot: -0.35 },
+      { x: -13, z: -14, y: 0.35, w: 10, d: 7.5, style: 'japanese', rot: 0.15, secondFloor: true },
+      { x: 11, z: -18, y: 0.35, w: 8.5, d: 6.5, style: 'kerala', rot: -0.2 },
     ];
     for (const spot of houseSpots) {
-      const x = cx + spot.dx;
-      const z = cz + spot.dz;
-      const y = this.terrain.heightAt(x, z);
+      const y = Math.max(spot.y, this.terrain.heightAt(spot.x, spot.z));
       const house = createHouse({
+        width: spot.w,
+        depth: spot.d,
         style: spot.style,
         hasSecondFloor: spot.secondFloor ?? false,
-        seed: (x * 31 + z) | 0,
+        seed: (spot.x * 31 + spot.z) | 0,
       });
-      house.position.set(x, y, z);
+      house.position.set(spot.x, y, spot.z);
       house.rotation.y = spot.rot;
       this.group.add(house);
+
+      // Mossy river-stone pad supporting the raised yard (spec §2.2).
+      this.buildFoundationWall(spot.x, y, spot.z, spot.w, spot.d);
     }
 
-    // Shrine torii at the village entrance (toward the river).
-    const toriiX = cx - 4;
-    const toriiZ = cz + 16;
-    const toriiY = this.terrain.heightAt(toriiX, toriiZ);
-    const torii = createTorii({ seed: 42 });
-    torii.position.set(toriiX, toriiY, toriiZ);
+    // Vermilion torii straddling the main road at the shrine approach.
+    const toriiX = -1;
+    const toriiZ = -38;
+    const torii = createTorii({ seed: 42, width: 5.2, height: 4.8, postThickness: 0.3 });
+    torii.position.set(toriiX, Math.max(0.2, this.terrain.heightAt(toriiX, toriiZ)), toriiZ);
+    torii.rotation.y = 0.05;
     this.group.add(torii);
 
-    // Bridge over the river near the village path.
-    const riverCenterAtZ = Math.sin((cz + 6) * 0.045) * 7.5;
-    const bridgeX = riverCenterAtZ;
-    const bridgeZ = cz + 6;
-    const bridgeY = this.terrain.heightAt(bridgeX, bridgeZ);
-    const bridge = createBridge({ length: 11, seed: 43 });
-    bridge.position.set(bridgeX, bridgeY + 0.4, bridgeZ);
-    bridge.rotation.y = Math.PI / 2;
+    // Four-tiered pagoda silhouette framed behind the torii (spec §4.3).
+    const pagoda = createPagoda({ tiers: 4, height: 14 });
+    pagoda.position.set(0, 2.5, -72);
+    this.group.add(pagoda);
+
+    // Taiko-bashi arch bridge spanning the stream toward the sakura grove.
+    const bridge = createBridge({ length: 6.5, width: 2.6, arch: 0.85, seed: 43 });
+    bridge.position.set(18, this.terrain.heightAt(18, -2) + 0.05, -2);
+    bridge.rotation.y = 0;
     this.group.add(bridge);
+
+    // Warm stone lanterns at the documented road positions (spec §7.3).
+    const lanternSpots = [
+      { x: -3.5, z: 6, y: 0 },
+      { x: 3.5, z: -10, y: 0 },
+      { x: -4.5, z: -35, y: 0.2 },
+      { x: 2.5, z: -35, y: 0.2 },
+    ];
+    for (const spot of lanternSpots) {
+      const lantern = createStoneLantern({ withLight: true });
+      lantern.position.set(spot.x, Math.max(spot.y, this.terrain.heightAt(spot.x, spot.z)), spot.z);
+      lantern.rotation.y = Math.atan2(-spot.x, -spot.z); // face the road/village center
+      this.group.add(lantern);
+    }
 
     // Campfire: a clearing a short walk from the houses.
     const fireX = cx - 12;
@@ -87,13 +108,18 @@ export class VillageGenerator {
     this.buildBench(benchX, benchY, benchZ, Math.PI + 0.5);
 
     // Iconic stone lantern beside the riverside bench (Image 1 signature)
-    const lantern = createStoneLantern({ withLight: true });
-    lantern.position.set(benchX + 1.6, benchY, benchZ + 0.5);
-    lantern.scale.setScalar(0.86);
-    this.group.add(lantern);
+    const benchLantern = createStoneLantern({ withLight: true });
+    benchLantern.position.set(benchX + 1.6, benchY, benchZ + 0.5);
+    benchLantern.scale.setScalar(0.86);
+    this.group.add(benchLantern);
+
+    // Secondary riverside props stay by the existing carved channel.
+    const creekX = this.terrain.riverCenterAt(cz + 6);
+    const creekZ = cz + 6;
+    const creekY = this.terrain.heightAt(creekX, creekZ);
 
     // Riverside wooden dock / pier
-    const dock = this.buildDock(bridgeX + 1.5, bridgeZ + 6);
+    const dock = this.buildDock(creekX + 1.5, creekZ + 6);
     this.group.add(dock);
 
     // Paddy plot near the village.
@@ -103,7 +129,7 @@ export class VillageGenerator {
 
     // River boat moored by the dock
     const boat = createRiverBoat({ seed: 3 });
-    boat.position.set(bridgeX + 2.8, bridgeY + 0.1, bridgeZ + 6.5);
+    boat.position.set(creekX + 2.8, creekY + 0.1, creekZ + 6.5);
     boat.rotation.y = -0.3;
     this.group.add(boat);
 
@@ -129,6 +155,22 @@ export class VillageGenerator {
     this.buildVillageFences(cx, cz);
 
     return { group: this.group, campfirePosition: this.campfirePosition, benchPosition: this.benchPosition };
+  }
+
+  /** Irregular mossy river stones edging a raised house pad (spec §2.2). */
+  private buildFoundationWall(x: number, y: number, z: number, w: number, d: number): void {
+    const ring = new THREE.Group();
+    const halfW = w / 2 + 0.5;
+    const halfD = d / 2 + 0.5;
+    const count = 14;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const stone = createRock({ seed: (x * 7 + z + i) | 0, radius: 0.2 + (i % 3) * 0.05 });
+      stone.position.set(Math.cos(a) * halfW, 0.04, Math.sin(a) * halfD);
+      ring.add(stone);
+    }
+    ring.position.set(x, y, z);
+    this.group.add(ring);
   }
 
   private buildDock(x: number, z: number): THREE.Group {

@@ -46,6 +46,8 @@ export class NPC {
   private home: THREE.Vector3;
   private target: THREE.Vector3;
   private speed = 0.85;
+  private wanderRadius = 4.5;
+  private talkYaw = 0;
   private waitTimer = 0;
   private walking = false;
   private walkPhase = 0;
@@ -65,6 +67,7 @@ export class NPC {
     this.role = params.role;
     this.home = home.clone();
     this.target = home.clone();
+    this.wanderRadius = THREE.MathUtils.clamp(params.wanderRadius, 2.5, 5.0);
     this.rng = new Rng(params.seed);
     this.group = new THREE.Group();
     this.group.name = `npc-${params.name}`;
@@ -134,11 +137,16 @@ export class NPC {
       part(head, blob(0.27, 0.7, 10), white, 0, 0.11, -0.04);
       part(head, blob(0.17, 0.85, 9), white, 0, -0.06, -0.11);
       part(head, blob(0.15, 0.9, 8), white, 0, -0.16, 0.16);
-      for (const a of [-0.3, 0, 0.3]) part(head, blob(0.06, 0.7, 6), white, a, 0.2, 0.2);
+      // Three swept beard tufts fanning out from the beard.
+      for (const a of [-0.3, 0, 0.3]) part(head, blob(0.06, 0.7, 6), white, a, 0.2, 0.2, 0, 0, -a);
       for (const a of [armL, armR]) {
         part(a, taperedCylinder(0.15, 0.1, 0.4, 8), kimono, 0, -0.4);
         part(a, blob(0.055, 1, 6), skinMat, 0, -0.46);
       }
+      // Wooden walking stick gripped in the right hand, resting on the ground.
+      const stick = toon(0x6b4a2f);
+      part(armR, taperedCylinder(0.022, 0.028, 0.9, 6), stick, 0, -1.34, 0.05);
+      part(armR, blob(0.04, 0.8, 6), stick, 0, -0.44, 0.05);
       for (const l of [legL, legR]) part(l, taperedCylinder(0.12, 0.09, 0.62, 7), pants, 0, -0.62);
       feet(legL, legR, -0.64);
     } else if (role === 'elder-woman') {
@@ -182,7 +190,7 @@ export class NPC {
       for (const l of [legL, legR]) part(l, taperedCylinder(0.1, 0.075, 0.6, 7), shorts, 0, -0.6);
       feet(legL, legR, -0.62);
     } else if (role === 'maiden') {
-      // Mika in the village: white blouse, green vest, apron dress and flower.
+      // Aoi the flower maiden: white blouse, green vest, skirt and Sakura flower.
       const white = toon(0xf7efe1);
       const green = toon(0x3b7746);
       const pink = toon(0xf2a2b8);
@@ -212,6 +220,8 @@ export class NPC {
       const trousers = toon(0x3f5573);
       const straw = toon(0xddc491);
       const wood = toon(0x5a3e28);
+      // Tan wrap top showing at the neckline beneath the work vest.
+      part(torso, taperedCylinder(0.22, 0.25, 0.12, 10), toon(0xc2a06f), 0, 0.22);
       part(torso, taperedCylinder(0.24, 0.27, 0.5, 10), vest, 0, -0.18);
       part(torso, taperedCylinder(0.255, 0.255, 0.08, 10), wood, 0, -0.22);
       part(head, blob(0.27, 0.74, 10), hairDark, 0, 0.08, -0.04);
@@ -254,9 +264,9 @@ export class NPC {
     this.walking = false;
     this.waitTimer = 8; // pause for 8 seconds after talking
 
-    // Face player
+    // Turn smoothly toward the player over subsequent update() ticks.
     const dir = new THREE.Vector3().subVectors(playerPos, this.group.position);
-    this.group.rotation.y = Math.atan2(dir.x, dir.z);
+    this.talkYaw = Math.atan2(dir.x, dir.z);
 
     return this.getDialogue();
   }
@@ -267,6 +277,8 @@ export class NPC {
       if (this.waitTimer <= 0) {
         this.isTalking = false;
       }
+      // Smoothly lerp toward the player while conversing (documented dt * 5).
+      this.group.rotation.y = THREE.MathUtils.lerp(this.group.rotation.y, this.talkYaw, dt * 5);
       this.animateIdle();
       return;
     }
@@ -276,7 +288,7 @@ export class NPC {
       if (this.waitTimer <= 0) {
         // Pick a new wander target within radius of home.
         const a = this.rng.range(0, Math.PI * 2);
-        const d = this.rng.range(1.5, 5);
+        const d = this.rng.range(2.5, this.wanderRadius);
         this.target.set(this.home.x + Math.cos(a) * d, this.home.y, this.home.z + Math.sin(a) * d);
         this.walking = true;
       }

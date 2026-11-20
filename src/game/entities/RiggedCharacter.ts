@@ -20,6 +20,8 @@ function adapt(gender: CharacterGender, gltf: { scene: THREE.Group }): Character
   const scene = gltf.scene;
   let foundMesh: THREE.SkinnedMesh | null = null;
   scene.traverse((o) => {
+    // Every mesh casts the golden-hour shadow, not just the skinned body.
+    if ((o as THREE.Mesh).isMesh) o.castShadow = true;
     if ((o as THREE.SkinnedMesh).isSkinnedMesh) foundMesh = o as THREE.SkinnedMesh;
   });
   if (!foundMesh) throw new Error(`${PATHS[gender]}: no SkinnedMesh found`);
