@@ -276,3 +276,11 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **FriendshipSystem** — gift items raise per-villager friendship with four relationship levels; persisted in game state.
 - `[x]` **G key** — offer a gift while near a villager (consumes a giftable item, triggers wave animation and dialogue).
 - `[x]` **Verification** — typecheck, build, 49/49 tests (new friendship suite).
+
+---
+
+## Phase 22: HUD Control Discoverability `[x]`
+
+- `[x]` **Prompt fix** — removed duplicate F badge (prompt already carries `[F]`).
+- `[x]` **Controls hint** — compact footer shows F interact · G gift · I bag · M map.
+- `[x]` **Verification** — typecheck, build, 49/49 tests, browser run with zero JS errors.

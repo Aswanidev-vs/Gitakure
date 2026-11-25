@@ -123,9 +123,10 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
 
     <!-- 3. Bottom left: interaction prompt -->
     <div v-if="prompt" class="interaction-bubble">
-      <kbd class="key-badge">F</kbd>
       <span class="prompt-text">{{ prompt }}</span>
     </div>
+
+    <div class="controls-hint" aria-hidden="true">F interact &nbsp;·&nbsp; G gift &nbsp;·&nbsp; I bag &nbsp;·&nbsp; M map</div>
 
     <!-- 4. Bottom center: hotbar -->
     <div class="hotbar-tray">
@@ -368,6 +369,18 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
   border-radius: 5px;
   padding: 2px 7px;
   font-family: inherit;
+}
+
+.controls-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  color: rgba(255, 250, 238, 0.7);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 
 .hotbar-tray {
