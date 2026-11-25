@@ -24,6 +24,7 @@ export const ITEM_DEFS: Record<string, ItemDef> = {
   bamboo: { id: 'bamboo', name: 'Bamboo', category: 'materials', icon: 'bamboo', description: 'Lightweight stalks from the grove.' },
   scroll: { id: 'scroll', name: 'Ancient Scroll', category: 'tools', icon: 'scroll', description: 'Old folk melodies and village tales.' },
   pot: { id: 'pot', name: 'Clay Pot', category: 'materials', icon: 'pot', description: 'A handcrafted ceramic pot.' },
+  seed: { id: 'seed', name: 'Sakura Seeds', category: 'tools', icon: 'flower', description: 'A packet of seeds from the village market. Plant them in the farm plot.', effect: 'You plant the seeds in the tilled earth.' },
 };
 
 const STARTING_COUNTS: Record<string, number> = {

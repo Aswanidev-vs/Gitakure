@@ -9,6 +9,7 @@ export interface GameStateRecord {
   player: PlayerState;
   world: WorldState;
   inventory?: Record<string, number>;
+  farm?: { plantedAt: number | null; crop: string };
   updatedAt: number;
 }
 

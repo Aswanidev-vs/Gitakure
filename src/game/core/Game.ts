@@ -20,6 +20,7 @@ import { NPC, type NPCRole } from '@/game/entities/NPC';
 import { MovementSystem } from '@/game/systems/MovementSystem';
 import { InteractionSystem } from '@/game/systems/InteractionSystem';
 import { InventorySystem, ITEM_DEFS } from '@/game/systems/InventorySystem';
+import { FarmSystem } from '@/game/systems/FarmSystem';
 import { TimeSystem } from '@/game/systems/TimeSystem';
 import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import { SeasonSystem } from '@/game/systems/SeasonSystem';
@@ -52,6 +53,8 @@ export class Game {
   private movement: MovementSystem | null = null;
   private interactions: InteractionSystem | null = null;
   private readonly inventory = new InventorySystem();
+  private farm: FarmSystem | null = null;
+  private farmSave: { plantedAt: number | null; crop: string } | undefined;
   private timeSystem: TimeSystem;
   private weatherSystem: WeatherSystem;
   private seasonSystem: SeasonSystem;
@@ -165,6 +168,7 @@ export class Game {
         this.resumeTime = savedState.world.time;
         this.resumeDay = savedState.world.day;
         this.inventory.load(savedState.inventory);
+        this.farmSave = savedState.farm;
       }
     } catch {
       // Dexie unavailable — start fresh.
@@ -301,11 +305,50 @@ export class Game {
     addLandmark('paddy', 'Pluck tender tea leaves', -20, 10, 2.4,
       'You pick a handful of young leaves from the terraces.', 'tea');
     addLandmark('market', 'Browse the market stall', 10, 16, 2.4,
-      'You buy a sweet citrus fruit from the stall.', 'orange');
+      'You buy a sweet citrus fruit and a packet of seeds.', 'seed');
     addLandmark('riverstone', 'Collect a river stone', 8, 8, 2,
       'You pocket a smooth stone from the bank.', 'stone');
     addLandmark('mushrooms', 'Gather forest mushrooms', 3, -5, 2,
       'A cluster of earthy mushrooms hides in the moss.', 'mushroom');
+
+    // Stardew-inspired farm plot beside the village path.
+    const farmX = 5, farmZ = 12;
+    this.farm = new FarmSystem(farmX, this.worldManager.heightAt(farmX, farmZ), farmZ);
+    this.farm.load(this.farmSave);
+    scene.add(this.farm.group);
+    const farmInteractable = {
+      id: 'farm',
+      label: this.farm.label,
+      position: new THREE.Vector3(farmX, this.worldManager.heightAt(farmX, farmZ) + 0.5, farmZ),
+      radius: 2.4,
+      onInteract: () => {
+        const farm = this.farm;
+        if (!farm) return;
+        if (!farm.isPlanted) {
+          if (!this.inventory.has('seed')) {
+            this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You need seeds. The market stall sells them.' });
+            return;
+          }
+          this.inventory.remove('seed');
+          farm.plant(this.world.day + this.world.time);
+          this.player?.playAction('harvest');
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You plant the seeds in the tilled earth.' });
+        } else if (farm.ready) {
+          const crop = farm.harvest();
+          if (crop) {
+            this.inventory.add(crop, 2);
+            this.player?.playAction('harvest');
+            this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+            this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'The sakura blossoms have grown! You harvest two flowers.' });
+          }
+        } else {
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'The sprouts are still growing. Come back later.' });
+        }
+        farmInteractable.label = farm.label;
+      },
+    };
+    this.interactions.add(farmInteractable);
 
     // Peaceful NPCs: 5 villager archetypes placed per npc.md §2.
     const npcRng = new Rng(4242);
@@ -531,6 +574,7 @@ export class Game {
 
     // NPCs wander.
     for (const npc of this.npcs) npc.update(dt);
+    if (this.farm) this.farm.update(this.world.day + this.world.time);
 
     // Companion cat animation.
     this.cat?.update(dt);
@@ -545,7 +589,7 @@ export class Game {
     this.lastSaveTime += dt;
     if (this.lastSaveTime >= 15) {
       this.lastSaveTime = 0;
-      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize()).catch(() => {});
+      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize()).catch(() => {});
     }
   }
 
@@ -664,7 +708,7 @@ export class Game {
         }
         break;
       case 'saveState':
-        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize()).catch(() => {});
+        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize()).catch(() => {});
         void settingsRepo.save(this.settings).catch(() => {});
         break;
       case 'connectGithub':

@@ -260,3 +260,11 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **World colliders** — `VillageGenerator` now emits AABBs for houses, torii posts, lanterns, cottage, campfire and bench; `WorldManager` exposes them; `Game` registers them with `MovementSystem`. No more walking through buildings or standing on the bench.
 - `[x]` **Playability check** — headless browser: menu → New Journey → WASD movement → I (inventory) → M (map) all work; inventory shows live counts; zero JS errors.
 - `[x]` **Verification** — typecheck, build, 43/43 tests (new collision suite).
+
+---
+
+## Phase 20: Farming Loop `[x]`
+
+- `[x]` **FarmSystem** — plant seeds in a tilled village plot; crops grow with world time; harvest yields flowers. Visual sprouts/bud scale with growth.
+- `[x]` **Integration** — market sells seeds; farm interaction plants/tends/harvests with dialog and harvest animation; farm state persisted in game save.
+- `[x]` **Verification** — typecheck, build, 46/46 tests (new farm suite).

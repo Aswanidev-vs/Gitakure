@@ -4,17 +4,18 @@ import type { PlayerState, WorldState, GameSettings } from '@/types';
 // Typed repository accessors over Dexie tables.
 
 export const gameStateRepo = {
-  async load(): Promise<{ player: PlayerState; world: WorldState; inventory?: Record<string, number> } | null> {
+  async load(): Promise<{ player: PlayerState; world: WorldState; inventory?: Record<string, number>; farm?: { plantedAt: number | null; crop: string } } | null> {
     const rec = await db.gameState.orderBy('updatedAt').last();
-    return rec ? { player: rec.player, world: rec.world, inventory: rec.inventory } : null;
+    return rec ? { player: rec.player, world: rec.world, inventory: rec.inventory, farm: rec.farm } : null;
   },
-  async save(player: PlayerState, world: WorldState, inventory?: Record<string, number>): Promise<void> {
+  async save(player: PlayerState, world: WorldState, inventory?: Record<string, number>, farm?: { plantedAt: number | null; crop: string }): Promise<void> {
     const existing = await db.gameState.toCollection().first();
     const record: GameStateRecord = {
       id: existing?.id ?? 1,
       player,
       world,
       inventory,
+      farm,
       updatedAt: Date.now(),
     };
     await db.gameState.put(record);
