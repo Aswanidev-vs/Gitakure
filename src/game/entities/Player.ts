@@ -9,7 +9,7 @@ import {
 import { createContactShadow } from './contactShadow';
 import { loadRiggedCharacter, peekRiggedCharacter } from './RiggedCharacter';
 
-export type PlayerAnim = 'idle' | 'walk' | 'sit' | 'fish';
+export type PlayerAnim = 'idle' | 'walk' | 'sit' | 'fish' | 'harvest' | 'wave';
 
 /**
  * Stylized Anime Player Entity (Image 2)
@@ -24,6 +24,7 @@ export class Player {
   private walkPhase = 0;
   private sitBlend = 0;
   private facing = 0;
+  private actionTimer = 0;
   private torsoBaseY = 1.05;
   private headBaseY = 1.62;
 
@@ -72,6 +73,10 @@ export class Player {
     return this.gender;
   }
 
+  get currentAnim(): PlayerAnim {
+    return this.anim;
+  }
+
   setModel(gender: CharacterGender): void {
     if (this.gender === gender) return;
     this.gender = gender;
@@ -90,6 +95,9 @@ export class Player {
   }
 
   setAnim(anim: PlayerAnim): void {
+    // One-shot actions finish on their own timer; don't let the per-frame
+    // locomotion state cut them short.
+    if (this.actionTimer > 0 && (this.anim === 'harvest' || this.anim === 'wave')) return;
     this.anim = anim;
   }
 
@@ -100,6 +108,12 @@ export class Player {
   stand(): void {
     this.sitBlend = 0;
     this.anim = 'idle';
+  }
+
+  /** Play a one-shot animation, then settle back into idle. */
+  playAction(anim: 'harvest' | 'wave', duration = 0.9): void {
+    this.anim = anim;
+    this.actionTimer = duration;
   }
 
   /**
@@ -162,6 +176,29 @@ export class Player {
       r.armL.rotation.x = -Math.PI * 0.15 + Math.sin(time) * 0.02;
       r.torso.position.y = this.torsoBaseY + Math.sin(time * 0.8) * 0.01;
       r.head.position.y = this.headBaseY;
+    } else if (this.anim === 'harvest' || this.anim === 'wave') {
+      // One-shot actions: ease in, hold, ease out, then return to idle.
+      this.actionTimer -= dt;
+      const t = Math.max(0, this.actionTimer);
+      const phase = 1 - t / 0.9;
+      const pulse = Math.sin(Math.min(1, phase) * Math.PI);
+      r.legL.rotation.x = 0;
+      r.legR.rotation.x = 0;
+      if (this.anim === 'harvest') {
+        r.armR.rotation.x = -pulse * 1.15;
+        r.armL.rotation.x = -pulse * 0.35;
+        r.torso.rotation.x = pulse * 0.22;
+      } else {
+        r.armR.rotation.x = -pulse * 2.3;
+        r.armL.rotation.x = -0.1;
+        r.torso.rotation.x = 0;
+      }
+      r.torso.position.y = this.torsoBaseY - pulse * 0.03;
+      r.head.position.y = this.headBaseY;
+      if (this.actionTimer <= 0) {
+        r.torso.rotation.x = 0;
+        this.anim = 'idle';
+      }
     }
 
     this.group.rotation.y = this.facing;

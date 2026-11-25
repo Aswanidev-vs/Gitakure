@@ -245,3 +245,10 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **Terrain biomes** — `TerrainSystem.biomeAt()` classifies terrace/grove/meadow; vertex colours now respond to biome, giving varied, deliberate ground instead of uniform green.
 - `[x]` **Harvesting** — sakura petals, bamboo, tea leaves, citrus, mushrooms and river stones now add real inventory items with flavour text.
 - `[x]` **Verification** — typecheck, build, and biome/height unit tests.
+
+---
+
+## Phase 18: Action Animations `[x]`
+
+- `[x]` **Player actions** — `Player.playAction('harvest'|'wave')` one-shot animations with auto-return-to-idle; locomotion state can't cut them short. Harvest arm-swing/torso-bend triggers on foraging; wave triggers when talking to villagers.
+- `[x]` **Verification** — typecheck, build, 40/40 tests (new player-anim suite with DOM/GLB mocks).

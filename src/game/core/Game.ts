@@ -223,6 +223,7 @@ export class Game {
     });
     const collect = (id: string, text: string) => {
       this.inventory.add(id);
+      this.player?.playAction('harvest');
       this.bridge.send({ type: 'inventory', items: this.inventory.list() });
       this.bridge.send({ type: 'dialogue', speaker: 'You', text });
     };
@@ -337,6 +338,7 @@ export class Game {
         onInteract: () => {
           if (this.player) {
             const dialogue = npc.talkTo(this.player.group.position);
+            this.player?.playAction('wave', 1.1);
             this.bridge.send({ type: 'dialogue', speaker: def.name, text: dialogue });
           }
         },
