@@ -22,6 +22,7 @@ export type GameEvent =
   | { type: 'interaction'; prompt: string | null }
   | { type: 'inventory'; items: InventoryItem[] }
   | { type: 'energy'; current: number; max: number }
+  | { type: 'fishing'; phase: string; progress: number }
   | { type: 'dialogue'; speaker: string; text: string }
   | { type: 'pause' }
   | { type: 'resume' };

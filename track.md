@@ -293,3 +293,11 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **Rest** — sitting by the campfire and interacting again sleeps to sunrise and fully restores energy.
 - `[x]` **Integration** — HUD stamina bar driven by bridge `energy` events; energy persisted in save data.
 - `[x]` **Verification** — typecheck, build, 53/53 tests (new energy suite).
+
+---
+
+## Phase 24: Fishing Minigame `[x]`
+
+- `[x]` **FishingSystem** — cast → wait → bite-window timing minigame; rewards River Fish with an item/glyph.
+- `[x]` **Integration** — river interaction casts/reels, spends energy, HUD bite/wait indicator via bridge events.
+- `[x]` **Verification** — typecheck, build, 56/56 tests (new fishing suite).

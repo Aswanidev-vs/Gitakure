@@ -23,6 +23,7 @@ import { InventorySystem, ITEM_DEFS } from '@/game/systems/InventorySystem';
 import { FarmSystem } from '@/game/systems/FarmSystem';
 import { FriendshipSystem } from '@/game/systems/FriendshipSystem';
 import { EnergySystem, MAX_ENERGY } from '@/game/systems/EnergySystem';
+import { FishingSystem } from '@/game/systems/FishingSystem';
 import { TimeSystem } from '@/game/systems/TimeSystem';
 import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import { SeasonSystem } from '@/game/systems/SeasonSystem';
@@ -57,6 +58,7 @@ export class Game {
   private readonly inventory = new InventorySystem();
   private readonly friendships = new FriendshipSystem();
   private readonly energy = new EnergySystem();
+  private readonly fishing = new FishingSystem();
   private farm: FarmSystem | null = null;
   private farmSave: { plantedAt: number | null; crop: string } | undefined;
   private timeSystem: TimeSystem;
@@ -273,10 +275,23 @@ export class Game {
       position: new THREE.Vector3(0, this.worldManager.heightAt(0, 0) + 0.5, 0),
       radius: 2.5,
       onInteract: () => {
-        this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You cast your line into the quiet water...' });
-        window.setTimeout(() => {
-          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'A silver fish tugs at the line. You let it go, smiling.' });
-        }, 1800);
+        if (this.fishing.phase === 'idle' || this.fishing.phase === 'caught' || this.fishing.phase === 'missed') {
+          if (!spendEnergy(3)) return;
+          this.fishing.reset();
+          this.fishing.cast();
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You cast your line into the quiet water...' });
+        } else {
+          const catchId = this.fishing.reel();
+          if (catchId) {
+            this.inventory.add(catchId);
+            this.player?.playAction('harvest');
+            this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+            this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'A silver fish tugs at the line — you reel it in!' });
+          } else {
+            this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'The fish slipped away. Cast again!' });
+          }
+        }
+        this.fishing.reset();
       },
     });
 
@@ -595,6 +610,7 @@ export class Game {
     if (this.player && this.movement) {
       // Energy: exhaustion slows movement; sitting by the fire restores it.
       this.energy.tick(dt, this.movement.isSitting && !this.isMenuMode);
+      this.fishing.update(dt);
       this.movement.setSpeedMultiplier(this.energy.exhausted ? 0.5 : 0.85 + this.energy.ratio * 0.15);
       const lookYaw = this.camera.lookYaw;
       this.movement.update(dt, this.player.group.position, lookYaw);
@@ -694,6 +710,7 @@ export class Game {
     if (this.snapshotTimer >= 0.25) {
       this.snapshotTimer = 0;
       this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+      this.bridge.send({ type: 'fishing', phase: this.fishing.phase, progress: this.fishing.progress });
       this.bridge.send({ type: 'snapshot', snapshot: this.buildSnapshot() });
     }
 

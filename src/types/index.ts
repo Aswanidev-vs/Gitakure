@@ -46,7 +46,7 @@ export interface GameSettings {
   showWeather: boolean;
 }
 
-export type ItemIcon = 'wood' | 'stone' | 'flower' | 'orange' | 'book' | 'mushroom' | 'tea' | 'bamboo' | 'scroll' | 'pot' | 'lantern' | 'pickaxe';
+export type ItemIcon = 'wood' | 'stone' | 'flower' | 'orange' | 'book' | 'mushroom' | 'tea' | 'bamboo' | 'scroll' | 'pot' | 'lantern' | 'pickaxe' | 'fish';
 
 export interface InventoryItem {
   id: string;

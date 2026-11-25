@@ -14,6 +14,7 @@ const props = defineProps<{
   prompt: string | null;
   characterGender: 'female' | 'male';
   energy: number;
+  fishing: { phase: string; progress: number };
 }>()
 
 const emit = defineEmits<{
@@ -126,6 +127,11 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
     <!-- 3. Bottom left: interaction prompt -->
     <div v-if="prompt" class="interaction-bubble">
       <span class="prompt-text">{{ prompt }}</span>
+    </div>
+
+    <div v-if="fishing.phase === 'waiting' || fishing.phase === 'bite'" class="fishing-indicator">
+      <span class="fishing-label">{{ fishing.phase === 'bite' ? 'BITE! Press F' : 'Waiting for a bite…' }}</span>
+      <div class="fishing-track"><div class="fishing-fill" :style="{ width: fishing.progress * 100 + '%' }"></div></div>
     </div>
 
     <div class="controls-hint" aria-hidden="true">F interact &nbsp;·&nbsp; G gift &nbsp;·&nbsp; I bag &nbsp;·&nbsp; M map</div>
@@ -374,6 +380,24 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
   white-space: nowrap;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
+
+.fishing-indicator {
+  position: absolute;
+  left: 50%;
+  bottom: 120px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: rgba(38, 28, 20, 0.78);
+  border: 1px solid rgba(247, 232, 204, 0.25);
+  border-radius: 10px;
+  padding: 10px 16px;
+}
+.fishing-label { color: #fff3d8; font-size: 13px; font-weight: 600; }
+.fishing-track { width: 180px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.18); overflow: hidden; }
+.fishing-fill { height: 100%; background: #e8b45c; transition: width 0.12s linear; }
 
 .hotbar-tray {
   pointer-events: auto;

@@ -29,6 +29,7 @@ const weather = ref('clear');
 const characterGender = ref<'female' | 'male'>('female');
 const prompt = ref<string | null>(null);
 const energy = ref(100);
+const fishing = ref<{ phase: string; progress: number }>({ phase: 'idle', progress: 0 });
 const inventoryItems = ref<InventoryItem[]>([]);
 const paused = ref(false);
 const showSettings = ref(false);
@@ -58,6 +59,9 @@ const offInventory = gameBridge.on('inventory', (e) => {
 });
 const offEnergy = gameBridge.on('energy', (e) => {
   energy.value = Math.round((e.current / e.max) * 100);
+});
+const offFishing = gameBridge.on('fishing', (e) => {
+  fishing.value = { phase: e.phase, progress: e.progress };
 });
 const offDialogue = gameBridge.on('dialogue', (e) => {
   dialogueSpeaker.value = e.speaker;
@@ -171,6 +175,7 @@ onBeforeUnmount(() => {
   offInteraction();
   offInventory();
   offEnergy();
+  offFishing();
   offDialogue();
   game.value?.dispose();
 });
@@ -201,6 +206,7 @@ onBeforeUnmount(() => {
       :prompt="prompt"
       :character-gender="characterGender"
       :energy="energy"
+      :fishing="fishing"
       @toggle-camera="toggleCamera"
       @toggle-pause="togglePause"
       @open-settings="showSettings = true"
