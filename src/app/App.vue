@@ -2,7 +2,7 @@
 import { onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue';
 import { Game } from '@/game/core/Game';
 import { gameBridge } from '@/game/core/GameBridge';
-import type { CameraMode, GameSettings } from '@/types';
+import type { CameraMode, GameSettings, InventoryItem } from '@/types';
 import { plainSettings } from '@/types';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { gameStateRepo, settingsRepo } from '@/database/repositories';
@@ -28,6 +28,7 @@ const season = ref('spring');
 const weather = ref('clear');
 const characterGender = ref<'female' | 'male'>('female');
 const prompt = ref<string | null>(null);
+const inventoryItems = ref<InventoryItem[]>([]);
 const paused = ref(false);
 const showSettings = ref(false);
 const showInventory = ref(false);
@@ -50,6 +51,9 @@ const offSnapshot = gameBridge.on('snapshot', (e) => {
 });
 const offInteraction = gameBridge.on('interaction', (e) => {
   prompt.value = e.prompt;
+});
+const offInventory = gameBridge.on('inventory', (e) => {
+  inventoryItems.value = e.items;
 });
 const offDialogue = gameBridge.on('dialogue', (e) => {
   dialogueSpeaker.value = e.speaker;
@@ -161,6 +165,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey);
   offSnapshot();
   offInteraction();
+  offInventory();
   offDialogue();
   game.value?.dispose();
 });
@@ -200,7 +205,10 @@ onBeforeUnmount(() => {
 
     <InventoryModal
       :open="showInventory"
+      :items="inventoryItems"
       @close="showInventory = false"
+      @use-item="gameBridge.emit({ type: 'useItem', id: $event })"
+      @drop-item="gameBridge.emit({ type: 'dropItem', id: $event })"
     />
 
     <WorldMapModal

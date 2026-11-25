@@ -89,7 +89,7 @@ Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started
 - `[x]` **Player entity** — `src/game/entities/Player.ts`. Stylized low-poly humanoid (head, torso, arms, legs, hair) built from primitives; procedural walk/idle/sit animation via `update(dt, speed)`; facing rotation. No rigged GLB in the pack, so this is the player.
 - `[x]` **MovementSystem** — `src/game/systems/MovementSystem.ts`. WASD/arrows with smooth acceleration + deceleration (damp), terrain-aware height following, sphere-vs-AABB collision resolution against registered colliders, turn-speed-limited facing. Walk/run via Shift.
 - `[x]` **Campfire experience** — `src/game/entities/Campfire.ts`. Layered additive flame cones with flicker, warm flickering point light, rising smoke particle column (Points). No time limit, no reward. Honors `prefers-reduced-motion`/setting.
-- `[x]` **InteractionSystem** — `src/game/systems/InteractionSystem.ts`. Proximity detection with `[E] <label>` prompt emission; `sit` toggles player sit animation + disables movement; interactable registry.
+- `[x]` **InteractionSystem** — `src/game/systems/InteractionSystem.ts`. Proximity detection with `[F] <label>` prompt emission (F primary, E legacy alias); `sit` toggles player sit animation + disables movement; interactable registry covering campfire, river, houses, nature landmarks and villagers.
 - `[x]` Game wired: Player + Movement + Campfire + Interactions all instantiated; `E` interacts; `V` toggles camera; sit by campfire or bench.
 - `[x]` **Verification**: `bun run typecheck` clean, `bun run build` clean, 16/16 tests pass, dev server launches.
 
@@ -228,3 +228,12 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **Ghibli cottage** — new thatched-roof cottage generator (`createGhibliCottage`).
 - `[x]` **Integration** — cottage + ghibli trees placed near the village in `VillageGenerator`.
 - `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, `bun run test` 28/28 pass.
+
+---
+
+## Phase 16: Object Detection & Functional Inventory `[x]`
+
+- `[x]` **Object detection** — `InteractionSystem` prompts use the primary F key; 12 world objects (sakura, torii, bridge, bamboo, lanterns, terraces, market, river stone, mushrooms) registered as detectables with dialogue.
+- `[x]` **Functional inventory** — `src/game/systems/InventorySystem.ts`: game-side item catalogue/counts; foraged items enter the pack; UI is now a live view driven by bridge `inventory` events; Use consumes items with flavour text, Drop removes them.
+- `[x]` **Persistence** — item counts saved/loaded with game state (Dexie v1 record `inventory` field).
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, `bun run test` 35/35 pass (new interaction + inventory suites).

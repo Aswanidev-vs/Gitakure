@@ -46,6 +46,17 @@ export interface GameSettings {
   showWeather: boolean;
 }
 
+export type ItemIcon = 'wood' | 'stone' | 'flower' | 'orange' | 'book' | 'mushroom' | 'tea' | 'bamboo' | 'scroll' | 'pot' | 'lantern' | 'pickaxe';
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  category: 'food' | 'tools' | 'materials';
+  count: number;
+  icon: ItemIcon;
+  description: string;
+}
+
 export interface PlayerState {
   position: [number, number, number];
   rotation: number;

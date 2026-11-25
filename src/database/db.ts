@@ -8,6 +8,7 @@ export interface GameStateRecord {
   id: number;
   player: PlayerState;
   world: WorldState;
+  inventory?: Record<string, number>;
   updatedAt: number;
 }
 

@@ -19,6 +19,7 @@ import { Campfire } from '@/game/entities/Campfire';
 import { NPC, type NPCRole } from '@/game/entities/NPC';
 import { MovementSystem } from '@/game/systems/MovementSystem';
 import { InteractionSystem } from '@/game/systems/InteractionSystem';
+import { InventorySystem, ITEM_DEFS } from '@/game/systems/InventorySystem';
 import { TimeSystem } from '@/game/systems/TimeSystem';
 import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import { SeasonSystem } from '@/game/systems/SeasonSystem';
@@ -50,6 +51,7 @@ export class Game {
   private campfire: Campfire | null = null;
   private movement: MovementSystem | null = null;
   private interactions: InteractionSystem | null = null;
+  private readonly inventory = new InventorySystem();
   private timeSystem: TimeSystem;
   private weatherSystem: WeatherSystem;
   private seasonSystem: SeasonSystem;
@@ -162,6 +164,7 @@ export class Game {
         this.timeSystem.setTime(savedState.world.time);
         this.resumeTime = savedState.world.time;
         this.resumeDay = savedState.world.day;
+        this.inventory.load(savedState.inventory);
       }
     } catch {
       // Dexie unavailable — start fresh.
@@ -170,6 +173,7 @@ export class Game {
     await this.buildWorld();
     this.running = true;
     this.loop.start();
+    this.bridge.send({ type: 'inventory', items: this.inventory.list() });
     this.bridge.send({ type: 'ready' });
   }
 
@@ -217,6 +221,11 @@ export class Game {
       this.lastInteraction = prompt;
       this.bridge.send({ type: 'interaction', prompt });
     });
+    const collect = (id: string, text: string) => {
+      this.inventory.add(id);
+      this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+      this.bridge.send({ type: 'dialogue', speaker: 'You', text });
+    };
     this.interactions.add({
       id: 'campfire',
       label: 'Rest by the campfire',
@@ -252,10 +261,47 @@ export class Game {
       label: 'Gather wild herbs',
       position: this.worldManager.campfirePosition.clone().add(new THREE.Vector3(3, 0.5, -2)),
       radius: 2,
-      onInteract: () => {
-        this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You gather a handful of fragrant herbs.' });
-      },
+      onInteract: () => collect('flower', 'You gather a handful of fragrant herbs.'),
     });
+
+    // Landmarks and nature become detectable interactables as the player roams.
+    const interactions = this.interactions;
+    const addLandmark = (id: string, label: string, x: number, z: number, radius: number, text: string, item?: string) => {
+      interactions.add({
+        id,
+        label,
+        position: new THREE.Vector3(x, this.worldManager.heightAt(x, z) + 0.5, z),
+        radius,
+        onInteract: () => {
+          if (item) collect(item, text);
+          else this.bridge.send({ type: 'dialogue', speaker: 'You', text });
+        },
+      });
+    };
+    addLandmark('sakura-river', 'Admire the riverside blossoms', 22, -10, 2.6,
+      'Petals fall onto the slow water and drift away downstream.');
+    addLandmark('sakura-hill', 'Rest beneath the sakura', -18, -26, 2.6,
+      'The blossoms hush the village noise. You stay a while.');
+    addLandmark('sakura-grove', 'Walk through the blossoms', 16, -32, 2.6,
+      'A soft pink canopy arches over the path.');
+    addLandmark('torii', 'Pause at the torii', -1, -38, 2.8,
+      'You bow lightly before passing beneath the old gate.');
+    addLandmark('bridge', 'Cross the wooden bridge', 18, -2, 2.6,
+      'The boards creak gently above the stream.');
+    addLandmark('bamboo', 'Gather a bamboo stalk', -14, -12, 2.4,
+      'You cut a slender stalk and tuck it into your pack.', 'bamboo');
+    addLandmark('lantern-west', 'Steady the stone lantern', -3.5, 6, 2,
+      'The paper glows warmly even in daylight.');
+    addLandmark('lantern-path', 'Steady the stone lantern', 3.5, -10, 2,
+      'You brush the moss from the old stone.');
+    addLandmark('paddy', 'Pluck tender tea leaves', -20, 10, 2.4,
+      'You pick a handful of young leaves from the terraces.', 'tea');
+    addLandmark('market', 'Browse the market stall', 10, 16, 2.4,
+      'You buy a sweet citrus fruit from the stall.', 'orange');
+    addLandmark('riverstone', 'Collect a river stone', 8, 8, 2,
+      'You pocket a smooth stone from the bank.', 'stone');
+    addLandmark('mushrooms', 'Gather forest mushrooms', 3, -5, 2,
+      'A cluster of earthy mushrooms hides in the moss.', 'mushroom');
 
     // Peaceful NPCs: 5 villager archetypes placed per npc.md §2.
     const npcRng = new Rng(4242);
@@ -297,7 +343,7 @@ export class Game {
       });
     }
 
-    // E key interacts.
+    // F (and legacy E) interacts.
     window.addEventListener('keydown', this.onInteractKey);
     // Audio must start on a user gesture (browser autoplay policy).
     window.addEventListener('pointerdown', this.onFirstGesture);
@@ -494,7 +540,7 @@ export class Game {
     this.lastSaveTime += dt;
     if (this.lastSaveTime >= 15) {
       this.lastSaveTime = 0;
-      void gameStateRepo.save(this.playerState, this.world).catch(() => {});
+      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize()).catch(() => {});
     }
   }
 
@@ -600,8 +646,20 @@ export class Game {
       case 'teleport':
         this.playerState.position = [cmd.x, cmd.y, cmd.z];
         break;
+      case 'useItem': {
+        const text = this.inventory.use(cmd.id);
+        this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+        if (text) this.bridge.send({ type: 'dialogue', speaker: 'You', text });
+        break;
+      }
+      case 'dropItem':
+        if (this.inventory.remove(cmd.id)) {
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: `You leave the ${ITEM_DEFS[cmd.id]?.name ?? 'item'} behind.` });
+        }
+        break;
       case 'saveState':
-        void gameStateRepo.save(this.playerState, this.world).catch(() => {});
+        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize()).catch(() => {});
         void settingsRepo.save(this.settings).catch(() => {});
         break;
       case 'connectGithub':
