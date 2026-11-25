@@ -252,3 +252,11 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 
 - `[x]` **Player actions** — `Player.playAction('harvest'|'wave')` one-shot animations with auto-return-to-idle; locomotion state can't cut them short. Harvest arm-swing/torso-bend triggers on foraging; wave triggers when talking to villagers.
 - `[x]` **Verification** — typecheck, build, 40/40 tests (new player-anim suite with DOM/GLB mocks).
+
+---
+
+## Phase 19: World Collision Detection & Playability Check `[x]`
+
+- `[x]` **World colliders** — `VillageGenerator` now emits AABBs for houses, torii posts, lanterns, cottage, campfire and bench; `WorldManager` exposes them; `Game` registers them with `MovementSystem`. No more walking through buildings or standing on the bench.
+- `[x]` **Playability check** — headless browser: menu → New Journey → WASD movement → I (inventory) → M (map) all work; inventory shows live counts; zero JS errors.
+- `[x]` **Verification** — typecheck, build, 43/43 tests (new collision suite).

@@ -16,15 +16,25 @@ export interface VillageResult {
   group: THREE.Group;
   campfirePosition: THREE.Vector3;
   benchPosition: THREE.Vector3;
+  colliders: Array<{ min: THREE.Vector3; max: THREE.Vector3 }>;
 }
 
 export class VillageGenerator {
   readonly group = new THREE.Group();
   readonly campfirePosition = new THREE.Vector3();
   readonly benchPosition = new THREE.Vector3();
+  readonly colliders: Array<{ min: THREE.Vector3; max: THREE.Vector3 }> = [];
 
   constructor(private terrain: TerrainSystem) {
     this.group.name = 'village';
+  }
+
+  /** Axis-aligned collider for a solid landmark, slightly inset at the base. */
+  private addBoxCollider(x: number, y: number, z: number, hx: number, hy: number, hz: number): void {
+    this.colliders.push({
+      min: new THREE.Vector3(x - hx, y, z - hz),
+      max: new THREE.Vector3(x + hx, y + hy, z + hz),
+    });
   }
 
   build(): VillageResult {
@@ -55,6 +65,7 @@ export class VillageGenerator {
       house.position.set(spot.x, y, spot.z);
       house.rotation.y = spot.rot;
       this.group.add(house);
+      this.addBoxCollider(spot.x, y, spot.z, spot.w * 0.42, spot.secondFloor ? 7 : 3.6, spot.d * 0.42);
 
       // Mossy river-stone pad supporting the raised yard (spec §2.2).
       this.buildFoundationWall(spot.x, y, spot.z, spot.w, spot.d);
@@ -67,6 +78,11 @@ export class VillageGenerator {
     torii.position.set(toriiX, Math.max(0.2, this.terrain.heightAt(toriiX, toriiZ)), toriiZ);
     torii.rotation.y = 0.05;
     this.group.add(torii);
+    // The gate is walkable between its posts; collide only with the posts.
+    for (const side of [-1, 1]) {
+      const px = toriiX + side * 2.35;
+      this.addBoxCollider(px, this.terrain.heightAt(px, toriiZ), toriiZ, 0.25, 4.8, 0.25);
+    }
 
     // Four-tiered pagoda silhouette framed behind the torii (spec §4.3).
     const pagoda = createPagoda({ tiers: 4, height: 14 });
@@ -91,6 +107,7 @@ export class VillageGenerator {
       lantern.position.set(spot.x, Math.max(spot.y, this.terrain.heightAt(spot.x, spot.z)), spot.z);
       lantern.rotation.y = Math.atan2(-spot.x, -spot.z); // face the road/village center
       this.group.add(lantern);
+      this.addBoxCollider(spot.x, Math.max(spot.y, this.terrain.heightAt(spot.x, spot.z)), spot.z, 0.32, 1.7, 0.32);
     }
 
     // Campfire: a clearing a short walk from the houses.
@@ -99,6 +116,7 @@ export class VillageGenerator {
     const fireY = this.terrain.heightAt(fireX, fireZ);
     this.campfirePosition.set(fireX, fireY, fireZ);
     this.buildCampfireBase(fireX, fireY, fireZ);
+    this.addBoxCollider(fireX, fireY, fireZ, 0.55, 0.5, 0.55);
 
     // A bench overlooking the river near the campfire (Image 1 vista)
     const benchX = fireX + 2.5;
@@ -106,6 +124,7 @@ export class VillageGenerator {
     const benchY = this.terrain.heightAt(benchX, benchZ);
     this.benchPosition.set(benchX, benchY, benchZ);
     this.buildBench(benchX, benchY, benchZ, Math.PI + 0.5);
+    this.addBoxCollider(benchX, benchY, benchZ, 1.05, 0.6, 0.35);
 
     // Iconic stone lantern beside the riverside bench (Image 1 signature)
     const benchLantern = createStoneLantern({ withLight: true });
@@ -141,6 +160,7 @@ export class VillageGenerator {
     cottage.position.set(cottageX, cottageY, cottageZ);
     cottage.rotation.y = -0.6;
     this.group.add(cottage);
+    this.addBoxCollider(cottageX, cottageY, cottageZ, 2.4, 3.2, 2.2);
 
     for (let i = 0; i < 3; i++) {
       const t = createGhibliTree({ seed: 100 + i, height: 2.8 + i * 0.4 });
@@ -154,7 +174,12 @@ export class VillageGenerator {
     // Rustic wooden fences along the village path (Images 1, 5, 6, 7)
     this.buildVillageFences(cx, cz);
 
-    return { group: this.group, campfirePosition: this.campfirePosition, benchPosition: this.benchPosition };
+    return {
+      group: this.group,
+      campfirePosition: this.campfirePosition,
+      benchPosition: this.benchPosition,
+      colliders: this.colliders,
+    };
   }
 
   /** Irregular mossy river stones edging a raised house pad (spec §2.2). */

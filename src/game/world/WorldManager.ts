@@ -15,6 +15,7 @@ export class WorldManager {
   readonly village: VillageGenerator;
   readonly campfirePosition: THREE.Vector3;
   readonly benchPosition: THREE.Vector3;
+  readonly colliders: Array<{ min: THREE.Vector3; max: THREE.Vector3 }>;
 
   constructor(seed = 1) {
     this.group.name = 'world';
@@ -34,6 +35,7 @@ export class WorldManager {
     const village = this.village.build();
     this.campfirePosition = village.campfirePosition;
     this.benchPosition = village.benchPosition;
+    this.colliders = village.colliders;
   }
 
   /** Build the async vegetation layer (loads GLB prototypes). */

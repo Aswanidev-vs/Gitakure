@@ -209,6 +209,9 @@ export class Game {
     // Movement system (WASD + collision + terrain-aware).
     this.movement = new MovementSystem(this.worldManager.terrain);
     this.movement.enable();
+    for (const c of this.worldManager.colliders) {
+      this.movement.addCollider(c.min, c.max);
+    }
 
     // Campfire experience at the village campfire spot.
     this.campfire = new Campfire(this.worldManager.campfirePosition);
