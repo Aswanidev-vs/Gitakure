@@ -310,3 +310,12 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **Shop UI (B key)** — Village Store modal with buy/sell lists, prices, coin purse; bridge buy/sell commands.
 - `[x]` **Integration** — coins persisted in save data; HUD controls hint updated.
 - `[x]` **Verification** — typecheck, build, 60/60 tests (new economy suite).
+
+---
+
+## Phase 26: Quest & Journal Tracker `[x]`
+
+- `[x]` **QuestSystem** — five cozy goals (forage, farm, fish, friends, explore) with progress, completion and claim state; persisted.
+- `[x]` **Journal (J key)** — modal listing quests, progress bars and coin rewards; claim command via bridge.
+- `[x]` **Integration** — normal play advances quests; completion/claims award coins; HUD hint updated.
+- `[x]` **Verification** — typecheck, build, 63/63 tests (new quest suite).

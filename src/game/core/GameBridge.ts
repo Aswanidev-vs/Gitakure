@@ -24,6 +24,7 @@ export type GameEvent =
   | { type: 'energy'; current: number; max: number }
   | { type: 'fishing'; phase: string; progress: number }
   | { type: 'shop'; coins: number; items: InventoryItem[] }
+  | { type: 'quests'; quests: Array<{ id: string; title: string; description: string; target: number; progress: number; done: boolean; claimed: boolean }> }
   | { type: 'dialogue'; speaker: string; text: string }
   | { type: 'pause' }
   | { type: 'resume' };
@@ -45,6 +46,7 @@ export type GameCommand =
   | { type: 'dropItem'; id: string }
   | { type: 'buyItem'; id: string }
   | { type: 'sellItem'; id: string }
+  | { type: 'claimQuest'; id: string }
   | { type: 'teleport'; x: number; y: number; z: number }
   | { type: 'connectGithub'; username: string; token?: string }
   | { type: 'disconnectGithub' }

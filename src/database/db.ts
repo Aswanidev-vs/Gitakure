@@ -13,6 +13,8 @@ export interface GameStateRecord {
   friendships?: Record<string, number>;
   energy?: number;
   coins?: number;
+  quests?: Record<string, { id: string; progress: number; done: boolean; claimed: boolean }>;
+  discoveredLandmarks?: string[];
   updatedAt: number;
 }
 

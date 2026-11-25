@@ -25,6 +25,7 @@ import { FriendshipSystem } from '@/game/systems/FriendshipSystem';
 import { EnergySystem, MAX_ENERGY } from '@/game/systems/EnergySystem';
 import { FishingSystem } from '@/game/systems/FishingSystem';
 import { EconomySystem } from '@/game/systems/EconomySystem';
+import { QuestSystem, type Quest } from '@/game/systems/QuestSystem';
 import { TimeSystem } from '@/game/systems/TimeSystem';
 import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import { SeasonSystem } from '@/game/systems/SeasonSystem';
@@ -61,6 +62,8 @@ export class Game {
   private readonly energy = new EnergySystem();
   private readonly fishing = new FishingSystem();
   private readonly economy = new EconomySystem();
+  private readonly quests = new QuestSystem();
+  private readonly discoveredLandmarks = new Set<string>();
   private farm: FarmSystem | null = null;
   private farmSave: { plantedAt: number | null; crop: string } | undefined;
   private timeSystem: TimeSystem;
@@ -180,6 +183,8 @@ export class Game {
         this.friendships.load(savedState.friendships);
         this.energy.load(savedState.energy);
         this.economy.load(savedState.coins);
+        this.quests.load(savedState.quests);
+        for (const id of savedState.discoveredLandmarks ?? []) this.discoveredLandmarks.add(id);
       }
     } catch {
       // Dexie unavailable — start fresh.
@@ -191,6 +196,7 @@ export class Game {
     this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
     this.bridge.send({ type: 'inventory', items: this.inventory.list() });
     this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+    this.bridge.send({ type: 'quests', quests: this.quests.list() });
     this.bridge.send({ type: 'ready' });
   }
 
@@ -241,7 +247,7 @@ export class Game {
       this.lastInteraction = prompt;
       this.bridge.send({ type: 'interaction', prompt });
     });
-    const spendEnergy = (amount: number): boolean => {
+        const spendEnergy = (amount: number): boolean => {
       if (!this.energy.spend(amount)) {
         this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You are too tired. Rest by the campfire.' });
         return false;
@@ -252,6 +258,7 @@ export class Game {
     const collect = (id: string, text: string) => {
       if (!spendEnergy(2)) return;
       this.inventory.add(id);
+      this.advanceQuest('forage');
       this.player?.playAction('harvest');
       this.bridge.send({ type: 'inventory', items: this.inventory.list() });
       this.bridge.send({ type: 'dialogue', speaker: 'You', text });
@@ -288,6 +295,7 @@ export class Game {
           const catchId = this.fishing.reel();
           if (catchId) {
             this.inventory.add(catchId);
+            this.advanceQuest('fish');
             this.player?.playAction('harvest');
             this.bridge.send({ type: 'inventory', items: this.inventory.list() });
             this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'A silver fish tugs at the line — you reel it in!' });
@@ -326,6 +334,10 @@ export class Game {
         position: new THREE.Vector3(x, this.worldManager.heightAt(x, z) + 0.5, z),
         radius,
         onInteract: () => {
+          if (!this.discoveredLandmarks.has(id)) {
+            this.discoveredLandmarks.add(id);
+            this.advanceQuest('explore');
+          }
           if (item) collect(item, text);
           else this.bridge.send({ type: 'dialogue', speaker: 'You', text });
         },
@@ -385,6 +397,7 @@ export class Game {
           const crop = farm.harvest();
           if (crop) {
             this.inventory.add(crop, 2);
+            this.advanceQuest('farm');
             this.player?.playAction('harvest');
             this.bridge.send({ type: 'inventory', items: this.inventory.list() });
             this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'The sakura blossoms have grown! You harvest two flowers.' });
@@ -515,6 +528,16 @@ export class Game {
     }
   };
 
+  private advanceQuest(id: string): void {
+    const done: Quest | null = this.quests.advance(id);
+    if (done) {
+      this.economy.coins += 15;
+      this.bridge.send({ type: 'dialogue', speaker: 'Journal', text: `Quest complete: ${done.title}! +15 coins.` });
+      this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+    }
+    this.bridge.send({ type: 'quests', quests: this.quests.list() });
+  }
+
   private onGiftKey = (e: KeyboardEvent): void => {
     if (e.code !== 'KeyG' || e.repeat) return;
     const active = this.interactions?.active;
@@ -535,6 +558,7 @@ export class Game {
     this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
     this.inventory.remove(gift.id);
     this.friendships.gift(name, gift.id);
+    this.advanceQuest('friends');
     this.player?.playAction('wave', 1.1);
     this.bridge.send({ type: 'inventory', items: this.inventory.list() });
     this.bridge.send({
@@ -667,7 +691,7 @@ export class Game {
     this.lastSaveTime += dt;
     if (this.lastSaveTime >= 15) {
       this.lastSaveTime = 0;
-      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize()).catch(() => {});
+      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks]).catch(() => {});
     }
   }
 
@@ -804,8 +828,16 @@ export class Game {
         break;
       }
       case 'saveState':
-        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize()).catch(() => {});
+        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks]).catch(() => {});
         void settingsRepo.save(this.settings).catch(() => {});
+        break;
+      case 'claimQuest':
+        if (this.quests.claim(cmd.id)) {
+          this.economy.coins += 10;
+          this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+          this.bridge.send({ type: 'quests', quests: this.quests.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'Journal', text: 'Reward claimed: +10 coins.' });
+        }
         break;
       case 'connectGithub':
         void this.connectGithub(cmd.username, cmd.token);
