@@ -53,6 +53,7 @@ export class MovementSystem {
   private enabled = false;
   private sitting = false;
   private facing = 0;
+  private speedMultiplier = 1;
 
   constructor(
     private terrain: TerrainSystem,
@@ -100,6 +101,11 @@ export class MovementSystem {
     return this.facing;
   }
 
+  /** 1 = normal, < 1 when exhausted. */
+  setSpeedMultiplier(value: number): void {
+    this.speedMultiplier = Math.max(0.25, Math.min(1, value));
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
     if (!this.enabled || this.sitting) return;
     this.keys.add(e.code);
@@ -127,8 +133,8 @@ export class MovementSystem {
     const hasInput = (ix !== 0 || iz !== 0) && !this.sitting;
 
     const running = this.isDown('ShiftLeft', 'ShiftRight');
-    const target = hasInput ? (running ? this.cfg.runSpeed : this.cfg.walkSpeed) : 0;
-    this.targetSpeed = damp(this.targetSpeed, target, hasInput ? this.cfg.accel : this.cfg.decel, dt);
+    const targetSpeed = (hasInput ? (running ? this.cfg.runSpeed : this.cfg.walkSpeed) : 0) * this.speedMultiplier;
+    this.targetSpeed = damp(this.targetSpeed, targetSpeed, hasInput ? this.cfg.accel : this.cfg.decel, dt);
 
     if (hasInput) {
       const dir = moveInputToDir(ix, iz, cameraYaw);

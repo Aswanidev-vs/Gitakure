@@ -22,6 +22,7 @@ import { InteractionSystem } from '@/game/systems/InteractionSystem';
 import { InventorySystem, ITEM_DEFS } from '@/game/systems/InventorySystem';
 import { FarmSystem } from '@/game/systems/FarmSystem';
 import { FriendshipSystem } from '@/game/systems/FriendshipSystem';
+import { EnergySystem, MAX_ENERGY } from '@/game/systems/EnergySystem';
 import { TimeSystem } from '@/game/systems/TimeSystem';
 import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import { SeasonSystem } from '@/game/systems/SeasonSystem';
@@ -55,6 +56,7 @@ export class Game {
   private interactions: InteractionSystem | null = null;
   private readonly inventory = new InventorySystem();
   private readonly friendships = new FriendshipSystem();
+  private readonly energy = new EnergySystem();
   private farm: FarmSystem | null = null;
   private farmSave: { plantedAt: number | null; crop: string } | undefined;
   private timeSystem: TimeSystem;
@@ -172,6 +174,7 @@ export class Game {
         this.inventory.load(savedState.inventory);
         this.farmSave = savedState.farm;
         this.friendships.load(savedState.friendships);
+        this.energy.load(savedState.energy);
       }
     } catch {
       // Dexie unavailable — start fresh.
@@ -180,6 +183,7 @@ export class Game {
     await this.buildWorld();
     this.running = true;
     this.loop.start();
+    this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
     this.bridge.send({ type: 'inventory', items: this.inventory.list() });
     this.bridge.send({ type: 'ready' });
   }
@@ -231,7 +235,16 @@ export class Game {
       this.lastInteraction = prompt;
       this.bridge.send({ type: 'interaction', prompt });
     });
+    const spendEnergy = (amount: number): boolean => {
+      if (!this.energy.spend(amount)) {
+        this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You are too tired. Rest by the campfire.' });
+        return false;
+      }
+      this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+      return true;
+    };
     const collect = (id: string, text: string) => {
+      if (!spendEnergy(2)) return;
       this.inventory.add(id);
       this.player?.playAction('harvest');
       this.bridge.send({ type: 'inventory', items: this.inventory.list() });
@@ -243,6 +256,16 @@ export class Game {
       position: this.worldManager.campfirePosition.clone().add(new THREE.Vector3(0, 0.5, 0)),
       radius: 2.5,
       sit: true,
+      onInteract: () => {
+        if (this.movement?.isSitting) {
+          this.energy.rest();
+          this.timeSystem.setTime(0.25);
+          this.world.day = this.timeSystem.day + 1;
+          this.timeSystem.day = this.world.day;
+          this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You wake with the sunrise, fully rested.' });
+        }
+      },
     });
     this.interactions.add({
       id: 'fishing',
@@ -332,12 +355,14 @@ export class Game {
             this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You need seeds. The market stall sells them.' });
             return;
           }
+          if (!spendEnergy(5)) return;
           this.inventory.remove('seed');
           farm.plant(this.world.day + this.world.time);
           this.player?.playAction('harvest');
           this.bridge.send({ type: 'inventory', items: this.inventory.list() });
           this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You plant the seeds in the tilled earth.' });
         } else if (farm.ready) {
+          if (!spendEnergy(3)) return;
           const crop = farm.harvest();
           if (crop) {
             this.inventory.add(crop, 2);
@@ -484,6 +509,11 @@ export class Game {
       this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You have nothing to give right now.' });
       return;
     }
+    if (!this.energy.spend(2)) {
+      this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You are too tired to offer a gift.' });
+      return;
+    }
+    this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
     this.inventory.remove(gift.id);
     this.friendships.gift(name, gift.id);
     this.player?.playAction('wave', 1.1);
@@ -563,9 +593,9 @@ export class Game {
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
 
     if (this.player && this.movement) {
-      // Movement is camera-relative in both modes: W always moves away from
-      // the camera. In first-person the character faces the look direction;
-      // in third-person it faces its movement direction.
+      // Energy: exhaustion slows movement; sitting by the fire restores it.
+      this.energy.tick(dt, this.movement.isSitting && !this.isMenuMode);
+      this.movement.setSpeedMultiplier(this.energy.exhausted ? 0.5 : 0.85 + this.energy.ratio * 0.15);
       const lookYaw = this.camera.lookYaw;
       this.movement.update(dt, this.player.group.position, lookYaw);
       this.playerState.position = [this.player.group.position.x, this.player.group.position.y, this.player.group.position.z];
@@ -617,7 +647,7 @@ export class Game {
     this.lastSaveTime += dt;
     if (this.lastSaveTime >= 15) {
       this.lastSaveTime = 0;
-      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize()).catch(() => {});
+      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize()).catch(() => {});
     }
   }
 
@@ -663,6 +693,7 @@ export class Game {
 
     if (this.snapshotTimer >= 0.25) {
       this.snapshotTimer = 0;
+      this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
       this.bridge.send({ type: 'snapshot', snapshot: this.buildSnapshot() });
     }
 
@@ -736,7 +767,7 @@ export class Game {
         }
         break;
       case 'saveState':
-        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize()).catch(() => {});
+        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize()).catch(() => {});
         void settingsRepo.save(this.settings).catch(() => {});
         break;
       case 'connectGithub':

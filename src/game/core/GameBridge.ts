@@ -21,6 +21,7 @@ export type GameEvent =
   | { type: 'error'; message: string }
   | { type: 'interaction'; prompt: string | null }
   | { type: 'inventory'; items: InventoryItem[] }
+  | { type: 'energy'; current: number; max: number }
   | { type: 'dialogue'; speaker: string; text: string }
   | { type: 'pause' }
   | { type: 'resume' };

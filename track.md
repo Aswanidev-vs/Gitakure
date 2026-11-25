@@ -284,3 +284,12 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **Prompt fix** — removed duplicate F badge (prompt already carries `[F]`).
 - `[x]` **Controls hint** — compact footer shows F interact · G gift · I bag · M map.
 - `[x]` **Verification** — typecheck, build, 49/49 tests, browser run with zero JS errors.
+
+---
+
+## Phase 23: Energy / Stamina `[x]`
+
+- `[x]` **EnergySystem** — 0–100 stamina; actions (forage, farm, gift) spend it; exhaustion slows movement; passive recovery, faster while sitting by the campfire.
+- `[x]` **Rest** — sitting by the campfire and interacting again sleeps to sunrise and fully restores energy.
+- `[x]` **Integration** — HUD stamina bar driven by bridge `energy` events; energy persisted in save data.
+- `[x]` **Verification** — typecheck, build, 53/53 tests (new energy suite).

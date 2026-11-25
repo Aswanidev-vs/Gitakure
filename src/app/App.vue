@@ -28,6 +28,7 @@ const season = ref('spring');
 const weather = ref('clear');
 const characterGender = ref<'female' | 'male'>('female');
 const prompt = ref<string | null>(null);
+const energy = ref(100);
 const inventoryItems = ref<InventoryItem[]>([]);
 const paused = ref(false);
 const showSettings = ref(false);
@@ -54,6 +55,9 @@ const offInteraction = gameBridge.on('interaction', (e) => {
 });
 const offInventory = gameBridge.on('inventory', (e) => {
   inventoryItems.value = e.items;
+});
+const offEnergy = gameBridge.on('energy', (e) => {
+  energy.value = Math.round((e.current / e.max) * 100);
 });
 const offDialogue = gameBridge.on('dialogue', (e) => {
   dialogueSpeaker.value = e.speaker;
@@ -166,6 +170,7 @@ onBeforeUnmount(() => {
   offSnapshot();
   offInteraction();
   offInventory();
+  offEnergy();
   offDialogue();
   game.value?.dispose();
 });
@@ -195,6 +200,7 @@ onBeforeUnmount(() => {
       :camera-mode="cameraMode"
       :prompt="prompt"
       :character-gender="characterGender"
+      :energy="energy"
       @toggle-camera="toggleCamera"
       @toggle-pause="togglePause"
       @open-settings="showSettings = true"

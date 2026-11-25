@@ -13,6 +13,7 @@ const props = defineProps<{
   cameraMode: string;
   prompt: string | null;
   characterGender: 'female' | 'male';
+  energy: number;
 }>()
 
 const emit = defineEmits<{
@@ -38,6 +39,7 @@ const isDay = computed(() => props.timeOfDay >= 0.25 && props.timeOfDay < 0.7)
 const isDusk = computed(() => props.timeOfDay >= 0.7 && props.timeOfDay < 0.82)
 
 const seasonLabel = computed(() => props.season.charAt(0).toUpperCase() + props.season.slice(1))
+const energyPercent = computed(() => Math.max(0, Math.min(100, props.energy)))
 
 const weatherLabel = computed(() => {
   const w = props.weather
@@ -70,7 +72,7 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
         </div>
         <div class="vital-row">
           <span class="vital-mark sp-mark" aria-hidden="true"></span>
-          <div class="vital-bar-track"><div class="vital-bar-fill sp-fill" style="width: 85%;"></div></div>
+          <div class="vital-bar-track"><div class="vital-bar-fill sp-fill" :style="{ width: energyPercent + '%' }"></div></div>
         </div>
       </div>
     </div>
