@@ -361,16 +361,6 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
   font-weight: 500;
 }
 
-.key-badge {
-  background: #f7eee2;
-  color: #2b211a;
-  font-weight: 700;
-  font-size: 12px;
-  border-radius: 5px;
-  padding: 2px 7px;
-  font-family: inherit;
-}
-
 .controls-hint {
   position: absolute;
   left: 50%;
