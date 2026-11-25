@@ -301,3 +301,12 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **FishingSystem** — cast → wait → bite-window timing minigame; rewards River Fish with an item/glyph.
 - `[x]` **Integration** — river interaction casts/reels, spends energy, HUD bite/wait indicator via bridge events.
 - `[x]` **Verification** — typecheck, build, 56/56 tests (new fishing suite).
+
+---
+
+## Phase 25: Shop & Economy `[x]`
+
+- `[x]` **EconomySystem** — coin balance; buy seeds/goods, sell forage/fish; serializable.
+- `[x]` **Shop UI (B key)** — Village Store modal with buy/sell lists, prices, coin purse; bridge buy/sell commands.
+- `[x]` **Integration** — coins persisted in save data; HUD controls hint updated.
+- `[x]` **Verification** — typecheck, build, 60/60 tests (new economy suite).

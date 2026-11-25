@@ -134,7 +134,7 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
       <div class="fishing-track"><div class="fishing-fill" :style="{ width: fishing.progress * 100 + '%' }"></div></div>
     </div>
 
-    <div class="controls-hint" aria-hidden="true">F interact &nbsp;·&nbsp; G gift &nbsp;·&nbsp; I bag &nbsp;·&nbsp; M map</div>
+    <div class="controls-hint" aria-hidden="true">F interact · G gift · I bag · B shop · M map</div>
 
     <!-- 4. Bottom center: hotbar -->
     <div class="hotbar-tray">

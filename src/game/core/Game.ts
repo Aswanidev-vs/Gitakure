@@ -24,6 +24,7 @@ import { FarmSystem } from '@/game/systems/FarmSystem';
 import { FriendshipSystem } from '@/game/systems/FriendshipSystem';
 import { EnergySystem, MAX_ENERGY } from '@/game/systems/EnergySystem';
 import { FishingSystem } from '@/game/systems/FishingSystem';
+import { EconomySystem } from '@/game/systems/EconomySystem';
 import { TimeSystem } from '@/game/systems/TimeSystem';
 import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import { SeasonSystem } from '@/game/systems/SeasonSystem';
@@ -59,6 +60,7 @@ export class Game {
   private readonly friendships = new FriendshipSystem();
   private readonly energy = new EnergySystem();
   private readonly fishing = new FishingSystem();
+  private readonly economy = new EconomySystem();
   private farm: FarmSystem | null = null;
   private farmSave: { plantedAt: number | null; crop: string } | undefined;
   private timeSystem: TimeSystem;
@@ -177,6 +179,7 @@ export class Game {
         this.farmSave = savedState.farm;
         this.friendships.load(savedState.friendships);
         this.energy.load(savedState.energy);
+        this.economy.load(savedState.coins);
       }
     } catch {
       // Dexie unavailable — start fresh.
@@ -187,6 +190,7 @@ export class Game {
     this.loop.start();
     this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
     this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+    this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
     this.bridge.send({ type: 'ready' });
   }
 
@@ -663,7 +667,7 @@ export class Game {
     this.lastSaveTime += dt;
     if (this.lastSaveTime >= 15) {
       this.lastSaveTime = 0;
-      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize()).catch(() => {});
+      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize()).catch(() => {});
     }
   }
 
@@ -783,8 +787,24 @@ export class Game {
           this.bridge.send({ type: 'dialogue', speaker: 'You', text: `You leave the ${ITEM_DEFS[cmd.id]?.name ?? 'item'} behind.` });
         }
         break;
+      case 'buyItem': {
+        if (this.economy.buy(cmd.id, (id) => this.inventory.add(id))) {
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'Shopkeeper', text: 'Purchased. Enjoy your day in the village.' });
+        }
+        break;
+      }
+      case 'sellItem': {
+        if (this.economy.sell(cmd.id, (id) => this.inventory.remove(id), () => {})) {
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'Shopkeeper', text: 'A fair price. Thank you!' });
+        }
+        break;
+      }
       case 'saveState':
-        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize()).catch(() => {});
+        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize()).catch(() => {});
         void settingsRepo.save(this.settings).catch(() => {});
         break;
       case 'connectGithub':

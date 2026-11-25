@@ -12,6 +12,7 @@ export interface GameStateRecord {
   farm?: { plantedAt: number | null; crop: string };
   friendships?: Record<string, number>;
   energy?: number;
+  coins?: number;
   updatedAt: number;
 }
 

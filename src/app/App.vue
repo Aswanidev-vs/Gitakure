@@ -11,6 +11,7 @@ import SettingsModal from '@/components/SettingsModal.vue';
 import InventoryModal from '@/components/InventoryModal.vue';
 import GameplayHUD from '@/components/GameplayHUD.vue';
 import DialogueBox from '@/components/DialogueBox.vue';
+import ShopModal from '@/components/ShopModal.vue';
 import WorldMapModal from '@/components/WorldMapModal.vue';
 import '@/styles.css';
 
@@ -35,6 +36,9 @@ const paused = ref(false);
 const showSettings = ref(false);
 const showInventory = ref(false);
 const showMap = ref(false);
+const showShop = ref(false);
+const coins = ref(0);
+const shopItems = ref<InventoryItem[]>([]);
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -62,6 +66,10 @@ const offEnergy = gameBridge.on('energy', (e) => {
 });
 const offFishing = gameBridge.on('fishing', (e) => {
   fishing.value = { phase: e.phase, progress: e.progress };
+});
+const offShop = gameBridge.on('shop', (e) => {
+  coins.value = e.coins;
+  shopItems.value = e.items;
 });
 const offDialogue = gameBridge.on('dialogue', (e) => {
   dialogueSpeaker.value = e.speaker;
@@ -112,6 +120,8 @@ function onKey(e: KeyboardEvent) {
       showMap.value = false;
     } else if (showInventory.value) {
       showInventory.value = false;
+    } else if (showShop.value) {
+      showShop.value = false;
     } else if (showSettings.value) {
       showSettings.value = false;
     } else if (started.value) {
@@ -128,6 +138,10 @@ function onKey(e: KeyboardEvent) {
   if ((e.code === 'KeyI' || e.code === 'Tab') && !e.repeat) {
     e.preventDefault();
     showInventory.value = !showInventory.value;
+    return;
+  }
+  if (e.code === 'KeyB' && !e.repeat) {
+    showShop.value = !showShop.value;
     return;
   }
   if (e.code === 'KeyV' && !e.repeat) {
@@ -176,6 +190,7 @@ onBeforeUnmount(() => {
   offInventory();
   offEnergy();
   offFishing();
+  offShop();
   offDialogue();
   game.value?.dispose();
 });
@@ -221,6 +236,15 @@ onBeforeUnmount(() => {
       @close="showInventory = false"
       @use-item="gameBridge.emit({ type: 'useItem', id: $event })"
       @drop-item="gameBridge.emit({ type: 'dropItem', id: $event })"
+    />
+
+    <ShopModal
+      :open="showShop"
+      :coins="coins"
+      :items="shopItems"
+      @close="showShop = false"
+      @buy="gameBridge.emit({ type: 'buyItem', id: $event })"
+      @sell="gameBridge.emit({ type: 'sellItem', id: $event })"
     />
 
     <WorldMapModal
