@@ -278,8 +278,8 @@ export class Game {
         },
       });
     };
-    addLandmark('sakura-river', 'Admire the riverside blossoms', 22, -10, 2.6,
-      'Petals fall onto the slow water and drift away downstream.');
+    addLandmark('sakura-river', 'Gather riverside petals', 22, -10, 2.6,
+      'You gather a handful of rose-coloured petals.', 'flower');
     addLandmark('sakura-hill', 'Rest beneath the sakura', -18, -26, 2.6,
       'The blossoms hush the village noise. You stay a while.');
     addLandmark('sakura-grove', 'Walk through the blossoms', 16, -32, 2.6,

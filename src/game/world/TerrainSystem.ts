@@ -87,6 +87,12 @@ export class TerrainSystem {
     this.mesh.add(this.mountainsMesh);
   }
 
+  /** Terrain character at a point, used for biome-aware scatter/painting. */
+  biomeAt(x: number, z: number): 'meadow' | 'grove' | 'terrace' {
+    if (x < -10 && z > -15 && z < 45) return 'terrace';
+    return fbm2(x * 0.018 + 31, z * 0.018 + 17, 2, this.opts.seed + 41) > 0.54 ? 'grove' : 'meadow';
+  }
+
   /** Height of the ground at world (x,z). */
   heightAt(x: number, z: number): number {
     const { size, segments } = this.opts;
@@ -262,8 +268,10 @@ export class TerrainSystem {
         // Riverbank loam just behind the sand.
         tmp.copy(grassMid).lerp(pathDirt, 0.18);
       } else {
-        // Rolling grassy meadows with subtle noise modulation
+        // Biome-aware ground: groves read slightly cooler/deeper, terraces
+        // keep their bright step floors (spec §2/§8.2).
         const n = fbm2(x * 0.08, z * 0.08, 2, this.opts.seed);
+        const biome = this.biomeAt(x, z);
         if (n > 0.6) {
           tmp.copy(grassSun);
         } else if (n < 0.4) {
@@ -271,6 +279,8 @@ export class TerrainSystem {
         } else {
           tmp.copy(grassMid);
         }
+        if (biome === 'grove') tmp.lerp(grassShade, 0.35);
+        else if (biome === 'terrace') tmp.lerp(paddyShoot, 0.18);
       }
 
       // Micro-contrast variation for painterly feel

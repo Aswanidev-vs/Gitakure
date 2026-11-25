@@ -237,3 +237,11 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **Functional inventory** — `src/game/systems/InventorySystem.ts`: game-side item catalogue/counts; foraged items enter the pack; UI is now a live view driven by bridge `inventory` events; Use consumes items with flavour text, Drop removes them.
 - `[x]` **Persistence** — item counts saved/loaded with game state (Dexie v1 record `inventory` field).
 - `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, `bun run test` 35/35 pass (new interaction + inventory suites).
+
+---
+
+## Phase 17: Biome-Aware Terrain & Harvestable World `[x]`
+
+- `[x]` **Terrain biomes** — `TerrainSystem.biomeAt()` classifies terrace/grove/meadow; vertex colours now respond to biome, giving varied, deliberate ground instead of uniform green.
+- `[x]` **Harvesting** — sakura petals, bamboo, tea leaves, citrus, mushrooms and river stones now add real inventory items with flavour text.
+- `[x]` **Verification** — typecheck, build, and biome/height unit tests.
