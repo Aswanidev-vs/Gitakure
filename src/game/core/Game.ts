@@ -21,6 +21,7 @@ import { MovementSystem } from '@/game/systems/MovementSystem';
 import { InteractionSystem } from '@/game/systems/InteractionSystem';
 import { InventorySystem, ITEM_DEFS } from '@/game/systems/InventorySystem';
 import { FarmSystem } from '@/game/systems/FarmSystem';
+import { FriendshipSystem } from '@/game/systems/FriendshipSystem';
 import { TimeSystem } from '@/game/systems/TimeSystem';
 import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import { SeasonSystem } from '@/game/systems/SeasonSystem';
@@ -53,6 +54,7 @@ export class Game {
   private movement: MovementSystem | null = null;
   private interactions: InteractionSystem | null = null;
   private readonly inventory = new InventorySystem();
+  private readonly friendships = new FriendshipSystem();
   private farm: FarmSystem | null = null;
   private farmSave: { plantedAt: number | null; crop: string } | undefined;
   private timeSystem: TimeSystem;
@@ -169,6 +171,7 @@ export class Game {
         this.resumeDay = savedState.world.day;
         this.inventory.load(savedState.inventory);
         this.farmSave = savedState.farm;
+        this.friendships.load(savedState.friendships);
       }
     } catch {
       // Dexie unavailable — start fresh.
@@ -393,6 +396,7 @@ export class Game {
 
     // F (and legacy E) interacts.
     window.addEventListener('keydown', this.onInteractKey);
+    window.addEventListener('keydown', this.onGiftKey);
     // Audio must start on a user gesture (browser autoplay policy).
     window.addEventListener('pointerdown', this.onFirstGesture);
     window.addEventListener('keydown', this.onFirstGesture);
@@ -465,6 +469,30 @@ export class Game {
     if ((e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
       this.interactions?.interact();
     }
+  };
+
+  private onGiftKey = (e: KeyboardEvent): void => {
+    if (e.code !== 'KeyG' || e.repeat) return;
+    const active = this.interactions?.active;
+    if (!active?.id.startsWith('npc-')) {
+      this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'Get closer to a villager to offer a gift.' });
+      return;
+    }
+    const name = active.id.slice(4);
+    const gift = [...this.inventory.list()].find((it) => FriendshipSystem.isGift(it.id));
+    if (!gift) {
+      this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You have nothing to give right now.' });
+      return;
+    }
+    this.inventory.remove(gift.id);
+    this.friendships.gift(name, gift.id);
+    this.player?.playAction('wave', 1.1);
+    this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+    this.bridge.send({
+      type: 'dialogue',
+      speaker: name,
+      text: `Thank you for the ${gift.name}! You are now ${this.friendships.level(name)}s.`,
+    });
   };
 
   private onFirstGesture = (): void => {
@@ -589,7 +617,7 @@ export class Game {
     this.lastSaveTime += dt;
     if (this.lastSaveTime >= 15) {
       this.lastSaveTime = 0;
-      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize()).catch(() => {});
+      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize()).catch(() => {});
     }
   }
 
@@ -708,7 +736,7 @@ export class Game {
         }
         break;
       case 'saveState':
-        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize()).catch(() => {});
+        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize()).catch(() => {});
         void settingsRepo.save(this.settings).catch(() => {});
         break;
       case 'connectGithub':
@@ -755,6 +783,7 @@ export class Game {
     this.stop();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onInteractKey);
+    window.removeEventListener('keydown', this.onGiftKey);
     window.removeEventListener('pointerdown', this.onFirstGesture);
     window.removeEventListener('keydown', this.onFirstGesture);
     const canvas = this.renderer.domElement;

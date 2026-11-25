@@ -268,3 +268,11 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **FarmSystem** — plant seeds in a tilled village plot; crops grow with world time; harvest yields flowers. Visual sprouts/bud scale with growth.
 - `[x]` **Integration** — market sells seeds; farm interaction plants/tends/harvests with dialog and harvest animation; farm state persisted in game save.
 - `[x]` **Verification** — typecheck, build, 46/46 tests (new farm suite).
+
+---
+
+## Phase 21: Villager Friendship & Gifting `[x]`
+
+- `[x]` **FriendshipSystem** — gift items raise per-villager friendship with four relationship levels; persisted in game state.
+- `[x]` **G key** — offer a gift while near a villager (consumes a giftable item, triggers wave animation and dialogue).
+- `[x]` **Verification** — typecheck, build, 49/49 tests (new friendship suite).
