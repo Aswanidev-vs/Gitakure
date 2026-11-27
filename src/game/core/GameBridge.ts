@@ -25,6 +25,7 @@ export type GameEvent =
   | { type: 'fishing'; phase: string; progress: number }
   | { type: 'shop'; coins: number; items: InventoryItem[] }
   | { type: 'quests'; quests: Array<{ id: string; title: string; description: string; target: number; progress: number; done: boolean; claimed: boolean }> }
+  | { type: 'skills'; skills: Array<{ id: string; xp: number; level: number }> }
   | { type: 'dialogue'; speaker: string; text: string }
   | { type: 'pause' }
   | { type: 'resume' };

@@ -343,3 +343,11 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **CookingSystem** — four recipes (floral tea, mushroom skewer, fish soup, citrus salad); crafted from foraged ingredients at the campfire (C key).
 - `[x]` **Food effects** — cooked dishes restore energy when used from the inventory; energy bar updates through bridge events.
 - `[x]` **Verification** — typecheck, build, 71/71 tests (new cooking suite).
+
+---
+
+## Phase 30: Profession Skill Leveling `[x]`
+
+- `[x]` **SkillSystem** — five professions (foraging, farming, fishing, mining, social) gain XP from the matching actions; higher levels cut energy costs and add yield bonuses.
+- `[x]` **Professions UI** — K key modal showing levels, XP and progress; levels broadcast through bridge events.
+- `[x]` **Verification** — typecheck, build, 74/74 tests (new skills suite).

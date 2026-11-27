@@ -28,6 +28,7 @@ import { EconomySystem } from '@/game/systems/EconomySystem';
 import { QuestSystem, type Quest } from '@/game/systems/QuestSystem';
 import { MiningSystem } from '@/game/systems/MiningSystem';
 import { CookingSystem } from '@/game/systems/CookingSystem';
+import { SkillSystem, type SkillId } from '@/game/systems/SkillSystem';
 import { TimeSystem } from '@/game/systems/TimeSystem';
 import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import { SeasonSystem } from '@/game/systems/SeasonSystem';
@@ -67,6 +68,7 @@ export class Game {
   private readonly quests = new QuestSystem();
   private readonly mining = new MiningSystem();
   private readonly cooking = new CookingSystem();
+  private readonly skills = new SkillSystem();
   private readonly mineInteractables: Array<{ id: string; label: string }> = [];
   private readonly discoveredLandmarks = new Set<string>();
   private farm: FarmSystem | null = null;
@@ -191,6 +193,7 @@ export class Game {
         this.quests.load(savedState.quests);
         for (const id of savedState.discoveredLandmarks ?? []) this.discoveredLandmarks.add(id);
         this.mining.load(savedState.mining);
+        this.skills.load(savedState.skills);
       }
     } catch {
       // Dexie unavailable — start fresh.
@@ -203,6 +206,7 @@ export class Game {
     this.bridge.send({ type: 'inventory', items: this.inventory.list() });
     this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
     this.bridge.send({ type: 'quests', quests: this.quests.list() });
+    this.bridge.send({ type: 'skills', skills: this.skills.list() });
     this.bridge.send({ type: 'ready' });
   }
 
@@ -262,7 +266,8 @@ export class Game {
       return true;
     };
     const collect = (id: string, text: string) => {
-      if (!spendEnergy(2)) return;
+      if (!spendEnergy(this.skillCost('foraging', 2))) return;
+      this.gainSkill('foraging');
       this.inventory.add(id);
       this.advanceQuest('forage');
       this.player?.playAction('harvest');
@@ -293,14 +298,15 @@ export class Game {
       radius: 2.5,
       onInteract: () => {
         if (this.fishing.phase === 'idle' || this.fishing.phase === 'caught' || this.fishing.phase === 'missed') {
-          if (!spendEnergy(3)) return;
+          if (!spendEnergy(this.skillCost('fishing', 3))) return;
           this.fishing.reset();
           this.fishing.cast();
           this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You cast your line into the quiet water...' });
         } else {
           const catchId = this.fishing.reel();
           if (catchId) {
-            this.inventory.add(catchId);
+            this.inventory.add(catchId, 1 + this.skills.bonus('fishing'));
+            this.gainSkill('fishing');
             this.advanceQuest('fish');
             this.player?.playAction('harvest');
             this.bridge.send({ type: 'inventory', items: this.inventory.list() });
@@ -392,17 +398,19 @@ export class Game {
             this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You need seeds. The market stall sells them.' });
             return;
           }
-          if (!spendEnergy(5)) return;
+          if (!spendEnergy(this.skillCost('farming', 5))) return;
           this.inventory.remove('seed');
           farm.plant(this.world.day + this.world.time);
+          this.gainSkill('farming');
           this.player?.playAction('harvest');
           this.bridge.send({ type: 'inventory', items: this.inventory.list() });
           this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You plant the seeds in the tilled earth.' });
         } else if (farm.ready) {
-          if (!spendEnergy(3)) return;
+          if (!spendEnergy(this.skillCost('farming', 3))) return;
           const crop = farm.harvest();
           if (crop) {
-            this.inventory.add(crop, 2);
+            this.inventory.add(crop, 2 + this.skills.bonus('farming'));
+            this.gainSkill('farming');
             this.advanceQuest('farm');
             this.player?.playAction('harvest');
             this.bridge.send({ type: 'inventory', items: this.inventory.list() });
@@ -424,13 +432,14 @@ export class Game {
         position: new THREE.Vector3(node.x, this.worldManager.heightAt(node.x, node.z) + 0.5, node.z),
         radius: 2.2,
         onInteract: () => {
-          if (!spendEnergy(5)) return;
+          if (!spendEnergy(this.skillCost('mining', 5))) return;
           const reward = this.mining.mine(node.id, Math.random());
           if (!reward) {
             this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'This rock has been worked out. It will weather again soon.' });
             return;
           }
-          this.inventory.add(reward);
+          this.inventory.add(reward, 1 + this.skills.bonus('mining'));
+          this.gainSkill('mining');
           this.advanceQuest('forage');
           this.player?.playAction('harvest');
           this.bridge.send({ type: 'inventory', items: this.inventory.list() });
@@ -560,6 +569,17 @@ export class Game {
     }
   };
 
+  private gainSkill(id: SkillId): void {
+    if (this.skills.add(id)) {
+      this.bridge.send({ type: 'dialogue', speaker: 'Journal', text: `Your ${id} skill improved to level ${this.skills.level(id)}!` });
+    }
+    this.bridge.send({ type: 'skills', skills: this.skills.list() });
+  }
+
+  private skillCost(id: SkillId, base: number): number {
+    return Math.max(1, base - this.skills.discount(id));
+  }
+
   private advanceQuest(id: string): void {
     const done: Quest | null = this.quests.advance(id);
     if (done) {
@@ -590,6 +610,7 @@ export class Game {
     this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
     this.inventory.remove(gift.id);
     this.friendships.gift(name, gift.id);
+    this.gainSkill('social');
     this.advanceQuest('friends');
     this.player?.playAction('wave', 1.1);
     this.bridge.send({ type: 'inventory', items: this.inventory.list() });
@@ -728,7 +749,7 @@ export class Game {
     this.lastSaveTime += dt;
     if (this.lastSaveTime >= 15) {
       this.lastSaveTime = 0;
-      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks], this.mining.serialize()).catch(() => {});
+      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks], this.mining.serialize(), this.skills.serialize()).catch(() => {});
     }
   }
 
@@ -868,7 +889,7 @@ export class Game {
         break;
       }
       case 'saveState':
-        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks], this.mining.serialize()).catch(() => {});
+        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks], this.mining.serialize(), this.skills.serialize()).catch(() => {});
         void settingsRepo.save(this.settings).catch(() => {});
         break;
       case 'claimQuest':

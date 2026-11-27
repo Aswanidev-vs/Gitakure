@@ -11,6 +11,7 @@ import SettingsModal from '@/components/SettingsModal.vue';
 import InventoryModal from '@/components/InventoryModal.vue';
 import GameplayHUD from '@/components/GameplayHUD.vue';
 import DialogueBox from '@/components/DialogueBox.vue';
+import SkillsModal from '@/components/SkillsModal.vue';
 import CookingModal from '@/components/CookingModal.vue';
 import JournalModal, { type QuestView } from '@/components/JournalModal.vue';
 import ShopModal from '@/components/ShopModal.vue';
@@ -45,6 +46,8 @@ const shopItems = ref<InventoryItem[]>([]);
 const quests = ref<QuestView[]>([]);
 const showJournal = ref(false);
 const showCooking = ref(false);
+const showSkills = ref(false);
+const skillList = ref<Array<{ id: 'foraging' | 'farming' | 'fishing' | 'mining' | 'social'; xp: number; level: number }>>([]);
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -79,6 +82,9 @@ const offShop = gameBridge.on('shop', (e) => {
 });
 const offQuests = gameBridge.on('quests', (e) => {
   quests.value = e.quests as QuestView[];
+});
+const offSkills = gameBridge.on('skills', (e) => {
+  skillList.value = e.skills as typeof skillList.value;
 });
 const offDialogue = gameBridge.on('dialogue', (e) => {
   dialogueSpeaker.value = e.speaker;
@@ -135,6 +141,8 @@ function onKey(e: KeyboardEvent) {
       showJournal.value = false;
     } else if (showCooking.value) {
       showCooking.value = false;
+    } else if (showSkills.value) {
+      showSkills.value = false;
     } else if (showSettings.value) {
       showSettings.value = false;
     } else if (started.value) {
@@ -163,6 +171,10 @@ function onKey(e: KeyboardEvent) {
   }
   if (e.code === 'KeyC' && !e.repeat) {
     showCooking.value = !showCooking.value;
+    return;
+  }
+  if (e.code === 'KeyK' && !e.repeat) {
+    showSkills.value = !showSkills.value;
     return;
   }
   if (e.code === 'KeyV' && !e.repeat) {
@@ -213,6 +225,7 @@ onBeforeUnmount(() => {
   offFishing();
   offShop();
   offQuests();
+  offSkills();
   offDialogue();
   game.value?.dispose();
 });
@@ -258,6 +271,12 @@ onBeforeUnmount(() => {
       @close="showInventory = false"
       @use-item="gameBridge.emit({ type: 'useItem', id: $event })"
       @drop-item="gameBridge.emit({ type: 'dropItem', id: $event })"
+    />
+
+    <SkillsModal
+      :open="showSkills"
+      :skills="skillList"
+      @close="showSkills = false"
     />
 
     <CookingModal
