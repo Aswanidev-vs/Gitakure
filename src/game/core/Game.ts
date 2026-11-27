@@ -19,7 +19,7 @@ import { Campfire } from '@/game/entities/Campfire';
 import { NPC, type NPCRole } from '@/game/entities/NPC';
 import { MovementSystem } from '@/game/systems/MovementSystem';
 import { InteractionSystem } from '@/game/systems/InteractionSystem';
-import { InventorySystem, ITEM_DEFS } from '@/game/systems/InventorySystem';
+import { InventorySystem, ITEM_DEFS, ENERGY_BY_ITEM } from '@/game/systems/InventorySystem';
 import { FarmSystem } from '@/game/systems/FarmSystem';
 import { FriendshipSystem } from '@/game/systems/FriendshipSystem';
 import { EnergySystem, MAX_ENERGY } from '@/game/systems/EnergySystem';
@@ -27,6 +27,7 @@ import { FishingSystem } from '@/game/systems/FishingSystem';
 import { EconomySystem } from '@/game/systems/EconomySystem';
 import { QuestSystem, type Quest } from '@/game/systems/QuestSystem';
 import { MiningSystem } from '@/game/systems/MiningSystem';
+import { CookingSystem } from '@/game/systems/CookingSystem';
 import { TimeSystem } from '@/game/systems/TimeSystem';
 import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import { SeasonSystem } from '@/game/systems/SeasonSystem';
@@ -65,6 +66,7 @@ export class Game {
   private readonly economy = new EconomySystem();
   private readonly quests = new QuestSystem();
   private readonly mining = new MiningSystem();
+  private readonly cooking = new CookingSystem();
   private readonly mineInteractables: Array<{ id: string; label: string }> = [];
   private readonly discoveredLandmarks = new Set<string>();
   private farm: FarmSystem | null = null;
@@ -835,8 +837,11 @@ export class Game {
         this.playerState.position = [cmd.x, cmd.y, cmd.z];
         break;
       case 'useItem': {
+        const restore = ENERGY_BY_ITEM[cmd.id] ?? 0;
         const text = this.inventory.use(cmd.id);
         this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+        if (restore > 0 && text) this.energy.restore(restore);
+        this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
         if (text) this.bridge.send({ type: 'dialogue', speaker: 'You', text });
         break;
       }
@@ -874,6 +879,19 @@ export class Game {
           this.bridge.send({ type: 'dialogue', speaker: 'Journal', text: 'Reward claimed: +10 coins.' });
         }
         break;
+      case 'cookItem': {
+        const recipe = this.cooking.cook(
+          cmd.id,
+          (item, n) => this.inventory.count(item) >= n && this.inventory.remove(item, n),
+          (item) => this.inventory.add(item),
+        );
+        if (recipe) {
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You prepare a warm meal at the campfire.' });
+        }
+        break;
+      }
       case 'connectGithub':
         void this.connectGithub(cmd.username, cmd.token);
         break;

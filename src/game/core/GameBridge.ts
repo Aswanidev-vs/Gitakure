@@ -47,6 +47,7 @@ export type GameCommand =
   | { type: 'buyItem'; id: string }
   | { type: 'sellItem'; id: string }
   | { type: 'claimQuest'; id: string }
+  | { type: 'cookItem'; id: string }
   | { type: 'teleport'; x: number; y: number; z: number }
   | { type: 'connectGithub'; username: string; token?: string }
   | { type: 'disconnectGithub' }

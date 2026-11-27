@@ -335,3 +335,11 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **MiningSystem** — three quarry nodes yield stone or ore with cooldown/regrowth; visible rocks + colliders in the village; ore sellable at the shop.
 - `[x]` **Seasonal crops** — FarmSystem growth rate varies by season (summer fastest, winter dormant); crop progress respects the active season.
 - `[x]` **Verification** — typecheck, build, 68/68 tests (new mining and seasonal-farm suites).
+
+---
+
+## Phase 29: Cooking & Food Effects `[x]`
+
+- `[x]` **CookingSystem** — four recipes (floral tea, mushroom skewer, fish soup, citrus salad); crafted from foraged ingredients at the campfire (C key).
+- `[x]` **Food effects** — cooked dishes restore energy when used from the inventory; energy bar updates through bridge events.
+- `[x]` **Verification** — typecheck, build, 71/71 tests (new cooking suite).

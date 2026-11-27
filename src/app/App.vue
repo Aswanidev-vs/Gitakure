@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue';
+import { onMounted, onBeforeUnmount, ref, watch, nextTick, computed } from 'vue';
 import { Game } from '@/game/core/Game';
 import { gameBridge } from '@/game/core/GameBridge';
 import type { CameraMode, GameSettings, InventoryItem } from '@/types';
@@ -11,6 +11,7 @@ import SettingsModal from '@/components/SettingsModal.vue';
 import InventoryModal from '@/components/InventoryModal.vue';
 import GameplayHUD from '@/components/GameplayHUD.vue';
 import DialogueBox from '@/components/DialogueBox.vue';
+import CookingModal from '@/components/CookingModal.vue';
 import JournalModal, { type QuestView } from '@/components/JournalModal.vue';
 import ShopModal from '@/components/ShopModal.vue';
 import WorldMapModal from '@/components/WorldMapModal.vue';
@@ -33,6 +34,7 @@ const prompt = ref<string | null>(null);
 const energy = ref(100);
 const fishing = ref<{ phase: string; progress: number }>({ phase: 'idle', progress: 0 });
 const inventoryItems = ref<InventoryItem[]>([]);
+const itemCounts = computed(() => Object.fromEntries(inventoryItems.value.map((i) => [i.id, i.count])));
 const paused = ref(false);
 const showSettings = ref(false);
 const showInventory = ref(false);
@@ -42,6 +44,7 @@ const coins = ref(0);
 const shopItems = ref<InventoryItem[]>([]);
 const quests = ref<QuestView[]>([]);
 const showJournal = ref(false);
+const showCooking = ref(false);
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -130,6 +133,8 @@ function onKey(e: KeyboardEvent) {
       showShop.value = false;
     } else if (showJournal.value) {
       showJournal.value = false;
+    } else if (showCooking.value) {
+      showCooking.value = false;
     } else if (showSettings.value) {
       showSettings.value = false;
     } else if (started.value) {
@@ -154,6 +159,10 @@ function onKey(e: KeyboardEvent) {
   }
   if (e.code === 'KeyJ' && !e.repeat) {
     showJournal.value = !showJournal.value;
+    return;
+  }
+  if (e.code === 'KeyC' && !e.repeat) {
+    showCooking.value = !showCooking.value;
     return;
   }
   if (e.code === 'KeyV' && !e.repeat) {
@@ -249,6 +258,13 @@ onBeforeUnmount(() => {
       @close="showInventory = false"
       @use-item="gameBridge.emit({ type: 'useItem', id: $event })"
       @drop-item="gameBridge.emit({ type: 'dropItem', id: $event })"
+    />
+
+    <CookingModal
+      :open="showCooking"
+      :counts="itemCounts"
+      @close="showCooking = false"
+      @cook="gameBridge.emit({ type: 'cookItem', id: $event })"
     />
 
     <JournalModal
