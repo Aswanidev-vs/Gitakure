@@ -468,10 +468,18 @@ export class Game {
       { name: 'Haru', role: 'child', x: 1, y: 0, z: 4, wanderRadius: 2.5 }, // plaza/campfire
       { name: 'Devan', role: 'farmer', x: -10, y: 0.2, z: -16, wanderRadius: 5.0 }, // rice/vegetable patch
     ];
+    // Daily routines: morning at home, midday at work, evening by the square.
+    const schedules: Record<string, Array<{ start: number; x: number; z: number }>> = {
+      Hiroshi: [{ start: 0, x: 6, z: 3 }, { start: 0.3, x: 2, z: -20 }, { start: 0.7, x: 6, z: 3 }],
+      Yuki: [{ start: 0, x: 15, z: -9 }, { start: 0.35, x: 8, z: 4 }, { start: 0.75, x: 15, z: -9 }],
+      Haru: [{ start: 0, x: 1, z: 4 }, { start: 0.4, x: 14, z: 10 }, { start: 0.72, x: 1, z: 4 }],
+      Aoi: [{ start: 0, x: 8, z: 4 }, { start: 0.35, x: 16, z: -32 }, { start: 0.78, x: 8, z: 4 }],
+      Devan: [{ start: 0, x: -10, z: -16 }, { start: 0.3, x: -20, z: 10 }, { start: 0.75, x: -10, z: -16 }],
+    };
     for (const def of npcDefs) {
       const y = def.y ?? this.worldManager.heightAt(def.x, def.z);
       const npc = new NPC(
-        { name: def.name, role: def.role, wanderRadius: def.wanderRadius, seed: npcRng.int(0, 9999) },
+        { name: def.name, role: def.role, wanderRadius: def.wanderRadius, seed: npcRng.int(0, 9999), schedule: schedules[def.name] },
         new THREE.Vector3(def.x, y, def.z),
       );
       this.npcs.push(npc);
@@ -732,8 +740,11 @@ export class Game {
       this.lighting.setFollowTarget(this.player.group);
     }
 
-    // NPCs wander.
-    for (const npc of this.npcs) npc.update(dt);
+    // NPCs wander (or follow their daily schedule).
+    for (const npc of this.npcs) {
+      npc.setWorldTime(this.world.time);
+      npc.update(dt);
+    }
     if (this.farm) this.farm.update(this.world.day + this.world.time, this.world.season);
 
     // Companion cat animation.

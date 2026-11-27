@@ -27,11 +27,15 @@ function part(
 
 export type NPCRole = 'elder-man' | 'elder-woman' | 'child' | 'maiden' | 'farmer';
 
+export type NPCScheduleEntry = { start: number; x: number; z: number };
+
 export interface NPCParams {
   name: string;
   role: NPCRole;
   wanderRadius: number;
   seed: number;
+  /** Optional daily waypoints (day fraction 0..1) for work/rest routines. */
+  schedule?: NPCScheduleEntry[];
 }
 
 /**
@@ -61,6 +65,8 @@ export class NPC {
   };
   private rng: Rng;
   private isTalking = false;
+  private schedule: NPCScheduleEntry[] = [];
+  private scheduledPos: THREE.Vector3 | null = null;
 
   constructor(params: NPCParams, home: THREE.Vector3) {
     this.name = params.name;
@@ -68,6 +74,7 @@ export class NPC {
     this.home = home.clone();
     this.target = home.clone();
     this.wanderRadius = THREE.MathUtils.clamp(params.wanderRadius, 2.5, 5.0);
+    this.schedule = params.schedule ? [...params.schedule].sort((a, b) => a.start - b.start) : [];
     this.rng = new Rng(params.seed);
     this.group = new THREE.Group();
     this.group.name = `npc-${params.name}`;
@@ -256,6 +263,18 @@ export class NPC {
     }
   }
 
+  /** Pick the scheduled waypoint for a world time fraction (0..1). */
+  setWorldTime(t: number): void {
+    if (this.schedule.length === 0) return;
+    let entry = this.schedule[0]!;
+    for (const e of this.schedule) if (e.start <= t) entry = e;
+    const pos = new THREE.Vector3(entry.x, this.home.y, entry.z);
+    if (!this.scheduledPos || !this.scheduledPos.equals(pos)) {
+      this.scheduledPos = pos;
+      this.waitTimer = 0;
+    }
+  }
+
   /**
    * Turns to face the player and stops moving during conversation.
    */
@@ -285,7 +304,12 @@ export class NPC {
 
     if (!this.walking) {
       this.waitTimer -= dt;
-      if (this.waitTimer <= 0) {
+      // Scheduled villagers head to their work/rest waypoint instead of
+      // wandering aimlessly around home.
+      if (this.scheduledPos && this.group.position.distanceTo(this.scheduledPos) > 0.6) {
+        this.target.copy(this.scheduledPos);
+        this.walking = true;
+      } else if (this.waitTimer <= 0) {
         // Pick a new wander target within radius of home.
         const a = this.rng.range(0, Math.PI * 2);
         const d = this.rng.range(2.5, this.wanderRadius);

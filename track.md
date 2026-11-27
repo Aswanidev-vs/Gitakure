@@ -351,3 +351,11 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **SkillSystem** — five professions (foraging, farming, fishing, mining, social) gain XP from the matching actions; higher levels cut energy costs and add yield bonuses.
 - `[x]` **Professions UI** — K key modal showing levels, XP and progress; levels broadcast through bridge events.
 - `[x]` **Verification** — typecheck, build, 74/74 tests (new skills suite).
+
+---
+
+## Phase 31: NPC Daily Schedules `[x]`
+
+- `[x]` **NPC schedules** — optional timed waypoints (home/work/evening) steer villagers as the day advances instead of aimless wandering.
+- `[x]` **Integration** — five villagers given distinct routines; Game feeds world time to each NPC per tick.
+- `[x]` **Verification** — typecheck, build, 76/76 tests (new NPC-schedule suite).
