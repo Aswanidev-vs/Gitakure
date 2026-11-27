@@ -17,6 +17,7 @@ export interface GameStateRecord {
   discoveredLandmarks?: string[];
   mining?: Record<string, number>;
   skills?: Record<string, number>;
+  festival?: string;
   updatedAt: number;
 }
 

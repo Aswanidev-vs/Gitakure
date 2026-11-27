@@ -29,6 +29,7 @@ import { QuestSystem, type Quest } from '@/game/systems/QuestSystem';
 import { MiningSystem } from '@/game/systems/MiningSystem';
 import { CookingSystem } from '@/game/systems/CookingSystem';
 import { SkillSystem, type SkillId } from '@/game/systems/SkillSystem';
+import { FestivalSystem } from '@/game/systems/FestivalSystem';
 import { TimeSystem } from '@/game/systems/TimeSystem';
 import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import { SeasonSystem } from '@/game/systems/SeasonSystem';
@@ -69,6 +70,7 @@ export class Game {
   private readonly mining = new MiningSystem();
   private readonly cooking = new CookingSystem();
   private readonly skills = new SkillSystem();
+  private readonly festivals = new FestivalSystem();
   private readonly mineInteractables: Array<{ id: string; label: string }> = [];
   private readonly discoveredLandmarks = new Set<string>();
   private farm: FarmSystem | null = null;
@@ -194,6 +196,7 @@ export class Game {
         for (const id of savedState.discoveredLandmarks ?? []) this.discoveredLandmarks.add(id);
         this.mining.load(savedState.mining);
         this.skills.load(savedState.skills);
+        this.festivals.load(savedState.festival);
       }
     } catch {
       // Dexie unavailable — start fresh.
@@ -684,7 +687,6 @@ export class Game {
     this.clouds.setTimeOfDay(this.timeSystem.time);
     this.world.time = this.timeSystem.time;
     this.world.day = this.timeSystem.day;
-    this.world.season = this.seasonSystem.season;
     this.world.weather = this.weatherSystem.current;
 
     // World ambience (water shader).
@@ -692,6 +694,14 @@ export class Game {
 
     // Season + weather.
     this.seasonSystem.update(dt);
+    this.world.season = this.seasonSystem.season;
+    const festival = this.festivals.begin(this.world.season, this.world.day);
+    if (festival) {
+      this.economy.coins += festival.reward;
+      this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+      this.bridge.send({ type: 'dialogue', speaker: 'Village', text: `${festival.name}: ${festival.description} (+${festival.reward} coins)` });
+    }
+    this.bridge.send({ type: 'festival', name: this.festivals.current(this.world.season, this.world.day)?.name ?? null });
     this.mining.update(dt);
     for (const node of this.mining.nodes) {
       const prompt = this.mineInteractables.find((p) => p.id === node.id);
@@ -760,7 +770,7 @@ export class Game {
     this.lastSaveTime += dt;
     if (this.lastSaveTime >= 15) {
       this.lastSaveTime = 0;
-      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks], this.mining.serialize(), this.skills.serialize()).catch(() => {});
+      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks], this.mining.serialize(), this.skills.serialize(), this.festivals.serialize()).catch(() => {});
     }
   }
 
@@ -900,7 +910,7 @@ export class Game {
         break;
       }
       case 'saveState':
-        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks], this.mining.serialize(), this.skills.serialize()).catch(() => {});
+        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks], this.mining.serialize(), this.skills.serialize(), this.festivals.serialize()).catch(() => {});
         void settingsRepo.save(this.settings).catch(() => {});
         break;
       case 'claimQuest':

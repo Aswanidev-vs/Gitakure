@@ -359,3 +359,11 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **NPC schedules** — optional timed waypoints (home/work/evening) steer villagers as the day advances instead of aimless wandering.
 - `[x]` **Integration** — five villagers given distinct routines; Game feeds world time to each NPC per tick.
 - `[x]` **Verification** — typecheck, build, 76/76 tests (new NPC-schedule suite).
+
+---
+
+## Phase 32: Seasonal Festivals `[x]`
+
+- `[x]` **FestivalSystem** — a themed festival every seventh day (blossom, lantern, rain-song, harvest, quiet lanterns); one-time coin reward and announcement.
+- `[x]` **HUD banner** — shows the active festival; festival state persisted in save data.
+- `[x]` **Verification** — typecheck, build, 79/79 tests (new festival suite).

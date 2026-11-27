@@ -48,6 +48,7 @@ const showJournal = ref(false);
 const showCooking = ref(false);
 const showSkills = ref(false);
 const skillList = ref<Array<{ id: 'foraging' | 'farming' | 'fishing' | 'mining' | 'social'; xp: number; level: number }>>([]);
+const festival = ref<string | null>(null);
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -85,6 +86,9 @@ const offQuests = gameBridge.on('quests', (e) => {
 });
 const offSkills = gameBridge.on('skills', (e) => {
   skillList.value = e.skills as typeof skillList.value;
+});
+const offFestival = gameBridge.on('festival', (e) => {
+  festival.value = e.name;
 });
 const offDialogue = gameBridge.on('dialogue', (e) => {
   dialogueSpeaker.value = e.speaker;
@@ -226,6 +230,7 @@ onBeforeUnmount(() => {
   offShop();
   offQuests();
   offSkills();
+  offFestival();
   offDialogue();
   game.value?.dispose();
 });
@@ -257,6 +262,7 @@ onBeforeUnmount(() => {
       :character-gender="characterGender"
       :energy="energy"
       :fishing="fishing"
+      :festival="festival"
       @toggle-camera="toggleCamera"
       @toggle-pause="togglePause"
       @open-settings="showSettings = true"

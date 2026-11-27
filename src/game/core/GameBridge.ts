@@ -26,6 +26,7 @@ export type GameEvent =
   | { type: 'shop'; coins: number; items: InventoryItem[] }
   | { type: 'quests'; quests: Array<{ id: string; title: string; description: string; target: number; progress: number; done: boolean; claimed: boolean }> }
   | { type: 'skills'; skills: Array<{ id: string; xp: number; level: number }> }
+  | { type: 'festival'; name: string | null }
   | { type: 'dialogue'; speaker: string; text: string }
   | { type: 'pause' }
   | { type: 'resume' };

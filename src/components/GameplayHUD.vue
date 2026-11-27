@@ -15,6 +15,7 @@ const props = defineProps<{
   characterGender: 'female' | 'male';
   energy: number;
   fishing: { phase: string; progress: number };
+  festival: string | null;
 }>()
 
 const emit = defineEmits<{
@@ -128,6 +129,8 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
     <div v-if="prompt" class="interaction-bubble">
       <span class="prompt-text">{{ prompt }}</span>
     </div>
+
+    <div v-if="festival" class="festival-banner">{{ festival }} Festival</div>
 
     <div v-if="fishing.phase === 'waiting' || fishing.phase === 'bite'" class="fishing-indicator">
       <span class="fishing-label">{{ fishing.phase === 'bite' ? 'BITE! Press F' : 'Waiting for a bite…' }}</span>
@@ -379,6 +382,20 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
   letter-spacing: 0.02em;
   white-space: nowrap;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+.festival-banner {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(94, 58, 32, 0.85);
+  color: #ffe6b8;
+  border: 1px solid rgba(255, 222, 170, 0.4);
+  border-radius: 999px;
+  padding: 6px 18px;
+  font-size: 13px;
+  letter-spacing: 0.04em;
 }
 
 .fishing-indicator {
