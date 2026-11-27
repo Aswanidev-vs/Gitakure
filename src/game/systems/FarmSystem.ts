@@ -6,7 +6,10 @@ import { MAT } from '@/game/procedural/materials';
 // crops grow as world time advances, then harvest them for food. All state is
 // serializable so it can be saved with the rest of the game.
 
-const GROW_TIME = 0.16; // fraction of a day from seed to harvest
+const GROW_TIME = 0.16; // fraction of a day from seed to harvest in spring
+export const GROWTH_BY_SEASON: Record<string, number> = {
+  spring: 1, summer: 1.25, monsoon: 1.1, autumn: 0.8, winter: 0.3,
+};
 
 export interface FarmSave {
   plantedAt: number | null; // absolute time (day + fraction) when planted
@@ -49,6 +52,7 @@ export class FarmSystem {
   }
 
   ready = false;
+  progressValue = 0;
 
   /** Current prompt label for the plot. */
   get label(): string {
@@ -76,9 +80,12 @@ export class FarmSystem {
     return crop;
   }
 
-  update(absoluteTime: number): void {
+  update(absoluteTime: number, season: string = 'spring'): void {
     if (this.plantedAt === null) return;
-    const progress = Math.min(1, Math.max(0, (absoluteTime - this.plantedAt) / GROW_TIME));
+    // Crops grow fastest in summer and lie nearly dormant in winter.
+    const rate = GROWTH_BY_SEASON[season] ?? 1;
+    const progress = Math.min(1, Math.max(0, ((absoluteTime - this.plantedAt) / GROW_TIME) * rate));
+    this.progressValue = progress;
     this.shoot.scale.setScalar(0.3 + progress * 0.7);
     this.bud.visible = progress > 0.6;
     this.ready = progress >= 1;

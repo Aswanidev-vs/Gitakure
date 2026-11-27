@@ -4,11 +4,11 @@ import type { PlayerState, WorldState, GameSettings } from '@/types';
 // Typed repository accessors over Dexie tables.
 
 export const gameStateRepo = {
-  async load(): Promise<{ player: PlayerState; world: WorldState; inventory?: Record<string, number>; farm?: { plantedAt: number | null; crop: string }; friendships?: Record<string, number>; energy?: number; coins?: number; quests?: Record<string, { id: string; progress: number; done: boolean; claimed: boolean }>; discoveredLandmarks?: string[] } | null> {
+  async load(): Promise<{ player: PlayerState; world: WorldState; inventory?: Record<string, number>; farm?: { plantedAt: number | null; crop: string }; friendships?: Record<string, number>; energy?: number; coins?: number; quests?: Record<string, { id: string; progress: number; done: boolean; claimed: boolean }>; discoveredLandmarks?: string[]; mining?: Record<string, number> } | null> {
     const rec = await db.gameState.orderBy('updatedAt').last();
-    return rec ? { player: rec.player, world: rec.world, inventory: rec.inventory, farm: rec.farm, friendships: rec.friendships, energy: rec.energy, coins: rec.coins, quests: rec.quests, discoveredLandmarks: rec.discoveredLandmarks } : null;
+    return rec ? { player: rec.player, world: rec.world, inventory: rec.inventory, farm: rec.farm, friendships: rec.friendships, energy: rec.energy, coins: rec.coins, quests: rec.quests, discoveredLandmarks: rec.discoveredLandmarks, mining: rec.mining } : null;
   },
-  async save(player: PlayerState, world: WorldState, inventory?: Record<string, number>, farm?: { plantedAt: number | null; crop: string }, friendships?: Record<string, number>, energy?: number, coins?: number, quests?: Record<string, { id: string; progress: number; done: boolean; claimed: boolean }>, discoveredLandmarks?: string[]): Promise<void> {
+  async save(player: PlayerState, world: WorldState, inventory?: Record<string, number>, farm?: { plantedAt: number | null; crop: string }, friendships?: Record<string, number>, energy?: number, coins?: number, quests?: Record<string, { id: string; progress: number; done: boolean; claimed: boolean }>, discoveredLandmarks?: string[], mining?: Record<string, number>): Promise<void> {
     const existing = await db.gameState.toCollection().first();
     const record: GameStateRecord = {
       id: existing?.id ?? 1,
@@ -21,6 +21,7 @@ export const gameStateRepo = {
       coins,
       quests,
       discoveredLandmarks,
+      mining,
       updatedAt: Date.now(),
     };
     await db.gameState.put(record);

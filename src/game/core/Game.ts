@@ -26,6 +26,7 @@ import { EnergySystem, MAX_ENERGY } from '@/game/systems/EnergySystem';
 import { FishingSystem } from '@/game/systems/FishingSystem';
 import { EconomySystem } from '@/game/systems/EconomySystem';
 import { QuestSystem, type Quest } from '@/game/systems/QuestSystem';
+import { MiningSystem } from '@/game/systems/MiningSystem';
 import { TimeSystem } from '@/game/systems/TimeSystem';
 import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import { SeasonSystem } from '@/game/systems/SeasonSystem';
@@ -63,6 +64,8 @@ export class Game {
   private readonly fishing = new FishingSystem();
   private readonly economy = new EconomySystem();
   private readonly quests = new QuestSystem();
+  private readonly mining = new MiningSystem();
+  private readonly mineInteractables: Array<{ id: string; label: string }> = [];
   private readonly discoveredLandmarks = new Set<string>();
   private farm: FarmSystem | null = null;
   private farmSave: { plantedAt: number | null; crop: string } | undefined;
@@ -185,6 +188,7 @@ export class Game {
         this.economy.load(savedState.coins);
         this.quests.load(savedState.quests);
         for (const id of savedState.discoveredLandmarks ?? []) this.discoveredLandmarks.add(id);
+        this.mining.load(savedState.mining);
       }
     } catch {
       // Dexie unavailable — start fresh.
@@ -410,6 +414,32 @@ export class Game {
     };
     this.interactions.add(farmInteractable);
 
+    // Village quarry: mine a node, then wait for it to regrow.
+    for (const node of this.mining.nodes) {
+      const interactable = {
+        id: node.id,
+        label: 'Mine the rock face',
+        position: new THREE.Vector3(node.x, this.worldManager.heightAt(node.x, node.z) + 0.5, node.z),
+        radius: 2.2,
+        onInteract: () => {
+          if (!spendEnergy(5)) return;
+          const reward = this.mining.mine(node.id, Math.random());
+          if (!reward) {
+            this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'This rock has been worked out. It will weather again soon.' });
+            return;
+          }
+          this.inventory.add(reward);
+          this.advanceQuest('forage');
+          this.player?.playAction('harvest');
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: reward === 'ore' ? 'A glittering seam of ore! Into the pack it goes.' : 'You chip a loose stone from the face.' });
+          interactable.label = this.mining.isAvailable(node.id) ? 'Mine the rock face' : 'Rock face (worked out)';
+        },
+      };
+      this.mineInteractables.push(interactable);
+      this.interactions.add(interactable);
+    }
+
     // Peaceful NPCs: 5 villager archetypes placed per npc.md §2.
     const npcRng = new Rng(4242);
     // `y: null` means settle onto the terrain; explicit y is the spec spawn height.
@@ -631,6 +661,11 @@ export class Game {
 
     // Season + weather.
     this.seasonSystem.update(dt);
+    this.mining.update(dt);
+    for (const node of this.mining.nodes) {
+      const prompt = this.mineInteractables.find((p) => p.id === node.id);
+      if (prompt) prompt.label = this.mining.isAvailable(node.id) ? 'Mine the rock face' : 'Rock face (worked out)';
+    }
     const camPos = this.camera.camera.position;
     this.weatherSystem.update(dt, camPos);
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
@@ -676,7 +711,7 @@ export class Game {
 
     // NPCs wander.
     for (const npc of this.npcs) npc.update(dt);
-    if (this.farm) this.farm.update(this.world.day + this.world.time);
+    if (this.farm) this.farm.update(this.world.day + this.world.time, this.world.season);
 
     // Companion cat animation.
     this.cat?.update(dt);
@@ -691,7 +726,7 @@ export class Game {
     this.lastSaveTime += dt;
     if (this.lastSaveTime >= 15) {
       this.lastSaveTime = 0;
-      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks]).catch(() => {});
+      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks], this.mining.serialize()).catch(() => {});
     }
   }
 
@@ -828,7 +863,7 @@ export class Game {
         break;
       }
       case 'saveState':
-        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks]).catch(() => {});
+        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks], this.mining.serialize()).catch(() => {});
         void settingsRepo.save(this.settings).catch(() => {});
         break;
       case 'claimQuest':

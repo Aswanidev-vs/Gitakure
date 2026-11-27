@@ -152,6 +152,15 @@ export class VillageGenerator {
     boat.rotation.y = -0.3;
     this.group.add(boat);
 
+    // Village quarry: three large workable rocks (MiningSystem interactables).
+    for (const [qx, qz] of [[24, 10], [26, 16], [21, 19]] as const) {
+      const rock = createRock({ seed: (qx * 17 + qz) | 0, radius: 0.85 });
+      rock.position.set(qx, this.terrain.heightAt(qx, qz) + 0.35, qz);
+      rock.rotation.y = (qx + qz) * 0.3;
+      this.group.add(rock);
+      this.addBoxCollider(qx, this.terrain.heightAt(qx, qz), qz, 0.5, 1.1, 0.5);
+    }
+
     // Ghibli-style cottage and round-canopy trees near the village.
     const cottage = createGhibliCottage();
     const cottageX = cx + 14;

@@ -15,6 +15,7 @@ export interface GameStateRecord {
   coins?: number;
   quests?: Record<string, { id: string; progress: number; done: boolean; claimed: boolean }>;
   discoveredLandmarks?: string[];
+  mining?: Record<string, number>;
   updatedAt: number;
 }
 

@@ -8,8 +8,9 @@ export const SHOP: Array<{ id: string; label: string; price: number; description
 ];
 
 export const SELL_PRICES: Record<string, number> = {
-  flower: 3, mushroom: 5, fish: 9, stone: 2, wood: 3, bamboo: 4,
+  flower: 3, mushroom: 5, fish: 9, stone: 2, wood: 3, bamboo: 4, ore: 12,
 };
+
 
 export class EconomySystem {
   coins = 50;
