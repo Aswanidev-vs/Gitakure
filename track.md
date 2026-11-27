@@ -319,3 +319,11 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **Journal (J key)** — modal listing quests, progress bars and coin rewards; claim command via bridge.
 - `[x]` **Integration** — normal play advances quests; completion/claims award coins; HUD hint updated.
 - `[x]` **Verification** — typecheck, build, 63/63 tests (new quest suite).
+
+---
+
+## Phase 27: Fully Procedural Player Characters `[x]`
+
+- `[x]` **No GLB** — removed the async GLB swap from `Player`; both Mika and Traveler are built entirely in Three.js by `CharacterFactory`. Deleted `RiggedCharacter.ts` and the four character GLBs.
+- `[x]` **Reference details** — olive obi with knot/highlights and sakura motifs on sleeves/hem for Mika; patterned hanging sash and tousled hair tufts for the Traveler.
+- `[x]` **Verification** — typecheck, build, 63/63 tests, in-browser screenshots of both characters with zero JS errors.

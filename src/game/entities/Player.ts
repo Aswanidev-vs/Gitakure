@@ -7,7 +7,6 @@ import {
   type CharacterRig,
 } from './CharacterFactory';
 import { createContactShadow } from './contactShadow';
-import { loadRiggedCharacter, peekRiggedCharacter } from './RiggedCharacter';
 
 export type PlayerAnim = 'idle' | 'walk' | 'sit' | 'fish' | 'harvest' | 'wave';
 
@@ -40,10 +39,6 @@ export class Player {
     this.currentRig = gender === 'female' ? buildFemaleCharacter() : buildMaleCharacter();
     this.captureBaselines();
     this.group.add(this.currentRig.root);
-
-    // The detailed reference models load asynchronously; swap in as soon as
-    // they are ready, keeping the procedural rig as the instant fallback.
-    void this.useRiggedModel(gender);
   }
 
   /** Replace the active rig (and re-read its animation baselines). */
@@ -54,16 +49,6 @@ export class Player {
     this.group.add(rig.root);
   }
 
-  /** Load and activate the skinned GLB for a gender. */
-  private async useRiggedModel(gender: CharacterGender): Promise<void> {
-    try {
-      const rig = await loadRiggedCharacter(gender);
-      if (this.gender !== gender) return; // model changed while loading
-      this.swapRig(rig);
-    } catch (e) {
-      console.warn('Rigged character failed to load; keeping procedural model.', e);
-    }
-  }
   private captureBaselines(): void {
     this.torsoBaseY = this.currentRig.torso.position.y;
     this.headBaseY = this.currentRig.head.position.y;
@@ -80,14 +65,7 @@ export class Player {
   setModel(gender: CharacterGender): void {
     if (this.gender === gender) return;
     this.gender = gender;
-
-    const cached = peekRiggedCharacter(gender);
-    if (cached) {
-      this.swapRig(cached);
-    } else {
-      this.swapRig(gender === 'female' ? buildFemaleCharacter() : buildMaleCharacter());
-      void this.useRiggedModel(gender);
-    }
+    this.swapRig(gender === 'female' ? buildFemaleCharacter() : buildMaleCharacter());
   }
 
   setExpression(expr: CharacterExpression): void {

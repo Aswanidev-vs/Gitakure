@@ -1,11 +1,5 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 
-// Isolate the async GLB loader: in Node it would try to fetch a relative URL.
-vi.mock('@/game/entities/RiggedCharacter', () => ({
-  loadRiggedCharacter: () => new Promise(() => {}),
-  peekRiggedCharacter: () => null,
-}));
-
 // Minimal canvas stub: the character rigs paint face/shadow textures on
 // construction, which needs a DOM in the browser but not in Node tests.
 beforeAll(() => {
