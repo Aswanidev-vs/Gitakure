@@ -7,8 +7,15 @@ import {
   type CharacterRig,
 } from './CharacterFactory';
 import { createContactShadow } from './contactShadow';
+import { clamp, damp } from '@/utils/math';
 
-export type PlayerAnim = 'idle' | 'walk' | 'sit' | 'jump' | 'fish' | 'harvest' | 'wave';
+export type PlayerAnim = 'idle' | 'walk' | 'run' | 'jump' | 'sit' | 'fish' | 'harvest' | 'wave';
+
+/** Above this speed the walk cycle is promoted to a run. */
+const RUN_SPEED = 4.4;
+/** Hysteresis so the walk/run swap cannot flicker at the threshold. */
+const RUN_EXIT_SPEED = RUN_SPEED * 0.8;
+const LAND_DURATION = 0.18;
 
 /**
  * Stylized Anime Player Entity (Image 2)
@@ -24,6 +31,9 @@ export class Player {
   private sitBlend = 0;
   private facing = 0;
   private actionTimer = 0;
+  private landTimer = 0;
+  private leanRoll = 0;
+  private prevFacing = 0;
   private torsoBaseY = 1.05;
   private headBaseY = 1.62;
 
@@ -94,13 +104,26 @@ export class Player {
     this.actionTimer = duration;
   }
 
+  /** Begin the touchdown squash; called on the frame the player lands. */
+  triggerLand(): void {
+    this.landTimer = LAND_DURATION;
+  }
+
+  /** Promote walk to run from speed alone, so the caller keeps calling `walk`. */
+  private resolveAnim(speed: number): PlayerAnim {
+    if (this.anim === 'walk' && speed > RUN_SPEED) this.anim = 'run';
+    else if (this.anim === 'run' && speed <= RUN_EXIT_SPEED) this.anim = 'walk';
+    return this.anim;
+  }
+
   /**
    * Advance procedural animations based on dt and velocity.
    */
   update(dt: number, speed: number): void {
     const r = this.currentRig;
+    const anim = this.resolveAnim(speed);
 
-    if (this.anim === 'walk') {
+    if (anim === 'walk') {
       this.walkPhase += dt * (5 + speed * 6);
       const legSwing = Math.sin(this.walkPhase) * 0.65;
       const armSwing = Math.sin(this.walkPhase) * 0.55;
@@ -120,7 +143,23 @@ export class Player {
       if (r.hairExtra) {
         r.hairExtra.rotation.x = Math.sin(this.walkPhase - 0.4) * 0.25;
       }
-    } else if (this.anim === 'idle') {
+    } else if (anim === 'run') {
+      this.walkPhase += dt * (9 + speed * 3.5);
+      const swing = Math.sin(this.walkPhase) * 0.95;
+      r.legL.rotation.x = swing;
+      r.legR.rotation.x = -swing;
+      // The -0.45 base holds the arms forward of the body rather than hanging
+      // straight; at walk speed that reads as a pose, at run speed as effort.
+      r.armL.rotation.x = -0.45 - swing * 0.85;
+      r.armR.rotation.x = -0.45 + swing * 0.85;
+      r.torso.rotation.x = 0.16;
+      const bob = Math.abs(Math.sin(this.walkPhase)) * 0.07;
+      r.torso.position.y = this.torsoBaseY + bob;
+      r.head.position.y = this.headBaseY + bob * 0.3;
+      if (r.hairExtra) {
+        r.hairExtra.rotation.x = Math.sin(this.walkPhase - 0.4) * 0.3;
+      }
+    } else if (anim === 'idle') {
       this.walkPhase = 0;
       const time = performance.now() * 0.0016;
       const breathe = Math.sin(time) * 0.015;
@@ -136,7 +175,7 @@ export class Player {
       if (r.hairExtra) {
         r.hairExtra.rotation.x = Math.sin(time * 0.5) * 0.06;
       }
-    } else if (this.anim === 'sit') {
+    } else if (anim === 'sit') {
       // Smoothly blend sitting posture. The rig's forward is +Z and the legs
       // hang down -Y from the hip, so a NEGATIVE X rotation is what swings them
       // forward onto the seat; positive rotated them out behind the bench.
@@ -150,7 +189,7 @@ export class Player {
 
       r.torso.position.y = this.torsoBaseY - b * 0.12;
       r.head.position.y = this.headBaseY;
-    } else if (this.anim === 'jump') {
+    } else if (anim === 'jump') {
       // Front leg tucked up, trailing leg extended, arms raised.
       r.legL.rotation.x = -0.62;
       r.legR.rotation.x = 0.34;
@@ -159,7 +198,7 @@ export class Player {
       r.torso.position.y = this.torsoBaseY;
       r.head.position.y = this.headBaseY;
       r.torso.rotation.x = 0.08;
-    } else if (this.anim === 'fish') {
+    } else if (anim === 'fish') {
       const time = performance.now() * 0.002;
       r.legL.rotation.x = 0;
       r.legR.rotation.x = 0;
@@ -167,7 +206,7 @@ export class Player {
       r.armL.rotation.x = -Math.PI * 0.15 + Math.sin(time) * 0.02;
       r.torso.position.y = this.torsoBaseY + Math.sin(time * 0.8) * 0.01;
       r.head.position.y = this.headBaseY;
-    } else if (this.anim === 'harvest' || this.anim === 'wave') {
+    } else if (anim === 'harvest' || anim === 'wave') {
       // One-shot actions: ease in, hold, ease out, then return to idle.
       this.actionTimer -= dt;
       const t = Math.max(0, this.actionTimer);
@@ -175,7 +214,7 @@ export class Player {
       const pulse = Math.sin(Math.min(1, phase) * Math.PI);
       r.legL.rotation.x = 0;
       r.legR.rotation.x = 0;
-      if (this.anim === 'harvest') {
+      if (anim === 'harvest') {
         r.armR.rotation.x = -pulse * 1.15;
         r.armL.rotation.x = -pulse * 0.35;
         r.torso.rotation.x = pulse * 0.22;
@@ -191,6 +230,28 @@ export class Player {
         this.anim = 'idle';
       }
     }
+
+    // Overlays run after the pose so they never fight the state machine.
+    if (this.landTimer > 0) {
+      this.landTimer = Math.max(0, this.landTimer - dt);
+      const k = this.landTimer / LAND_DURATION;
+      r.legL.rotation.x -= 0.35 * k;
+      r.legR.rotation.x -= 0.35 * k;
+      r.armL.rotation.x -= 0.5 * k;
+      r.armR.rotation.x -= 0.5 * k;
+      r.torso.position.y -= 0.1 * k;
+    }
+
+    let dYaw = this.facing - this.prevFacing;
+    while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+    while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+    this.prevFacing = this.facing;
+    const yawRate = dt > 0 ? dYaw / dt : 0;
+    this.leanRoll = damp(this.leanRoll, clamp(-yawRate * 0.03, -0.12, 0.12) * Math.min(1, speed / 2), 10, dt);
+    r.root.rotation.z = this.leanRoll;
+
+    const sway = anim === 'idle' ? Math.sin(performance.now() * 0.00045) * 0.018 : 0;
+    r.root.position.x = damp(r.root.position.x, sway, 6, dt);
 
     this.group.rotation.y = this.facing;
   }

@@ -106,3 +106,50 @@ describe('Player seated pose', () => {
     expect(z).toBeCloseTo(0.04, 2);
   });
 });
+
+describe('Player run and landing', () => {
+  it('promotes a walk to a run from speed alone', () => {
+    const player = new Player();
+    player.setAnim('walk');
+    player.update(1 / 60, 6);
+    expect(player.currentAnim).toBe('run');
+  });
+
+  it('falls back to a walk once the speed drops (hysteresis)', () => {
+    const player = new Player();
+    player.setAnim('walk');
+    player.update(1 / 60, 6);
+    expect(player.currentAnim).toBe('run');
+    player.update(1 / 60, 1);
+    expect(player.currentAnim).toBe('walk');
+  });
+
+  it('bends the knees on a landing and eases them back out', () => {
+    const player = new Player('female');
+    player.setAnim('idle');
+    player.update(1 / 60, 0);
+    const legL = player.group.getObjectByName('legL')!;
+    const before = legL.rotation.x;
+
+    player.triggerLand();
+    player.update(1 / 60, 0);
+    expect(legL.rotation.x).toBeLessThan(before - 0.05);
+
+    for (let i = 0; i < 30; i++) player.update(1 / 60, 0);
+    expect(legL.rotation.x).toBeCloseTo(0, 2);
+  });
+
+  it('keeps the turn lean inside its clamp', () => {
+    const player = new Player();
+    player.setAnim('walk');
+    let previous = 0;
+    for (let i = 0; i < 40; i++) {
+      player.setFacing(i * 0.35);
+      player.update(1 / 60, 3);
+      const rig = player.group.children.find((c) => c.name.startsWith('character-'))!;
+      expect(Math.abs(rig.rotation.z)).toBeLessThanOrEqual(0.1201);
+      previous = rig.rotation.z;
+    }
+    expect(Number.isFinite(previous)).toBe(true);
+  });
+});

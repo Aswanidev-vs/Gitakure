@@ -7,6 +7,9 @@ import {
   createJumpState,
   startJump,
   stepJump,
+  requestJump,
+  fallOffLedge,
+  resetJumpState,
   GRAVITY,
   JUMP_VELOCITY,
 } from '@/game/systems/MovementSystem';
@@ -185,5 +188,73 @@ describe('MovementSystem jump wiring', () => {
     } finally {
       scope.window = previous;
     }
+  });
+});
+
+describe('coyote time and jump buffering', () => {
+  it('honours a jump pressed just after walking off a ledge', () => {
+    const state = createJumpState();
+    expect(fallOffLedge(state, 5)).toBe(true);
+    expect(state.airborne).toBe(true);
+    stepJump(state, 0.05); // still inside COYOTE_TIME
+    expect(startJump(state)).toBe(true);
+  });
+
+  it('refuses the jump once the coyote grace has expired', () => {
+    const state = createJumpState();
+    fallOffLedge(state, 5);
+    for (let i = 0; i < 5; i++) stepJump(state, 0.05); // 0.25s, well past COYOTE_TIME
+    expect(state.airborne).toBe(true);
+    expect(startJump(state)).toBe(false);
+  });
+
+  it('buffers a press made just before touchdown and fires it on landing', () => {
+    const state = createJumpState();
+    state.airborne = true;
+    state.coyote = 0;
+    state.offset = 0.01;
+    state.velocity = -10; // one step from the ground
+
+    expect(requestJump(state)).toBe(false); // too late to launch now
+    expect(state.buffer).toBeGreaterThan(0);
+
+    stepJump(state, 1 / 60); // touches down, buffer is still alive
+    expect(state.airborne).toBe(true); // relaunched instead of settling
+    expect(state.justLanded).toBe(false);
+    expect(state.velocity).toBeGreaterThan(0);
+
+    stepJump(state, 1 / 60);
+    expect(state.offset).toBeGreaterThan(0);
+  });
+
+  it('reports a landing window on touchdown, then clears it', () => {
+    const state = createJumpState();
+    startJump(state);
+
+    let sawJustLanded = false;
+    for (let i = 0; i < 200 && state.airborne; i++) {
+      stepJump(state, 1 / 60);
+      if (!state.airborne) {
+        sawJustLanded = state.justLanded;
+        expect(state.landTimer).toBeGreaterThan(0);
+      }
+    }
+    expect(sawJustLanded).toBe(true);
+
+    for (let i = 0; i < 30; i++) stepJump(state, 1 / 60);
+    expect(state.landTimer).toBe(0);
+    expect(state.justLanded).toBe(false);
+  });
+
+  it('resets every field so a paused loop cannot leak a stale jump', () => {
+    const state = createJumpState();
+    startJump(state);
+    stepJump(state, 0.2);
+    resetJumpState(state);
+    expect(state.offset).toBe(0);
+    expect(state.velocity).toBe(0);
+    expect(state.airborne).toBe(false);
+    expect(state.buffer).toBe(0);
+    expect(state.landTimer).toBe(0);
   });
 });

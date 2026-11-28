@@ -117,34 +117,111 @@ export function resolveCollisionsPure(
 export const GRAVITY = -20;
 export const JUMP_VELOCITY = 6.4; // ~1.02 m apex, ~0.64 s airborne
 
+/** Grace period to still launch just after leaving the ground without a jump. */
+export const COYOTE_TIME = 0.1;
+/** How long a jump press is remembered while it cannot be honoured yet. */
+export const JUMP_BUFFER_TIME = 0.12;
+/** Length of the touchdown window that drives the landing squash. */
+export const LAND_WINDOW = 0.18;
+
 export interface JumpState {
   /** Height above the ground sample, in metres. Always >= 0. */
   offset: number;
   velocity: number;
   airborne: boolean;
+  /** Seconds of coyote grace left. Refilled whenever the actor is grounded. */
+  coyote: number;
+  /** Seconds of life left on an unhonoured jump press. */
+  buffer: number;
+  /** Seconds left in the landing window; > 0 means "just touched down". */
+  landTimer: number;
+  /** True for exactly the one step in which a touchdown settled. */
+  justLanded: boolean;
 }
 
 export function createJumpState(): JumpState {
-  return { offset: 0, velocity: 0, airborne: false };
+  return {
+    offset: 0,
+    velocity: 0,
+    airborne: false,
+    coyote: COYOTE_TIME,
+    buffer: 0,
+    landTimer: 0,
+    justLanded: false,
+  };
 }
 
-/** Launch, unless already in the air. Returns whether the jump started. */
+/** Back to a grounded, un-armed state (pause, sit down, respawn). */
+export function resetJumpState(state: JumpState): void {
+  state.offset = 0;
+  state.velocity = 0;
+  state.airborne = false;
+  state.coyote = COYOTE_TIME;
+  state.buffer = 0;
+  state.landTimer = 0;
+  state.justLanded = false;
+}
+
+/** Launch, unless already in the air with no coyote grace left. */
 export function startJump(state: JumpState, velocity = JUMP_VELOCITY): boolean {
-  if (state.airborne) return false;
+  if (state.airborne && state.coyote <= 0) return false;
   state.airborne = true;
   state.velocity = velocity;
+  state.coyote = 0; // a real launch spends the grace window
+  state.buffer = 0;
+  state.justLanded = false;
+  state.landTimer = 0;
+  return true;
+}
+
+/**
+ * Record a jump press. Launches if it is legal right now; otherwise the press
+ * stays buffered and fires on touchdown. Returns whether it launched.
+ */
+export function requestJump(state: JumpState, buffer = JUMP_BUFFER_TIME): boolean {
+  state.buffer = buffer;
+  return startJump(state);
+}
+
+/**
+ * Leave the ground without launching (walked off a step). The coyote window
+ * survives, so a press in the next COYOTE_TIME still counts as a jump.
+ */
+export function fallOffLedge(state: JumpState, height = 0): boolean {
+  if (state.airborne) return false;
+  state.airborne = true;
+  state.velocity = 0;
+  state.offset = Math.max(0, height);
   return true;
 }
 
 /** Ballistic step. Lands (offset back to 0, airborne false) when it hits the ground. */
 export function stepJump(state: JumpState, dt: number, gravity = GRAVITY): void {
-  if (!state.airborne) return;
+  state.justLanded = false;
+  state.buffer = state.buffer > dt ? state.buffer - dt : 0;
+  state.landTimer = state.landTimer > dt ? state.landTimer - dt : 0;
+
+  if (!state.airborne) {
+    state.coyote = COYOTE_TIME;
+    return;
+  }
+
+  state.coyote = state.coyote > dt ? state.coyote - dt : 0;
+
   state.velocity += gravity * dt;
   state.offset += state.velocity * dt;
   if (state.offset <= 0) {
     state.offset = 0;
     state.velocity = 0;
     state.airborne = false;
+    state.coyote = COYOTE_TIME;
+    if (state.buffer > 0) {
+      // A press held from just before touchdown: bounce straight back up.
+      startJump(state);
+      return;
+    }
+    state.justLanded = true;
+    state.landTimer = LAND_WINDOW;
   }
 }
 
@@ -239,14 +316,22 @@ export class MovementSystem implements CollisionResolver {
 
   /** Drop an in-flight or queued jump (used when the loop pauses mid-air). */
   cancelJump(): void {
-    this.jump.offset = 0;
-    this.jump.velocity = 0;
-    this.jump.airborne = false;
+    resetJumpState(this.jump);
   }
 
   /** True while a jump is in the air (drives the airborne pose). */
   get isAirborne(): boolean {
     return this.jump.airborne;
+  }
+
+  /** True for a short window after touchdown (drives the landing squash). */
+  get isLanding(): boolean {
+    return this.jump.landTimer > 0;
+  }
+
+  /** True for exactly one step on the frame the touchdown settled. */
+  get justLanded(): boolean {
+    return this.jump.justLanded;
   }
 
   /** Height above the ground sample. 0 when grounded. */
@@ -273,7 +358,7 @@ export class MovementSystem implements CollisionResolver {
       // Stop the page from scrolling; the browser's default for Space on a
       // focused body is a scroll, not a game action.
       e.preventDefault();
-      if (!e.repeat && !this.sitting) startJump(this.jump);
+      if (!e.repeat && !this.sitting) requestJump(this.jump);
       return;
     }
     if (this.sitting) return;
