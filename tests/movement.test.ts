@@ -1,5 +1,68 @@
 import { describe, it, expect } from 'vitest';
-import { moveInputToDir } from '@/game/systems/MovementSystem';
+import {
+  moveInputToDir,
+  createJumpState,
+  startJump,
+  stepJump,
+  GRAVITY,
+  JUMP_VELOCITY,
+} from '@/game/systems/MovementSystem';
+
+function simulate(seconds: number, dt = 1 / 60) {
+  const state = createJumpState();
+  startJump(state);
+  let apex = 0;
+  let landedAt = -1;
+  for (let t = 0; t < seconds; t += dt) {
+    stepJump(state, dt);
+    apex = Math.max(apex, state.offset);
+    if (!state.airborne && landedAt < 0) landedAt = t + dt;
+  }
+  return { state, apex, landedAt };
+}
+
+describe('jump physics', () => {
+  it('is grounded and inert until launched', () => {
+    const state = createJumpState();
+    expect(state.airborne).toBe(false);
+    stepJump(state, 1 / 60);
+    expect(state.offset).toBe(0);
+    expect(state.velocity).toBe(0);
+  });
+
+  it('rises, reaches a sensible apex, and lands back on the ground', () => {
+    const { state, apex, landedAt } = simulate(2);
+
+    // v^2 / 2g for the configured launch speed.
+    const expectedApex = (JUMP_VELOCITY * JUMP_VELOCITY) / (2 * Math.abs(GRAVITY));
+    expect(apex).toBeGreaterThan(expectedApex * 0.9);
+    expect(apex).toBeLessThan(expectedApex * 1.1);
+    expect(apex).toBeGreaterThan(0.5); // clears a low garden wall
+    expect(apex).toBeLessThan(2); // never floats
+
+    expect(landedAt).toBeGreaterThan(0.4);
+    expect(landedAt).toBeLessThan(1.2);
+    expect(state.airborne).toBe(false);
+    expect(state.offset).toBe(0);
+  });
+
+  it('ignores a second launch while already airborne (no double jump)', () => {
+    const state = createJumpState();
+    expect(startJump(state)).toBe(true);
+    const afterFirst = state.velocity;
+    stepJump(state, 0.1);
+    expect(startJump(state)).toBe(false);
+    expect(state.velocity).toBeLessThan(afterFirst);
+  });
+
+  it('can launch again once it has landed', () => {
+    const state = createJumpState();
+    startJump(state);
+    for (let i = 0; i < 200 && state.airborne; i++) stepJump(state, 1 / 60);
+    expect(state.airborne).toBe(false);
+    expect(startJump(state)).toBe(true);
+  });
+});
 
 describe('moveInputToDir (camera-relative movement)', () => {
   it('matches world-axis WASD at yaw 0', () => {

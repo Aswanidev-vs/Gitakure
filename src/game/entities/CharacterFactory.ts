@@ -387,6 +387,7 @@ export function buildFemaleCharacter(): CharacterRig {
   // Legs with strapped sandals.
   const legL = new THREE.Group();
   legL.position.set(-0.13, 0.6, 0);
+  legL.name = 'legL';
   add(legL, taperedCylinder(0.075, 0.055, 0.56, 7), skin, 0, -0.56);
   add(legL, box(0.12, 0.035, 0.22), sandal, 0, -0.58, 0.04);
   add(legL, box(0.125, 0.018, 0.05), sandal, 0, -0.54, 0.09);
@@ -395,6 +396,7 @@ export function buildFemaleCharacter(): CharacterRig {
 
   const legR = new THREE.Group();
   legR.position.set(0.13, 0.6, 0);
+  legR.name = 'legR';
   add(legR, taperedCylinder(0.075, 0.055, 0.56, 7), skin, 0, -0.56);
   add(legR, box(0.12, 0.035, 0.22), sandal, 0, -0.58, 0.04);
   add(legR, box(0.125, 0.018, 0.05), sandal, 0, -0.54, 0.09);
@@ -497,6 +499,7 @@ export function buildMaleCharacter(): CharacterRig {
   // Cropped trousers, calves and sandals.
   const legL = new THREE.Group();
   legL.position.set(-0.15, 0.82, 0);
+  legL.name = 'legL';
   add(legL, taperedCylinder(0.17, 0.13, 0.5, 8), pants, 0, -0.5);
   add(legL, taperedCylinder(0.075, 0.055, 0.34, 7), skin, 0, -0.84);
   add(legL, box(0.13, 0.035, 0.23), sandal, 0, -0.86, 0.04);
@@ -506,6 +509,7 @@ export function buildMaleCharacter(): CharacterRig {
 
   const legR = new THREE.Group();
   legR.position.set(0.15, 0.82, 0);
+  legR.name = 'legR';
   add(legR, taperedCylinder(0.17, 0.13, 0.5, 8), pants, 0, -0.5);
   add(legR, taperedCylinder(0.075, 0.055, 0.34, 7), skin, 0, -0.84);
   add(legR, box(0.13, 0.035, 0.23), sandal, 0, -0.86, 0.04);

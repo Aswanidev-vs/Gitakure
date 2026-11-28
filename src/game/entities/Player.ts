@@ -8,7 +8,7 @@ import {
 } from './CharacterFactory';
 import { createContactShadow } from './contactShadow';
 
-export type PlayerAnim = 'idle' | 'walk' | 'sit' | 'fish' | 'harvest' | 'wave';
+export type PlayerAnim = 'idle' | 'walk' | 'sit' | 'jump' | 'fish' | 'harvest' | 'wave';
 
 /**
  * Stylized Anime Player Entity (Image 2)
@@ -112,6 +112,7 @@ export class Player {
 
       // Natural torso and head bob
       const bob = Math.abs(Math.sin(this.walkPhase)) * 0.04;
+      r.torso.rotation.x = 0;
       r.torso.position.y = this.torsoBaseY + bob;
       r.head.position.y = this.headBaseY + bob * 0.25;
 
@@ -128,6 +129,7 @@ export class Player {
       r.legR.rotation.x = 0;
       r.armL.rotation.x = Math.sin(time * 0.8) * 0.03;
       r.armR.rotation.x = -Math.sin(time * 0.8) * 0.03;
+      r.torso.rotation.x = 0;
       r.torso.position.y = this.torsoBaseY + breathe;
       r.head.position.y = this.headBaseY + breathe * 0.3;
 
@@ -135,17 +137,28 @@ export class Player {
         r.hairExtra.rotation.x = Math.sin(time * 0.5) * 0.06;
       }
     } else if (this.anim === 'sit') {
-      // Smoothly blend sitting posture: bend legs forward, lower torso
+      // Smoothly blend sitting posture. The rig's forward is +Z and the legs
+      // hang down -Y from the hip, so a NEGATIVE X rotation is what swings them
+      // forward onto the seat; positive rotated them out behind the bench.
       this.sitBlend = Math.min(1, this.sitBlend + dt * 4);
       const b = this.sitBlend;
 
-      r.legL.rotation.x = b * (Math.PI / 2.2);
-      r.legR.rotation.x = b * (Math.PI / 2.2);
-      r.armL.rotation.x = b * 0.25;
-      r.armR.rotation.x = b * 0.25;
+      r.legL.rotation.x = b * (-Math.PI / 2.6);
+      r.legR.rotation.x = b * (-Math.PI / 2.6);
+      r.armL.rotation.x = b * -0.18;
+      r.armR.rotation.x = b * -0.18;
 
       r.torso.position.y = this.torsoBaseY - b * 0.12;
       r.head.position.y = this.headBaseY;
+    } else if (this.anim === 'jump') {
+      // Front leg tucked up, trailing leg extended, arms raised.
+      r.legL.rotation.x = -0.62;
+      r.legR.rotation.x = 0.34;
+      r.armL.rotation.x = -0.95;
+      r.armR.rotation.x = -0.95;
+      r.torso.position.y = this.torsoBaseY;
+      r.head.position.y = this.headBaseY;
+      r.torso.rotation.x = 0.08;
     } else if (this.anim === 'fish') {
       const time = performance.now() * 0.002;
       r.legL.rotation.x = 0;

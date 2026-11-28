@@ -379,3 +379,15 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **SeasonSystem multi-listener** — `onSeasonChange` used to overwrite its single listener, so a second subscriber silently evicted the first (and `Game.ts` already occupied the slot). Now a listener array with `offSeasonChange`.
 - `[x]` **Shared-palette guard** — the seasonal tint registers the cached `MAT.*` singletons on purpose, which also re-coloured anything else using them. `FarmSystem` crop shoots (`MAT.leafMid`) and `GitHubWorldSystem` keepsake saplings (`MAT.leafLight`) now take their own `.clone()`, so a crop reads by growth stage rather than turning pink in spring. Listener lifecycle closed off too: both consumers unsubscribe on `dispose()`, and `SeasonalFoliage.dispose()` restores the base colours it mutated.
 - `[x]` **Verification** — `vue-tsc --noEmit` clean, `vite build` clean, 89/89 tests (10 new in `tests/seasonal-assets.test.ts`). Headless probe: all 16 requested GLBs returned 200, 0 page/console errors, 0 shader warnings, canvas renders 1,716 distinct colours over 16k sampled points. Independent evaluator pass: no scope creep, no per-frame allocation, no cached-geometry disposal, band polarity correct against `roadWeightAt()`. **Not visually confirmed** — the harness is SwiftShader; nobody has seen this phase on a real GPU.
+
+---
+
+## Phase 34: Jump & Seated Pose Fix `[x]`
+
+- `[x]` **Jump on Space** — there was no jump at all: zero `jump` references in `src/game`, Space unhandled, and `position.y` was hard-set to `terrain.heightAt()` every frame. Added `GRAVITY = -20` / `JUMP_VELOCITY = 6.4` (~1.02 m apex, ~0.64 s airborne) with the physics as pure exported functions (`createJumpState`, `startJump`, `stepJump`) so it is testable under the node-env strategy. Height is now `terrainHeight + jumpOffset`, so landing is automatic and the grounded case is bit-identical to before.
+- `[x]` **No double jump, no jump while seated or in the menu** — `startJump` refuses mid-air; `onKeyDown` refuses while sitting; `setMenuMode` already disables the whole system. Space calls `preventDefault()` so the page does not scroll.
+- `[x]` **Airborne pose** — new `jump` anim (front leg tucked, trailing leg extended, arms raised). `torso.rotation.x` is now reset in walk/idle, which also stopped the jump lean leaking into the next state.
+- `[x]` **Seated legs were backwards** — `Player` used `legL.rotation.x = +Math.PI/2.2`. The rig faces +Z and the legs hang −Y from the hip, so a POSITIVE rotation swings them to −Z, i.e. out behind the bench. Negated to `-Math.PI/2.6` (~69°) for both legs and both arms, which reads as a natural bench sit.
+- `[x]` **Leg groups named** (`legL`/`legR`) in both rigs, so the pose is inspectable in the workshop and assertable in tests.
+- `[x]` **HUD hint** now lists `WASD move · Shift run · Space jump`.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 96/96 tests. New tests assert the jump apex/airtime envelope, no-double-jump, relaunch after landing, and that a seated foot lands FORWARD of the hip on both rigs (the old sign puts it at z ≈ −0.51 and fails).

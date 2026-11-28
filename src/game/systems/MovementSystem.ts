@@ -29,6 +29,40 @@ export interface Collider {
   max: THREE.Vector3;
 }
 
+export const GRAVITY = -20;
+export const JUMP_VELOCITY = 6.4; // ~1.02 m apex, ~0.64 s airborne
+
+export interface JumpState {
+  /** Height above the ground sample, in metres. Always >= 0. */
+  offset: number;
+  velocity: number;
+  airborne: boolean;
+}
+
+export function createJumpState(): JumpState {
+  return { offset: 0, velocity: 0, airborne: false };
+}
+
+/** Launch, unless already in the air. Returns whether the jump started. */
+export function startJump(state: JumpState, velocity = JUMP_VELOCITY): boolean {
+  if (state.airborne) return false;
+  state.airborne = true;
+  state.velocity = velocity;
+  return true;
+}
+
+/** Ballistic step. Lands (offset back to 0, airborne false) when it hits the ground. */
+export function stepJump(state: JumpState, dt: number, gravity = GRAVITY): void {
+  if (!state.airborne) return;
+  state.velocity += gravity * dt;
+  state.offset += state.velocity * dt;
+  if (state.offset <= 0) {
+    state.offset = 0;
+    state.velocity = 0;
+    state.airborne = false;
+  }
+}
+
 /**
  * Camera-relative move direction from raw input and the camera's look yaw.
  * `ix` is +1 for D / -1 for A; `iz` is -1 for W / +1 for S. The result is the
@@ -54,6 +88,7 @@ export class MovementSystem {
   private sitting = false;
   private facing = 0;
   private speedMultiplier = 1;
+  private readonly jump = createJumpState();
 
   constructor(
     private terrain: TerrainSystem,
@@ -86,11 +121,24 @@ export class MovementSystem {
     if (sitting) {
       this.velocity.set(0, 0, 0);
       this.targetSpeed = 0;
+      this.jump.offset = 0;
+      this.jump.velocity = 0;
+      this.jump.airborne = false;
     }
   }
 
   get isSitting(): boolean {
     return this.sitting;
+  }
+
+  /** True while a jump is in the air (drives the airborne pose). */
+  get isAirborne(): boolean {
+    return this.jump.airborne;
+  }
+
+  /** Height above the ground sample. 0 when grounded. */
+  get jumpOffset(): number {
+    return this.jump.offset;
   }
 
   get speed(): number {
@@ -107,7 +155,15 @@ export class MovementSystem {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (!this.enabled || this.sitting) return;
+    if (!this.enabled) return;
+    if (e.code === 'Space') {
+      // Stop the page from scrolling; the browser's default for Space on a
+      // focused body is a scroll, not a game action.
+      e.preventDefault();
+      if (!e.repeat && !this.sitting) startJump(this.jump);
+      return;
+    }
+    if (this.sitting) return;
     this.keys.add(e.code);
   };
   private onKeyUp = (e: KeyboardEvent): void => {
@@ -153,8 +209,10 @@ export class MovementSystem {
 
     position.x = resolved.x;
     position.z = resolved.z;
-    // Terrain-aware height.
-    position.y = this.terrain.heightAt(position.x, position.z);
+    // Vertical: a ballistic hop layered on top of the terrain sample, so the
+    // ground still drives the base height and landing is automatic.
+    stepJump(this.jump, dt);
+    position.y = this.terrain.heightAt(position.x, position.z) + this.jump.offset;
 
     this.velocity.set(this.moveDir.x * this.targetSpeed, 0, this.moveDir.z * this.targetSpeed);
   }

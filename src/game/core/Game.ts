@@ -734,6 +734,8 @@ export class Game {
         this.player.setAnim('sit');
       } else if (this.movement.isSitting) {
         this.player.setAnim('sit');
+      } else if (this.movement.isAirborne) {
+        this.player.setAnim('jump');
       } else if (speed > 0.1) {
         this.player.setAnim('walk');
       } else {
