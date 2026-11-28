@@ -12,9 +12,9 @@ export class FriendshipSystem {
     return GIFT_ITEMS.has(id);
   }
 
-  gift(name: string, itemId: string): boolean {
+  gift(name: string, itemId: string, points = 1): boolean {
     if (!FriendshipSystem.isGift(itemId)) return false;
-    this.points.set(name, (this.points.get(name) ?? 0) + 1);
+    this.points.set(name, (this.points.get(name) ?? 0) + points);
     return true;
   }
 

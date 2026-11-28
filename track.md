@@ -433,3 +433,33 @@ Measured the rig before touching it (`Box3.setFromObject`), which found three re
 - `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 108/108 tests (3 new: soles on y=0, tunic radii per spec, rig pivot table).
 
 **Open, deliberately not changed:** the rig measures **2.125 m** against the spec's 1.72 m, and the female measures 1.928 m against 1.62 m. `male.md` is internally inconsistent here — its own §2 table puts the head at y=1.82, which already exceeds 1.72. Normalising only the male would make him *shorter* than the female (1.72 < 1.928), inverting who is taller, so both must be rescaled together and checked against bench height, door openings and camera framing. Left as a joint decision rather than silently making the relationship worse.
+
+---
+
+## Phase 40: FPS Counter Toggle `[x]`
+
+- `[x]` **`showFps` setting** (default off) — declared on `GameSettings` beside `showTime`, toggled in `SettingsModal.vue` with the existing `form-row` + `toggle-switch` markup, so it persists through the normal `GameSettings` save path with no repository change.
+- `[x]` **HUD readout** — `GameplayHUD.vue` already received an `fps` number but never rendered it. It now renders only when the setting is on, as the last child of the existing top-right column, using the shared chip styling (no new colour, gradient, glow or shadow) with `font-variant-numeric: tabular-nums` so digits do not jitter. `Game` already rounds the value, so the display does not round twice.
+- `[x]` **Dead `showTime` toggle fixed** — it was declared, defaulted and toggled but consumed nowhere, while the HUD rendered the clock unconditionally. `showTime` now gates the clock text; the weather/season line, day counter and moon glyph are separate controls left alone.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 119/119 tests at the time. **Not verified in a browser** — no display, so the toggle and readout were checked by source inspection only.
+
+---
+
+## Phase 41: Run, Landing And Movement Feel `[x]`
+
+- `[x]` **`run` state** — the walk cycle now promotes to a run above 4.4 m/s and back below 3.5 m/s (hysteresis so it cannot flicker at the threshold), resolved inside `Player.update` from `speed`, so the caller keeps calling `setAnim('walk')` and needs no change. The run pose has a faster cadence, a 0.16 rad forward torso lean, arms held bent and pumping rather than swinging straight, and a bigger bob.
+- `[x]` **Landing squash** — `land` is an overlay, not a state, so it layers on top of whichever pose is active and cannot fight the animation state machine. `Player.triggerLand()` starts a 0.18 s ease-out that bends the knees forward, dips the torso and brings the arms forward; `Game` calls it on the frame `movement.justLanded` is true.
+- `[x]` **Turn lean** — a roll about the rig root driven by yaw rate, clamped to ±0.12 rad and scaled by speed, damped rather than snapped. Implemented as an overlay instead of a `turn` state: a state would need the caller to classify "is this a turn", which is exactly the kind of state-machine churn that produces flicker.
+- `[x]` **Idle weight shift** — a slow lateral sway damped toward zero whenever the player is moving.
+- `[x]` **Coyote time and jump buffering** — `COYOTE_TIME` 0.10 s and `JUMP_BUFFER_TIME` 0.12 s as pure exported state, with `requestJump`, `fallOffLedge`, `resetJumpState` and a `LAND_WINDOW` landing signal. Wired into `onKeyDown` (via `requestJump`) and `cancelJump` (via `resetJumpState`), so a press just before touchdown relaunches instead of being dropped and a press just after leaving a ledge still fires.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 128/128 tests (5 new for coyote expiry, buffering, the landing window and full reset; 4 new for run promotion, hysteresis, the landing squash and the lean clamp).
+
+---
+
+## Phase 42: Villager Gift Preferences `[x]`
+
+- `[x]` **Every gift used to be worth the same** — `FriendshipSystem` awarded a flat +1, so there was no reason to think about who likes what. `VillagerPreferences.ts` gives each of the five villagers a table over the six real giftable ids (`flower, orange, mushroom, tea, wood, stone`) with a `loved / liked / neutral / disliked` reaction worth **3 / 2 / 1 / 0** points.
+- `[x]` **Scale kept small on purpose** — friendship thresholds are 1 / 4 / 8, so a large per-gift score would jump straight to close friend and collapse the progression. The first draft of this used 12/8/5/2 and was corrected before it shipped.
+- `[x]` **Preferences derived from `npc.md`** — Hiroshi the tea-drinking elder loves tea and dislikes sweet citrus; Yuki keeps a kitchen and dislikes river stone; Haru the child wants the orange and finds tea bitter; Aoi the flower maiden loves flowers and resents stone crushing her beds; Devan the farmer loves wood and treats flowers as weeds. Loved items are unique per villager and no two tables are identical.
+- `[x]` **Call site** — the gift handler reads the reaction, awards the matching points, and answers in the villager's voice ("...you remembered." / a polite deflection) instead of one generic line.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 128/128 tests (6 new: every villager has a loved and a disliked item, strict point ordering, case-insensitive names, unknown/empty/`constructor` inputs fall back to neutral without throwing, no two tables identical).

@@ -22,6 +22,7 @@ import { InteractionSystem } from '@/game/systems/InteractionSystem';
 import { InventorySystem, ITEM_DEFS, ENERGY_BY_ITEM } from '@/game/systems/InventorySystem';
 import { FarmSystem } from '@/game/systems/FarmSystem';
 import { FriendshipSystem } from '@/game/systems/FriendshipSystem';
+import { reactionFor, friendshipPoints } from '@/game/systems/VillagerPreferences';
 import { EnergySystem, MAX_ENERGY } from '@/game/systems/EnergySystem';
 import { FishingSystem } from '@/game/systems/FishingSystem';
 import { EconomySystem } from '@/game/systems/EconomySystem';
@@ -640,16 +641,23 @@ export class Game {
       return;
     }
     this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+    const reaction = reactionFor(name, gift.id);
     this.inventory.remove(gift.id);
-    this.friendships.gift(name, gift.id);
+    this.friendships.gift(name, gift.id, friendshipPoints(name, gift.id));
     this.gainSkill('social');
     this.advanceQuest('friends');
     this.player?.playAction('wave', 1.1);
     this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+    const thanks =
+      reaction === 'loved'
+        ? `${gift.name} — you remembered. That means a great deal.`
+        : reaction === 'disliked'
+          ? `${gift.name}... I will find a use for it.`
+          : `Thank you for the ${gift.name}!`;
     this.bridge.send({
       type: 'dialogue',
       speaker: name,
-      text: `Thank you for the ${gift.name}! You are now ${this.friendships.level(name)}s.`,
+      text: `${thanks} You are now ${this.friendships.level(name)}s.`,
     });
   };
 
@@ -744,6 +752,7 @@ export class Game {
       const lookYaw = this.camera.lookYaw;
       const npcBodies = this.npcs.map((npc) => npc.collisionBody);
       this.movement.update(dt, this.player.group.position, lookYaw, npcBodies);
+      if (this.movement.justLanded) this.player.triggerLand();
       this.playerState.position = [this.player.group.position.x, this.player.group.position.y, this.player.group.position.z];
       this.playerState.rotation =
         this.camera.cameraMode === 'firstPerson'
