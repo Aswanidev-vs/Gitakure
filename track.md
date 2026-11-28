@@ -419,3 +419,17 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **Pause moved to `P`** (Space is now jump unconditionally, Shift or not). HUD hint lists `P pause`.
 - `[x]` **Queued jumps are dropped on pause** — `MovementSystem.cancelJump()` is called from the `setPaused` handler before `loop.stop()`, so a stopped loop can never leave a jump armed to fire on resume.
 - `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 105/105 tests. Three new integration tests drive the REAL `keydown` handler through a stubbed `window`: one Space press must leave the ground (rise > 0.2 m), one Space press with Shift held must also jump, and pausing mid-air must clear the armed jump.
+
+---
+
+## Phase 38: Male Model Brought Back To `male.md` `[x]`
+
+Measured the rig before touching it (`Box3.setFromObject`), which found three real defects rather than guesses.
+
+- `[x]` **Feet were 4 cm underground.** `taperedCylinder`/`box` grow upward from y=0, so the sandal at `-0.86` under a hip at `0.82` put the sole base at **−0.040** — `male.md` §2 requires "Ground plane at y = 0; soles sit on y = 0". The shin and foot were raised 0.04 (shin −0.84→−0.80, sandal −0.86→−0.82, straps −0.82/−0.815→−0.78/−0.775). Measured sole is now **−0.000**.
+- `[x]` **Tunic taper was inverted.** Spec is `topRadius 0.24, bottomRadius 0.28` (a loose linen that flares at the hem), but `taperedCylinder(0.24, 0.28, …)` passes its first argument as the *bottom* radius, producing 0.28 top / 0.24 bottom — flaring at the chest instead. Swapped to `taperedCylinder(0.28, 0.24, …)`; measured `radiusTop 0.24 / radiusBottom 0.28`.
+- `[x]` **Fringe locks did not alternate.** Spec says the five locks alternate `hair` and `hairLight`; the code split them by side (`w.x < 0`), giving three of one tone and two of the other in a block. Now index-alternated.
+- `[x]` Already compliant and left alone: all nine material hexes, the rig pivot table, the two-tone hair crown/nape/side-burns, the left-hip sash with two tails and leaf motifs, the open V-neck with dark inner panel, and the male face texture (cheek warmth `#EAA888`, eyebrows `rgba(48,34,26,0.85)`).
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 108/108 tests (3 new: soles on y=0, tunic radii per spec, rig pivot table).
+
+**Open, deliberately not changed:** the rig measures **2.125 m** against the spec's 1.72 m, and the female measures 1.928 m against 1.62 m. `male.md` is internally inconsistent here — its own §2 table puts the head at y=1.82, which already exceeds 1.72. Normalising only the male would make him *shorter* than the female (1.72 < 1.928), inverting who is taller, so both must be rescaled together and checked against bench height, door openings and camera framing. Left as a joint decision rather than silently making the relationship worse.

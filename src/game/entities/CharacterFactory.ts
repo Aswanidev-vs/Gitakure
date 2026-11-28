@@ -425,10 +425,12 @@ export function buildMaleCharacter(): CharacterRig {
   const { texture: faceTex, updateExpression } = createAnimeFaceTexture('male', 'neutral', '#f2c4a0');
   const faceMat = new THREE.MeshToonMaterial({ map: faceTex });
 
-  // Tunic body with a dark V-neck and folded collar.
+  // Tunic body with a dark V-neck and folded collar. Spec radii are top 0.24 /
+  // bottom 0.28, so the loose linen flares at the hem rather than at the chest;
+  // taperedCylinder grows upward from y=0, so its first argument is the bottom.
   const torso = new THREE.Group();
   torso.position.y = 1.2;
-  add(torso, taperedCylinder(0.24, 0.28, 0.5, 10), cream, 0, -0.18);
+  add(torso, taperedCylinder(0.28, 0.24, 0.5, 10), cream, 0, -0.18);
   add(torso, box(0.2, 0.44, 0.03), inner, 0, 0.02, 0.25);
   collarPanel(torso, cream, -0.08, 0.14, 0.27, 0.5, 0.07, 0.3);
   collarPanel(torso, cream, 0.08, 0.14, 0.28, -0.5, 0.07, 0.3);
@@ -463,8 +465,10 @@ export function buildMaleCharacter(): CharacterRig {
     { x: 0.1, y: 0.23, z: 0.21, rz: -0.28 },
     { x: 0.19, y: 0.18, z: 0.18, rz: -0.55 },
   ];
-  for (const w of waveSpots) {
-    const lock = add(head, blob(0.085, 0.72, 7), w.x < 0 ? hair : hairLight, w.x, w.y, w.z);
+  for (let i = 0; i < waveSpots.length; i++) {
+    const w = waveSpots[i]!;
+    // Spec: five layered fringe locks alternating the two hair tones.
+    const lock = add(head, blob(0.085, 0.72, 7), i % 2 === 0 ? hair : hairLight, w.x, w.y, w.z);
     lock.rotation.z = w.rz;
   }
   // Tousled spikes breaking the crown silhouette (reference wanderer).
@@ -501,20 +505,20 @@ export function buildMaleCharacter(): CharacterRig {
   legL.position.set(-0.15, 0.82, 0);
   legL.name = 'legL';
   add(legL, taperedCylinder(0.17, 0.13, 0.5, 8), pants, 0, -0.5);
-  add(legL, taperedCylinder(0.075, 0.055, 0.34, 7), skin, 0, -0.84);
-  add(legL, box(0.13, 0.035, 0.23), sandal, 0, -0.86, 0.04);
-  add(legL, box(0.135, 0.018, 0.05), sandal, 0, -0.82, 0.09);
-  add(legL, box(0.135, 0.018, 0.05), sandal, 0, -0.815, 0.09, 0, 0.6, 0); // crossing sandal strap
+  add(legL, taperedCylinder(0.075, 0.055, 0.34, 7), skin, 0, -0.80);
+  add(legL, box(0.13, 0.035, 0.23), sandal, 0, -0.82, 0.04);
+  add(legL, box(0.135, 0.018, 0.05), sandal, 0, -0.78, 0.09);
+  add(legL, box(0.135, 0.018, 0.05), sandal, 0, -0.775, 0.09, 0, 0.6, 0); // crossing sandal strap
   root.add(legL);
 
   const legR = new THREE.Group();
   legR.position.set(0.15, 0.82, 0);
   legR.name = 'legR';
   add(legR, taperedCylinder(0.17, 0.13, 0.5, 8), pants, 0, -0.5);
-  add(legR, taperedCylinder(0.075, 0.055, 0.34, 7), skin, 0, -0.84);
-  add(legR, box(0.13, 0.035, 0.23), sandal, 0, -0.86, 0.04);
-  add(legR, box(0.135, 0.018, 0.05), sandal, 0, -0.82, 0.09);
-  add(legR, box(0.135, 0.018, 0.05), sandal, 0, -0.815, 0.09, 0, -0.6, 0); // crossing sandal strap
+  add(legR, taperedCylinder(0.075, 0.055, 0.34, 7), skin, 0, -0.80);
+  add(legR, box(0.13, 0.035, 0.23), sandal, 0, -0.82, 0.04);
+  add(legR, box(0.135, 0.018, 0.05), sandal, 0, -0.78, 0.09);
+  add(legR, box(0.135, 0.018, 0.05), sandal, 0, -0.775, 0.09, 0, -0.6, 0); // crossing sandal strap
   root.add(legR);
 
   return { root, head, torso, armL, armR, legL, legR, faceMaterial: faceMat, setExpression: updateExpression };

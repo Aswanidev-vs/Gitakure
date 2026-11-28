@@ -15,6 +15,44 @@ beforeAll(() => {
 });
 
 const { Player } = await import('@/game/entities/Player');
+const { buildMaleCharacter } = await import('@/game/entities/CharacterFactory');
+
+describe('Male character rig matches male.md', () => {
+  function rig() {
+    const r = buildMaleCharacter();
+    r.root.updateMatrixWorld(true);
+    return r;
+  }
+
+  it('stands with the soles on y = 0, not sunk into the ground', () => {
+    const r = rig();
+    const box = new THREE.Box3().setFromObject(r.root);
+    // The rig contract is explicit: "Ground plane at y = 0; soles sit on y = 0".
+    // This was -0.040 (4 cm underground) before the leg chain was corrected.
+    expect(box.min.y).toBeGreaterThan(-0.005);
+    expect(box.min.y).toBeLessThan(0.005);
+  });
+
+  it('tapers the tunic 0.24 at the chest to 0.28 at the hem, per spec', () => {
+    const r = rig();
+    const tunic = r.torso.children[0] as THREE.Mesh;
+    const params = (tunic.geometry as THREE.CylinderGeometry).parameters;
+    expect(params.radiusTop).toBeCloseTo(0.24, 5);
+    expect(params.radiusBottom).toBeCloseTo(0.28, 5);
+  });
+
+  it('keeps the spec rig pivots', () => {
+    const r = rig();
+    expect(r.torso.position.y).toBeCloseTo(1.2, 5);
+    expect(r.head.position.y).toBeCloseTo(0.62, 5);
+    expect(r.head.scale.x).toBeCloseTo(0.7, 5);
+    expect(r.armL.position.x).toBeCloseTo(-0.32, 5);
+    expect(r.armR.position.x).toBeCloseTo(0.32, 5);
+    expect(r.legL.position.x).toBeCloseTo(-0.15, 5);
+    expect(r.legR.position.x).toBeCloseTo(0.15, 5);
+  });
+});
+
 
 describe('Player one-shot animations', () => {
   it('plays a harvest action and protects it from locomotion overrides', () => {
