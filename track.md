@@ -401,3 +401,12 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **Broad-phase grid** — collision was a linear scan of every collider per frame. Colliders are now hashed into 8 m XZ cells (rebuilt only when the set changes), so a frame tests the handful of cells around the player instead of the whole list. This matters more once trunk colliders push the count into the hundreds.
 - `[x]` **Testable core** — the push-out maths moved into an exported pure `resolveCollisionsPure(...)`, so it is covered under the node-env strategy rather than being locked inside a class that touches `window`.
 - `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 102/102 tests (6 new: wall push-out, clear path, jump-over, walk-under, radial trunk push, dead-centre divide-by-zero guard). Headless probe: 16/16 GLBs 200, 0 errors, 0 shader warnings.
+
+---
+
+## Phase 36: Asset Payload Reduction `[x]`
+
+- `[x]` **Measured first.** `glb/` holds 80 files / 109.0 MB, but the headless probe shows exactly **16** GLBs are ever requested. The other 64 (92.4 MB) were being copied into every deploy for nothing. The terrain was never the problem — the heightmap is 65 KB and the mesh 32,768 triangles, so Minecraft-style chunking would not have reduced footprint at all.
+- `[x]` **Pruned `public/glb` to the 16 files the game actually loads.** Root `glb/` is **untouched** — all 80 files remain as the source archive (R1), so anything dropped can be restored by copying one file back.
+- `[x]` **`AssetRegistry` inventories the archive, not the shipped dir.** Verified it has zero consumers anywhere in `src/` — nothing imports it, and the workshop page never touches `glb/`. It keeps describing `glb/`, which is still complete, so it does not go stale.
+- `[x]` **Verification** — `bun run build` clean, **dist 111 MB → 19 MB (83% smaller)**, headless probe still 16/16 GLBs at 200, 0 errors, 0 shader warnings.
