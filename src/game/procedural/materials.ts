@@ -41,34 +41,37 @@ export const MAT = {
   leafMid: () => mat(0x4f8f4f),
   leafLight: () => mat(0x6fb56a),
   leafAutumn: () => mat(0xd2743a),
-  leafSakura: () => mat(0xf0aac6),
-  leafSakuraLight: () => mat(0xf9d0de),
-  leafSakuraDeep: () => mat(0xe094b4),
+  leafSakura: () => mat(0xe87a90, { emissive: 0x30121c }),  // mid pink
+  leafSakuraLight: () => mat(0xffb7c5, { emissive: 0x14080c }), // sun-facing highlight
+  leafSakuraDeep: () => mat(0xb84a62, { emissive: 0x5a2236 }), // shaded underside
   palmFrond: () => mat(0x3f8f5a),
   bamboo: () => mat(0x8fb34a),
   bambooNode: () => mat(0x6b8f3a),
 
   // Wood / bark
-  bark: () => mat(0x6b4a2f, { roughness: 1 }),
-  barkDark: () => mat(0x4a3320, { roughness: 1 }),
-  woodPlank: () => mat(0x9a7a52, { roughness: 0.85 }),
-  woodDark: () => mat(0x64482e, { roughness: 0.9 }),
+  bark: () => mat(0x7a5236, { roughness: 1 }),
+  barkDark: () => mat(0x4a352a, { roughness: 1 }),
+  woodPlank: () => mat(0x7a5236, { roughness: 0.85 }),
+  woodDark: () => mat(0x4e3524, { roughness: 0.9 }),
 
   // Stone / ground
-  stone: () => mat(0x646c72, { roughness: 1 }),
-  stoneDark: () => mat(0x666b70, { roughness: 1 }),
-  groundGrass: () => mat(0x6a8f5b, { roughness: 1 }),
-  dirt: () => mat(0x8a6a44, { roughness: 1 }),
+  stone: () => mat(0x7a766e, { roughness: 1 }),
+  stoneDark: () => mat(0x4e4a45, { roughness: 1 }),
+  groundGrass: () => mat(0x6b8e3d, { roughness: 1 }),
+  dirt: () => mat(0x9e7850, { roughness: 1 }),
   sand: () => mat(0xd9c79a, { roughness: 1 }),
 
   // Plaster / walls
-  plaster: () => mat(0xdccbaa, { roughness: 0.95 }),
-  plasterWarm: () => mat(0xd8bb92, { roughness: 0.95 }),
+  plaster: () => mat(0xf2e8d5, { roughness: 0.95 }),
+  plasterWarm: () => mat(0xe9dcc0, { roughness: 0.95 }),
 
-  // Roof tiles
-  roofDark: () => mat(0x4a5562, { roughness: 0.8 }),
-  roofTile: () => mat(0x3f4a56, { roughness: 0.75 }),
+  // Roof tiles (spec §1.1: dark slate kawara with a cool slate rim).
+  roofDark: () => mat(0x3a3d45, { roughness: 0.8 }),
+  roofTile: () => mat(0x5a606e, { roughness: 0.75 }),
   roofTerracotta: () => mat(0xb5643f, { roughness: 0.85 }),
+
+  // Cozy amber interior glow for shoji screens and stone lantern chambers.
+  shojiGlow: () => mat(0xffaa44, { emissive: 0xffaa44, emissiveIntensity: 1.4, flat: false }),
 
   // Water
   water: () => mat(0x3a7fb5, { roughness: 0.15, flat: false }),

@@ -89,7 +89,7 @@ Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started
 - `[x]` **Player entity** — `src/game/entities/Player.ts`. Stylized low-poly humanoid (head, torso, arms, legs, hair) built from primitives; procedural walk/idle/sit animation via `update(dt, speed)`; facing rotation. No rigged GLB in the pack, so this is the player.
 - `[x]` **MovementSystem** — `src/game/systems/MovementSystem.ts`. WASD/arrows with smooth acceleration + deceleration (damp), terrain-aware height following, sphere-vs-AABB collision resolution against registered colliders, turn-speed-limited facing. Walk/run via Shift.
 - `[x]` **Campfire experience** — `src/game/entities/Campfire.ts`. Layered additive flame cones with flicker, warm flickering point light, rising smoke particle column (Points). No time limit, no reward. Honors `prefers-reduced-motion`/setting.
-- `[x]` **InteractionSystem** — `src/game/systems/InteractionSystem.ts`. Proximity detection with `[E] <label>` prompt emission; `sit` toggles player sit animation + disables movement; interactable registry.
+- `[x]` **InteractionSystem** — `src/game/systems/InteractionSystem.ts`. Proximity detection with `[F] <label>` prompt emission (F primary, E legacy alias); `sit` toggles player sit animation + disables movement; interactable registry covering campfire, river, houses, nature landmarks and villagers.
 - `[x]` Game wired: Player + Movement + Campfire + Interactions all instantiated; `E` interacts; `V` toggles camera; sit by campfire or bench.
 - `[x]` **Verification**: `bun run typecheck` clean, `bun run build` clean, 16/16 tests pass, dev server launches.
 
@@ -228,3 +228,261 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **Ghibli cottage** — new thatched-roof cottage generator (`createGhibliCottage`).
 - `[x]` **Integration** — cottage + ghibli trees placed near the village in `VillageGenerator`.
 - `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, `bun run test` 28/28 pass.
+
+---
+
+## Phase 16: Object Detection & Functional Inventory `[x]`
+
+- `[x]` **Object detection** — `InteractionSystem` prompts use the primary F key; 12 world objects (sakura, torii, bridge, bamboo, lanterns, terraces, market, river stone, mushrooms) registered as detectables with dialogue.
+- `[x]` **Functional inventory** — `src/game/systems/InventorySystem.ts`: game-side item catalogue/counts; foraged items enter the pack; UI is now a live view driven by bridge `inventory` events; Use consumes items with flavour text, Drop removes them.
+- `[x]` **Persistence** — item counts saved/loaded with game state (Dexie v1 record `inventory` field).
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, `bun run test` 35/35 pass (new interaction + inventory suites).
+
+---
+
+## Phase 17: Biome-Aware Terrain & Harvestable World `[x]`
+
+- `[x]` **Terrain biomes** — `TerrainSystem.biomeAt()` classifies terrace/grove/meadow; vertex colours now respond to biome, giving varied, deliberate ground instead of uniform green.
+- `[x]` **Harvesting** — sakura petals, bamboo, tea leaves, citrus, mushrooms and river stones now add real inventory items with flavour text.
+- `[x]` **Verification** — typecheck, build, and biome/height unit tests.
+
+---
+
+## Phase 18: Action Animations `[x]`
+
+- `[x]` **Player actions** — `Player.playAction('harvest'|'wave')` one-shot animations with auto-return-to-idle; locomotion state can't cut them short. Harvest arm-swing/torso-bend triggers on foraging; wave triggers when talking to villagers.
+- `[x]` **Verification** — typecheck, build, 40/40 tests (new player-anim suite with DOM/GLB mocks).
+
+---
+
+## Phase 19: World Collision Detection & Playability Check `[x]`
+
+- `[x]` **World colliders** — `VillageGenerator` now emits AABBs for houses, torii posts, lanterns, cottage, campfire and bench; `WorldManager` exposes them; `Game` registers them with `MovementSystem`. No more walking through buildings or standing on the bench.
+- `[x]` **Playability check** — headless browser: menu → New Journey → WASD movement → I (inventory) → M (map) all work; inventory shows live counts; zero JS errors.
+- `[x]` **Verification** — typecheck, build, 43/43 tests (new collision suite).
+
+---
+
+## Phase 20: Farming Loop `[x]`
+
+- `[x]` **FarmSystem** — plant seeds in a tilled village plot; crops grow with world time; harvest yields flowers. Visual sprouts/bud scale with growth.
+- `[x]` **Integration** — market sells seeds; farm interaction plants/tends/harvests with dialog and harvest animation; farm state persisted in game save.
+- `[x]` **Verification** — typecheck, build, 46/46 tests (new farm suite).
+
+---
+
+## Phase 21: Villager Friendship & Gifting `[x]`
+
+- `[x]` **FriendshipSystem** — gift items raise per-villager friendship with four relationship levels; persisted in game state.
+- `[x]` **G key** — offer a gift while near a villager (consumes a giftable item, triggers wave animation and dialogue).
+- `[x]` **Verification** — typecheck, build, 49/49 tests (new friendship suite).
+
+---
+
+## Phase 22: HUD Control Discoverability `[x]`
+
+- `[x]` **Prompt fix** — removed duplicate F badge (prompt already carries `[F]`).
+- `[x]` **Controls hint** — compact footer shows F interact · G gift · I bag · M map.
+- `[x]` **Verification** — typecheck, build, 49/49 tests, browser run with zero JS errors.
+
+---
+
+## Phase 23: Energy / Stamina `[x]`
+
+- `[x]` **EnergySystem** — 0–100 stamina; actions (forage, farm, gift) spend it; exhaustion slows movement; passive recovery, faster while sitting by the campfire.
+- `[x]` **Rest** — sitting by the campfire and interacting again sleeps to sunrise and fully restores energy.
+- `[x]` **Integration** — HUD stamina bar driven by bridge `energy` events; energy persisted in save data.
+- `[x]` **Verification** — typecheck, build, 53/53 tests (new energy suite).
+
+---
+
+## Phase 24: Fishing Minigame `[x]`
+
+- `[x]` **FishingSystem** — cast → wait → bite-window timing minigame; rewards River Fish with an item/glyph.
+- `[x]` **Integration** — river interaction casts/reels, spends energy, HUD bite/wait indicator via bridge events.
+- `[x]` **Verification** — typecheck, build, 56/56 tests (new fishing suite).
+
+---
+
+## Phase 25: Shop & Economy `[x]`
+
+- `[x]` **EconomySystem** — coin balance; buy seeds/goods, sell forage/fish; serializable.
+- `[x]` **Shop UI (B key)** — Village Store modal with buy/sell lists, prices, coin purse; bridge buy/sell commands.
+- `[x]` **Integration** — coins persisted in save data; HUD controls hint updated.
+- `[x]` **Verification** — typecheck, build, 60/60 tests (new economy suite).
+
+---
+
+## Phase 26: Quest & Journal Tracker `[x]`
+
+- `[x]` **QuestSystem** — five cozy goals (forage, farm, fish, friends, explore) with progress, completion and claim state; persisted.
+- `[x]` **Journal (J key)** — modal listing quests, progress bars and coin rewards; claim command via bridge.
+- `[x]` **Integration** — normal play advances quests; completion/claims award coins; HUD hint updated.
+- `[x]` **Verification** — typecheck, build, 63/63 tests (new quest suite).
+
+---
+
+## Phase 27: Fully Procedural Player Characters `[x]`
+
+- `[x]` **No GLB** — removed the async GLB swap from `Player`; both Mika and Traveler are built entirely in Three.js by `CharacterFactory`. Deleted `RiggedCharacter.ts` and the four character GLBs.
+- `[x]` **Reference details** — olive obi with knot/highlights and sakura motifs on sleeves/hem for Mika; patterned hanging sash and tousled hair tufts for the Traveler.
+- `[x]` **Verification** — typecheck, build, 63/63 tests, in-browser screenshots of both characters with zero JS errors.
+
+---
+
+## Phase 28: Mining & Seasonal Crops `[x]`
+
+- `[x]` **MiningSystem** — three quarry nodes yield stone or ore with cooldown/regrowth; visible rocks + colliders in the village; ore sellable at the shop.
+- `[x]` **Seasonal crops** — FarmSystem growth rate varies by season (summer fastest, winter dormant); crop progress respects the active season.
+- `[x]` **Verification** — typecheck, build, 68/68 tests (new mining and seasonal-farm suites).
+
+---
+
+## Phase 29: Cooking & Food Effects `[x]`
+
+- `[x]` **CookingSystem** — four recipes (floral tea, mushroom skewer, fish soup, citrus salad); crafted from foraged ingredients at the campfire (C key).
+- `[x]` **Food effects** — cooked dishes restore energy when used from the inventory; energy bar updates through bridge events.
+- `[x]` **Verification** — typecheck, build, 71/71 tests (new cooking suite).
+
+---
+
+## Phase 30: Profession Skill Leveling `[x]`
+
+- `[x]` **SkillSystem** — five professions (foraging, farming, fishing, mining, social) gain XP from the matching actions; higher levels cut energy costs and add yield bonuses.
+- `[x]` **Professions UI** — K key modal showing levels, XP and progress; levels broadcast through bridge events.
+- `[x]` **Verification** — typecheck, build, 74/74 tests (new skills suite).
+
+---
+
+## Phase 31: NPC Daily Schedules `[x]`
+
+- `[x]` **NPC schedules** — optional timed waypoints (home/work/evening) steer villagers as the day advances instead of aimless wandering.
+- `[x]` **Integration** — five villagers given distinct routines; Game feeds world time to each NPC per tick.
+- `[x]` **Verification** — typecheck, build, 76/76 tests (new NPC-schedule suite).
+
+---
+
+## Phase 32: Seasonal Festivals `[x]`
+
+- `[x]` **FestivalSystem** — a themed festival every seventh day (blossom, lantern, rain-song, harvest, quiet lanterns); one-time coin reward and announcement.
+- `[x]` **HUD banner** — shows the active festival; festival state persisted in save data.
+- `[x]` **Verification** — typecheck, build, 79/79 tests (new festival suite).
+
+---
+
+## Phase 33: Instanced Asset Layer & Seasonal Foliage `[x]`
+
+- `[x]` **InstancedProps** — the shipped CC0 nature GLBs are now a real instanced layer instead of a handful of hand-placed props. 13 single-object prototypes (rock-path stones, pebbles, fern, plant, clover, tall grass, bush, Tree, Twisted Tree, Pine) drawn as one `InstancedMesh` per GLB sub-mesh, ~950 instances total placed by terrain zone: paving stones on the road/grass transition, pebbles on the compacted dirt, border plants on the verge, bushes ringing the house pads, trees in the 28–55 m outer ring. Seeded from `terrain.opts.seed`; soft plants get a per-instance wind sway via a cloned material.
+- `[x]` **Variant-sheet fix** — `Birch/Maple/Pine Trees.glb` and `Bushes.glb` are variant sheets (5 separately-transformed trees tens of metres apart in one scene), so instancing one would stamp the whole formation at every point. Swapped to the single-object files `Tree.glb`, `Twisted Tree.glb`, `Pine.glb`, `Bush.glb`. Flat stones are fitted by `maxSpan` as well as height, because a 0.11 m-tall paving slab scaled by height alone stretched to ~1.9 m wide.
+- `[x]` **SeasonalFoliage** — `SeasonSystem.foliageTint()` finally has a consumer. Sakura, broadleaf, foliage and grass materials each drift toward the season's tint at a kind-specific weight (grass least, so the ground stays readable), eased over ~2.5 s with one curve.
+- `[x]` **SeasonalParticles** — replaces the hardcoded-pink petal cloud in `VegetationSystem`. One `THREE.Points` cloud whose colour, alpha, fall speed, drift and size are uniforms retargeted per season: pink blossom in spring, none in summer, pale rain-drift in monsoon, burnt orange leaves in autumn, snow in winter. Particles drop to 25% and alpha is capped under `prefers-reduced-motion`.
+- `[x]` **SeasonSystem multi-listener** — `onSeasonChange` used to overwrite its single listener, so a second subscriber silently evicted the first (and `Game.ts` already occupied the slot). Now a listener array with `offSeasonChange`.
+- `[x]` **Shared-palette guard** — the seasonal tint registers the cached `MAT.*` singletons on purpose, which also re-coloured anything else using them. `FarmSystem` crop shoots (`MAT.leafMid`) and `GitHubWorldSystem` keepsake saplings (`MAT.leafLight`) now take their own `.clone()`, so a crop reads by growth stage rather than turning pink in spring. Listener lifecycle closed off too: both consumers unsubscribe on `dispose()`, and `SeasonalFoliage.dispose()` restores the base colours it mutated.
+- `[x]` **Verification** — `vue-tsc --noEmit` clean, `vite build` clean, 89/89 tests (10 new in `tests/seasonal-assets.test.ts`). Headless probe: all 16 requested GLBs returned 200, 0 page/console errors, 0 shader warnings, canvas renders 1,716 distinct colours over 16k sampled points. Independent evaluator pass: no scope creep, no per-frame allocation, no cached-geometry disposal, band polarity correct against `roadWeightAt()`. **Not visually confirmed** — the harness is SwiftShader; nobody has seen this phase on a real GPU.
+
+---
+
+## Phase 34: Jump & Seated Pose Fix `[x]`
+
+- `[x]` **Jump on Space** — there was no jump at all: zero `jump` references in `src/game`, Space unhandled, and `position.y` was hard-set to `terrain.heightAt()` every frame. Added `GRAVITY = -20` / `JUMP_VELOCITY = 6.4` (~1.02 m apex, ~0.64 s airborne) with the physics as pure exported functions (`createJumpState`, `startJump`, `stepJump`) so it is testable under the node-env strategy. Height is now `terrainHeight + jumpOffset`, so landing is automatic and the grounded case is bit-identical to before.
+- `[x]` **No double jump, no jump while seated or in the menu** — `startJump` refuses mid-air; `onKeyDown` refuses while sitting; `setMenuMode` already disables the whole system. Space calls `preventDefault()` so the page does not scroll.
+- `[x]` **Airborne pose** — new `jump` anim (front leg tucked, trailing leg extended, arms raised). `torso.rotation.x` is now reset in walk/idle, which also stopped the jump lean leaking into the next state.
+- `[x]` **Seated legs were backwards** — `Player` used `legL.rotation.x = +Math.PI/2.2`. The rig faces +Z and the legs hang −Y from the hip, so a POSITIVE rotation swings them to −Z, i.e. out behind the bench. Negated to `-Math.PI/2.6` (~69°) for both legs and both arms, which reads as a natural bench sit.
+- `[x]` **Leg groups named** (`legL`/`legR`) in both rigs, so the pose is inspectable in the workshop and assertable in tests.
+- `[x]` **HUD hint** now lists `WASD move · Shift run · Space jump`.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 96/96 tests. New tests assert the jump apex/airtime envelope, no-double-jump, relaunch after landing, and that a seated foot lands FORWARD of the hip on both rigs (the old sign puts it at z ≈ −0.51 and fails).
+
+---
+
+## Phase 35: Object Collision `[x]`
+
+- `[x]` **Trees were not solid at all** — the player walked straight through every trunk. `VegetationSystem` now records an upright `trunks` array while it plants (hero sakura, the three doc-spec anchors, the village grove, ghibli broadleaves, palms, pines), and `MovementSystem.addCylinder` gives each one a radial collider. A cylinder is the right shape for a trunk; an AABB would stop you a metre early on the diagonal.
+- `[x]` **Collision ignored height entirely** — every obstacle blocked the player regardless of altitude, so the bridge deck stopped you from *underneath* and you could not jump over a garden wall. `resolveCollisionsPure` now skips obstacles whose top is below the feet (jump over) and obstacles entirely above the head (walk under).
+- `[x]` **Broad-phase grid** — collision was a linear scan of every collider per frame. Colliders are now hashed into 8 m XZ cells (rebuilt only when the set changes), so a frame tests the handful of cells around the player instead of the whole list. This matters more once trunk colliders push the count into the hundreds.
+- `[x]` **Testable core** — the push-out maths moved into an exported pure `resolveCollisionsPure(...)`, so it is covered under the node-env strategy rather than being locked inside a class that touches `window`.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 102/102 tests (6 new: wall push-out, clear path, jump-over, walk-under, radial trunk push, dead-centre divide-by-zero guard). Headless probe: 16/16 GLBs 200, 0 errors, 0 shader warnings.
+
+---
+
+## Phase 36: Asset Payload Reduction `[x]`
+
+- `[x]` **Measured first.** `glb/` holds 80 files / 109.0 MB, but the headless probe shows exactly **16** GLBs are ever requested. The other 64 (92.4 MB) were being copied into every deploy for nothing. The terrain was never the problem — the heightmap is 65 KB and the mesh 32,768 triangles, so Minecraft-style chunking would not have reduced footprint at all.
+- `[x]` **Pruned `public/glb` to the 16 files the game actually loads.** Root `glb/` is **untouched** — all 80 files remain as the source archive (R1), so anything dropped can be restored by copying one file back.
+- `[x]` **`AssetRegistry` inventories the archive, not the shipped dir.** Verified it has zero consumers anywhere in `src/` — nothing imports it, and the workshop page never touches `glb/`. It keeps describing `glb/`, which is still complete, so it does not go stale.
+- `[x]` **Verification** — `bun run build` clean, **dist 111 MB → 19 MB (83% smaller)**, headless probe still 16/16 GLBs at 200, 0 errors, 0 shader warnings.
+
+---
+
+## Phase 37: Jump Only Fired On A Double Tap `[x]`
+
+- `[x]` **Root cause: a key conflict, not the physics.** `App.vue` bound `Space + Shift` to `togglePause()`, and Shift is also the run key. `setPaused` calls `loop.stop()`, so pressing Space while running did this in one frame: App paused the loop → `MovementSystem` set `airborne = true` → `stepJump` never ran because the loop was stopped → the jump sat **armed but unplayed**. The second Space press unpaused, the loop resumed, and the queued jump finally fired. Hence "jump only works when I double tap".
+- `[x]` **Pause moved to `P`** (Space is now jump unconditionally, Shift or not). HUD hint lists `P pause`.
+- `[x]` **Queued jumps are dropped on pause** — `MovementSystem.cancelJump()` is called from the `setPaused` handler before `loop.stop()`, so a stopped loop can never leave a jump armed to fire on resume.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 105/105 tests. Three new integration tests drive the REAL `keydown` handler through a stubbed `window`: one Space press must leave the ground (rise > 0.2 m), one Space press with Shift held must also jump, and pausing mid-air must clear the armed jump.
+
+---
+
+## Phase 38: Male Model Brought Back To `male.md` `[x]`
+
+Measured the rig before touching it (`Box3.setFromObject`), which found three real defects rather than guesses.
+
+- `[x]` **Feet were 4 cm underground.** `taperedCylinder`/`box` grow upward from y=0, so the sandal at `-0.86` under a hip at `0.82` put the sole base at **−0.040** — `male.md` §2 requires "Ground plane at y = 0; soles sit on y = 0". The shin and foot were raised 0.04 (shin −0.84→−0.80, sandal −0.86→−0.82, straps −0.82/−0.815→−0.78/−0.775). Measured sole is now **−0.000**.
+- `[x]` **Tunic taper was inverted.** Spec is `topRadius 0.24, bottomRadius 0.28` (a loose linen that flares at the hem), but `taperedCylinder(0.24, 0.28, …)` passes its first argument as the *bottom* radius, producing 0.28 top / 0.24 bottom — flaring at the chest instead. Swapped to `taperedCylinder(0.28, 0.24, …)`; measured `radiusTop 0.24 / radiusBottom 0.28`.
+- `[x]` **Fringe locks did not alternate.** Spec says the five locks alternate `hair` and `hairLight`; the code split them by side (`w.x < 0`), giving three of one tone and two of the other in a block. Now index-alternated.
+- `[x]` Already compliant and left alone: all nine material hexes, the rig pivot table, the two-tone hair crown/nape/side-burns, the left-hip sash with two tails and leaf motifs, the open V-neck with dark inner panel, and the male face texture (cheek warmth `#EAA888`, eyebrows `rgba(48,34,26,0.85)`).
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 108/108 tests (3 new: soles on y=0, tunic radii per spec, rig pivot table).
+
+**Open, deliberately not changed:** the rig measures **2.125 m** against the spec's 1.72 m, and the female measures 1.928 m against 1.62 m. `male.md` is internally inconsistent here — its own §2 table puts the head at y=1.82, which already exceeds 1.72. Normalising only the male would make him *shorter* than the female (1.72 < 1.928), inverting who is taller, so both must be rescaled together and checked against bench height, door openings and camera framing. Left as a joint decision rather than silently making the relationship worse.
+
+---
+
+## Phase 40: FPS Counter Toggle `[x]`
+
+- `[x]` **`showFps` setting** (default off) — declared on `GameSettings` beside `showTime`, toggled in `SettingsModal.vue` with the existing `form-row` + `toggle-switch` markup, so it persists through the normal `GameSettings` save path with no repository change.
+- `[x]` **HUD readout** — `GameplayHUD.vue` already received an `fps` number but never rendered it. It now renders only when the setting is on, as the last child of the existing top-right column, using the shared chip styling (no new colour, gradient, glow or shadow) with `font-variant-numeric: tabular-nums` so digits do not jitter. `Game` already rounds the value, so the display does not round twice.
+- `[x]` **Dead `showTime` toggle fixed** — it was declared, defaulted and toggled but consumed nowhere, while the HUD rendered the clock unconditionally. `showTime` now gates the clock text; the weather/season line, day counter and moon glyph are separate controls left alone.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 119/119 tests at the time. **Not verified in a browser** — no display, so the toggle and readout were checked by source inspection only.
+
+---
+
+## Phase 41: Run, Landing And Movement Feel `[x]`
+
+- `[x]` **`run` state** — the walk cycle now promotes to a run above 4.4 m/s and back below 3.5 m/s (hysteresis so it cannot flicker at the threshold), resolved inside `Player.update` from `speed`, so the caller keeps calling `setAnim('walk')` and needs no change. The run pose has a faster cadence, a 0.16 rad forward torso lean, arms held bent and pumping rather than swinging straight, and a bigger bob.
+- `[x]` **Landing squash** — `land` is an overlay, not a state, so it layers on top of whichever pose is active and cannot fight the animation state machine. `Player.triggerLand()` starts a 0.18 s ease-out that bends the knees forward, dips the torso and brings the arms forward; `Game` calls it on the frame `movement.justLanded` is true.
+- `[x]` **Turn lean** — a roll about the rig root driven by yaw rate, clamped to ±0.12 rad and scaled by speed, damped rather than snapped. Implemented as an overlay instead of a `turn` state: a state would need the caller to classify "is this a turn", which is exactly the kind of state-machine churn that produces flicker.
+- `[x]` **Idle weight shift** — a slow lateral sway damped toward zero whenever the player is moving.
+- `[x]` **Coyote time and jump buffering** — `COYOTE_TIME` 0.10 s and `JUMP_BUFFER_TIME` 0.12 s as pure exported state, with `requestJump`, `fallOffLedge`, `resetJumpState` and a `LAND_WINDOW` landing signal. Wired into `onKeyDown` (via `requestJump`) and `cancelJump` (via `resetJumpState`), so a press just before touchdown relaunches instead of being dropped and a press just after leaving a ledge still fires.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 128/128 tests (5 new for coyote expiry, buffering, the landing window and full reset; 4 new for run promotion, hysteresis, the landing squash and the lean clamp).
+
+---
+
+## Phase 42: Villager Gift Preferences `[x]`
+
+- `[x]` **Every gift used to be worth the same** — `FriendshipSystem` awarded a flat +1, so there was no reason to think about who likes what. `VillagerPreferences.ts` gives each of the five villagers a table over the six real giftable ids (`flower, orange, mushroom, tea, wood, stone`) with a `loved / liked / neutral / disliked` reaction worth **3 / 2 / 1 / 0** points.
+- `[x]` **Scale kept small on purpose** — friendship thresholds are 1 / 4 / 8, so a large per-gift score would jump straight to close friend and collapse the progression. The first draft of this used 12/8/5/2 and was corrected before it shipped.
+- `[x]` **Preferences derived from `npc.md`** — Hiroshi the tea-drinking elder loves tea and dislikes sweet citrus; Yuki keeps a kitchen and dislikes river stone; Haru the child wants the orange and finds tea bitter; Aoi the flower maiden loves flowers and resents stone crushing her beds; Devan the farmer loves wood and treats flowers as weeds. Loved items are unique per villager and no two tables are identical.
+- `[x]` **Call site** — the gift handler reads the reaction, awards the matching points, and answers in the villager's voice ("...you remembered." / a polite deflection) instead of one generic line.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 128/128 tests (6 new: every villager has a loved and a disliked item, strict point ordering, case-insensitive names, unknown/empty/`constructor` inputs fall back to neutral without throwing, no two tables identical).
+
+---
+
+## Phase 43: Wilderness Chunk Submission Cost `[x]`
+
+The reported symptom was 60 fps in some areas and 17–18 fps in others. Measured rather than guessed, and it was **not** geometry.
+
+| | before | after |
+|---|---|---|
+| Draw calls (25-chunk ring) | **≈2,250** | **269** |
+| Distinct geometries | 2,226 | 245 |
+| Triangles | 77,300 | 77,300 (unchanged) |
+| Meshes per chunk (worst) | 104 | 13 |
+| Chunk build cost | 28.9 ms | **4.7 ms** |
+
+- `[x]` **Diagnosis** — near the village `isInsideHomeRegion` skips every wilderness chunk, so almost nothing loads and the frame is free. Out in the open all 24 ring chunks load, and each built its foliage as ~90 independent meshes with a freshly created geometry per prop. Materials were already shared through the `MAT` palette (only 13 distinct), which is what made the fix possible: the cost was per-mesh submission, not shading.
+- `[x]` **Merge per material per chunk** — `mergeChunkVegetation` bakes each prop's world matrix into its geometry and merges by `(material, index presence, attribute names)`, so a chunk collapses to ~13 draw calls. Chunk-sized granularity is deliberate: merging across chunks would break streaming disposal.
+- `[x]` **Buckets keyed on the attribute layout, not just the material** — `mergeGeometries` returns `null` if geometries disagree on index presence or attribute names, and a null return would silently drop foliage. Anything that cannot merge stays in its own bucket and keeps its own mesh.
+- `[x]` **One chunk per frame** — crossing a boundary used to build five chunks in a single frame, and merging made each build heavier rather than lighter, so builds are queued and drained one per `update()`. At 4.7 ms each this now fits inside a frame.
+- `[x]` **Bake in place instead of cloning** — the first version cloned every geometry before applying the matrix (28.9 ms/chunk). The geometries are created per prop and never shared, so the matrix goes straight into the original; that alone was 6× of the build cost.
+- `[x]` **A real bug caught by measuring**: the first merge pass *added* the merged meshes but failed to remove the originals — `parent.remove(source)` is a no-op when the source lives inside a nested subgroup — so draw calls briefly went **up** to 2,450 and triangles to 128k. `removeFromParent()` fixed it. Worth recording: the measurement caught a regression that reading the code did not.
+- `[x]` **Regression guard** — `tests/wilderness-perf.test.ts` asserts worst-case meshes per chunk < 24, total draw calls < 600, that trunk colliders survive the merge, that the home region still loads no wilderness, and that walking far away retires chunks instead of accumulating them.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 132/132 tests, headless probe 16/16 GLBs with 0 console/page errors and 0 shader warnings. **Not measured on a real GPU** — the numbers above are draw-call counts and CPU build time, not frame rate. `tests/terrain-biome.test.ts` was adapted (not weakened) to drain the now-deferred build queue before asserting counts.

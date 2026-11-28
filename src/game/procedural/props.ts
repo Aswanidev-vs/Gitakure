@@ -131,14 +131,8 @@ export function createStoneLantern(p: StoneLanternParams = {}): THREE.Group {
   platform.castShadow = true;
   g.add(platform);
 
-  // Light chamber (hibukuro) - outer frame
-  const glowMat = new THREE.MeshStandardMaterial({
-    color: 0xffdf78,
-    emissive: 0xffaa22,
-    emissiveIntensity: 0.55,
-    roughness: 0.2,
-  });
-  const chamber = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.32, 0.34), glowMat);
+  // Light chamber (hibukuro) - warm amber paper core (spec §4.1/§5.3).
+  const chamber = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.32, 0.34), MAT.shojiGlow());
   chamber.position.y = 1.13;
   g.add(chamber);
 
@@ -156,10 +150,68 @@ export function createStoneLantern(p: StoneLanternParams = {}): THREE.Group {
   g.add(finial);
 
   if (p.withLight !== false) {
-    const light = new THREE.PointLight(0xffa834, 0.7, 5);
+    const light = new THREE.PointLight(0xff8822, 2.5, 7, 2);
     light.position.set(0, 1.13, 0);
     g.add(light);
   }
+
+  return g;
+}
+
+export interface PagodaParams {
+  tiers?: number;
+  height?: number;
+  seed?: number;
+}
+
+/**
+ * Distant multi-tiered pagoda silhouette (spec §4.3/§7.3). Deliberately
+ * low-poly and unlit: it reads as a misty skyline anchor behind the torii,
+ * so no per-tier detail or shadow casting is needed.
+ */
+export function createPagoda(p: Partial<PagodaParams> = {}): THREE.Group {
+  const tiers = Math.max(2, Math.round(p.tiers ?? 4));
+  const height = p.height ?? 14;
+  const g = new THREE.Group();
+  g.name = 'pagoda';
+
+  const timber = MAT.woodDark();
+  const roof = MAT.roofDark();
+  const rim = MAT.roofTile();
+  const bodyH = height / (tiers * 1.8);
+
+  // Stone plinth.
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.6, 3.2), MAT.stoneDark());
+  plinth.position.y = 0.3;
+  g.add(plinth);
+
+  let y = 0.6;
+  for (let i = 0; i < tiers; i++) {
+    const scale = 1 - i * (0.62 / tiers);
+    const w = 3.0 * scale;
+    const tierH = bodyH;
+
+    // Timber story body (BoxGeometry is centered, so raise by half its height).
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, tierH, w), timber);
+    body.position.y = y + tierH / 2;
+    g.add(body);
+
+    // Flared kawara roof: a thin slab plus an upturned rim beam.
+    const roofW = w * 1.5;
+    const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.24, roofW), roof);
+    roofSlab.position.y = y + tierH + 0.12;
+    g.add(roofSlab);
+    const roofEdge = new THREE.Mesh(new THREE.BoxGeometry(roofW + 0.25, 0.12, roofW + 0.25), rim);
+    roofEdge.position.y = y + tierH + 0.26;
+    g.add(roofEdge);
+
+    y += tierH + 0.42;
+  }
+
+  // Finial spire.
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.12, 1.6, 6), rim);
+  spire.position.y = y + 0.8;
+  g.add(spire);
 
   return g;
 }

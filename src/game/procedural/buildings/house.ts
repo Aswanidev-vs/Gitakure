@@ -98,11 +98,7 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
   }
 
   // Sliding Shoji doors & warm glowing lattice windows (Image 1 & 5 signature)
-  const shojiGlowMat = new THREE.MeshToonMaterial({
-    color: 0xffe6a3,
-    emissive: new THREE.Color(0xffa834),
-    emissiveIntensity: 0.9,
-  });
+  const shojiGlowMat = MAT.shojiGlow();
 
   // Front sliding shoji door
   const doorFrame = new THREE.Mesh(box(1.2, 2.0, 0.08), MAT.woodDark());
@@ -146,8 +142,8 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
     muntin(0.03, 0.035, 1.12, sx * (w / 2 + 0.09), 2.02, 0);
   }
 
-  // Warm interior lantern glow light
-  const interiorLight = new THREE.PointLight(0xffa834, 1.8, 8);
+  // Low-range warm interior light spilling onto the veranda (spec §4.1).
+  const interiorLight = new THREE.PointLight(0xff8822, 1.8, 6, 2);
   interiorLight.position.set(0, 1.8, d / 2 + 0.8);
   g.add(interiorLight);
 

@@ -44,6 +44,18 @@ export interface GameSettings {
   reducedMotion: boolean;
   showTime: boolean;
   showWeather: boolean;
+  showFps: boolean;
+}
+
+export type ItemIcon = 'wood' | 'stone' | 'flower' | 'orange' | 'book' | 'mushroom' | 'tea' | 'bamboo' | 'scroll' | 'pot' | 'lantern' | 'pickaxe' | 'fish';
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  category: 'food' | 'tools' | 'materials';
+  count: number;
+  icon: ItemIcon;
+  description: string;
 }
 
 export interface PlayerState {
@@ -77,6 +89,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   reducedMotion: false,
   showTime: true,
   showWeather: true,
+  showFps: false,
 };
 
 /**

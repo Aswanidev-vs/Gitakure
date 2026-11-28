@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import type { Player } from '@/game/entities/Player';
 import type { MovementSystem } from '@/game/systems/MovementSystem';
 
-// Proximity-based interaction: detects when the player is near an
-// interactable (campfire, bench, landmark) and exposes a prompt; sitting
-// toggles the player's sit animation + disables movement.
+// Proximity-based object detection: detects when the player is near an
+// interactable (campfire, bench, landmark, NPC) and exposes a prompt. F is the
+// primary interact key; the prompt reflects that.
 
 export interface Interactable {
   id: string;
@@ -55,12 +55,12 @@ export class InteractionSystem {
     }
     if (nearest !== this.current) {
       this.current = nearest;
-      const prompt = nearest ? `[E] ${nearest.label}` : null;
+      const prompt = nearest ? `[F] ${nearest.label}` : null;
       this.onPromptChange?.(prompt);
     }
   }
 
-  /** Trigger the current interactable (E key). */
+  /** Trigger the current interactable (F, or legacy E). */
   interact(): void {
     const it = this.current;
     if (!it) return;

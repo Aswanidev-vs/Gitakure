@@ -17,8 +17,20 @@ import { WorldManager } from '@/game/world/WorldManager';
 import { Player } from '@/game/entities/Player';
 import { Campfire } from '@/game/entities/Campfire';
 import { NPC, type NPCRole } from '@/game/entities/NPC';
-import { MovementSystem } from '@/game/systems/MovementSystem';
+import { MovementSystem, PLAYER_HEIGHT } from '@/game/systems/MovementSystem';
 import { InteractionSystem } from '@/game/systems/InteractionSystem';
+import { InventorySystem, ITEM_DEFS, ENERGY_BY_ITEM } from '@/game/systems/InventorySystem';
+import { FarmSystem } from '@/game/systems/FarmSystem';
+import { FriendshipSystem } from '@/game/systems/FriendshipSystem';
+import { reactionFor, friendshipPoints } from '@/game/systems/VillagerPreferences';
+import { EnergySystem, MAX_ENERGY } from '@/game/systems/EnergySystem';
+import { FishingSystem } from '@/game/systems/FishingSystem';
+import { EconomySystem } from '@/game/systems/EconomySystem';
+import { QuestSystem, type Quest } from '@/game/systems/QuestSystem';
+import { MiningSystem } from '@/game/systems/MiningSystem';
+import { CookingSystem } from '@/game/systems/CookingSystem';
+import { SkillSystem, type SkillId } from '@/game/systems/SkillSystem';
+import { FestivalSystem } from '@/game/systems/FestivalSystem';
 import { TimeSystem } from '@/game/systems/TimeSystem';
 import { WeatherSystem } from '@/game/systems/WeatherSystem';
 import { SeasonSystem } from '@/game/systems/SeasonSystem';
@@ -50,6 +62,20 @@ export class Game {
   private campfire: Campfire | null = null;
   private movement: MovementSystem | null = null;
   private interactions: InteractionSystem | null = null;
+  private readonly inventory = new InventorySystem();
+  private readonly friendships = new FriendshipSystem();
+  private readonly energy = new EnergySystem();
+  private readonly fishing = new FishingSystem();
+  private readonly economy = new EconomySystem();
+  private readonly quests = new QuestSystem();
+  private readonly mining = new MiningSystem();
+  private readonly cooking = new CookingSystem();
+  private readonly skills = new SkillSystem();
+  private readonly festivals = new FestivalSystem();
+  private readonly mineInteractables: Array<{ id: string; label: string }> = [];
+  private readonly discoveredLandmarks = new Set<string>();
+  private farm: FarmSystem | null = null;
+  private farmSave: { plantedAt: number | null; crop: string } | undefined;
   private timeSystem: TimeSystem;
   private weatherSystem: WeatherSystem;
   private seasonSystem: SeasonSystem;
@@ -68,6 +94,9 @@ export class Game {
   private playerState: PlayerState;
   private world: WorldState;
   private running = false;
+  private loadedSavedState = false;
+  private suspendedByPage = false;
+  private manuallyPaused = false;
   private lastInteraction: string | null = null;
   private lastSentPrompt: string | null = null;
   private dragging = false;
@@ -102,9 +131,9 @@ export class Game {
     this.composer.addPass(renderPass);
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(container.clientWidth, container.clientHeight),
-      0.08,
+      0.3,
       0.4,
-      1.05,
+      0.85,
     );
     this.composer.addPass(bloom);
     const fxaa = new ShaderPass(FXAAShader);
@@ -130,6 +159,7 @@ export class Game {
     this.seasonSystem.onSeasonChange((s) => {
       this.world.season = s;
     });
+    this.worldManager.attachSeasons(this.seasonSystem);
     this.weatherSystem.setReducedMotion(settings.reducedMotion);
 
     this.playerState = { position: [0, 0, 0], rotation: 0 };
@@ -139,6 +169,9 @@ export class Game {
     this.loop.onTick((dt) => this.update(dt));
 
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('blur', this.onPageBlur);
+    window.addEventListener('focus', this.onPageFocus);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
@@ -157,11 +190,22 @@ export class Game {
       if (savedSettings) this.settings = savedSettings;
       const savedState = await gameStateRepo.load();
       if (savedState) {
+        this.loadedSavedState = true;
         this.playerState = savedState.player;
         this.world = savedState.world;
         this.timeSystem.setTime(savedState.world.time);
         this.resumeTime = savedState.world.time;
         this.resumeDay = savedState.world.day;
+        this.inventory.load(savedState.inventory);
+        this.farmSave = savedState.farm;
+        this.friendships.load(savedState.friendships);
+        this.energy.load(savedState.energy);
+        this.economy.load(savedState.coins);
+        this.quests.load(savedState.quests);
+        for (const id of savedState.discoveredLandmarks ?? []) this.discoveredLandmarks.add(id);
+        this.mining.load(savedState.mining);
+        this.skills.load(savedState.skills);
+        this.festivals.load(savedState.festival);
       }
     } catch {
       // Dexie unavailable — start fresh.
@@ -170,6 +214,11 @@ export class Game {
     await this.buildWorld();
     this.running = true;
     this.loop.start();
+    this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+    this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+    this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+    this.bridge.send({ type: 'quests', quests: this.quests.list() });
+    this.bridge.send({ type: 'skills', skills: this.skills.list() });
     this.bridge.send({ type: 'ready' });
   }
 
@@ -182,7 +231,6 @@ export class Game {
     return this.running;
   }
 
-  /** Phase 1 placeholder: ground + one pine to prove the GLB pipeline + camera toggle. */
   private async buildWorld(): Promise<void> {
     const scene = this.sceneManager.scene;
 
@@ -193,18 +241,32 @@ export class Game {
     this.player = new Player();
     scene.add(this.player.group);
 
-    // Place the player on the terrain near the village bench.
+    // New games begin at the village overlook. Saved journeys retain their
+    // exact position so returning to the game feels like continuing a walk.
     const start = this.worldManager.benchPosition;
-    this.playerState.position = [
-      start.x + 2,
-      this.worldManager.heightAt(start.x + 2, start.z + 2),
-      start.z + 2,
-    ];
+    if (!this.loadedSavedState || Math.hypot(this.playerState.position[0], this.playerState.position[2]) < 0.01) {
+      this.playerState.position = [
+        start.x + 2,
+        this.worldManager.heightAt(start.x + 2, start.z + 2),
+        start.z + 2,
+      ];
+    } else {
+      this.playerState.position[1] = this.worldManager.heightAt(this.playerState.position[0], this.playerState.position[2]);
+    }
     this.player.group.position.set(...this.playerState.position);
+    this.syncPlayerVisibility();
+    this.worldManager.update(0, 0, this.playerState.position[0], this.playerState.position[2]);
 
     // Movement system (WASD + collision + terrain-aware).
     this.movement = new MovementSystem(this.worldManager.terrain);
     this.movement.enable();
+    this.movement.setDynamicCylinders(this.worldManager.wilderness.trunks);
+    for (const c of this.worldManager.colliders) {
+      this.movement.addCollider(c.min, c.max);
+    }
+    for (const t of this.worldManager.vegetation.trunks) {
+      this.movement.addCylinder(t.x, t.z, t.radius, t.top);
+    }
 
     // Campfire experience at the village campfire spot.
     this.campfire = new Campfire(this.worldManager.campfirePosition);
@@ -217,12 +279,39 @@ export class Game {
       this.lastInteraction = prompt;
       this.bridge.send({ type: 'interaction', prompt });
     });
+        const spendEnergy = (amount: number): boolean => {
+      if (!this.energy.spend(amount)) {
+        this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You are too tired. Rest by the campfire.' });
+        return false;
+      }
+      this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+      return true;
+    };
+    const collect = (id: string, text: string) => {
+      if (!spendEnergy(this.skillCost('foraging', 2))) return;
+      this.gainSkill('foraging');
+      this.inventory.add(id);
+      this.advanceQuest('forage');
+      this.player?.playAction('harvest');
+      this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+      this.bridge.send({ type: 'dialogue', speaker: 'You', text });
+    };
     this.interactions.add({
       id: 'campfire',
       label: 'Rest by the campfire',
       position: this.worldManager.campfirePosition.clone().add(new THREE.Vector3(0, 0.5, 0)),
       radius: 2.5,
       sit: true,
+      onInteract: () => {
+        if (this.movement?.isSitting) {
+          this.energy.rest();
+          this.timeSystem.setTime(0.25);
+          this.world.day = this.timeSystem.day + 1;
+          this.timeSystem.day = this.world.day;
+          this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You wake with the sunrise, fully rested.' });
+        }
+      },
     });
     this.interactions.add({
       id: 'fishing',
@@ -230,10 +319,25 @@ export class Game {
       position: new THREE.Vector3(0, this.worldManager.heightAt(0, 0) + 0.5, 0),
       radius: 2.5,
       onInteract: () => {
-        this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You cast your line into the quiet water...' });
-        window.setTimeout(() => {
-          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'A silver fish tugs at the line. You let it go, smiling.' });
-        }, 1800);
+        if (this.fishing.phase === 'idle' || this.fishing.phase === 'caught' || this.fishing.phase === 'missed') {
+          if (!spendEnergy(this.skillCost('fishing', 3))) return;
+          this.fishing.reset();
+          this.fishing.cast();
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You cast your line into the quiet water...' });
+        } else {
+          const catchId = this.fishing.reel();
+          if (catchId) {
+            this.inventory.add(catchId, 1 + this.skills.bonus('fishing'));
+            this.gainSkill('fishing');
+            this.advanceQuest('fish');
+            this.player?.playAction('harvest');
+            this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+            this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'A silver fish tugs at the line — you reel it in!' });
+          } else {
+            this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'The fish slipped away. Cast again!' });
+          }
+        }
+        this.fishing.reset();
       },
     });
 
@@ -252,28 +356,153 @@ export class Game {
       label: 'Gather wild herbs',
       position: this.worldManager.campfirePosition.clone().add(new THREE.Vector3(3, 0.5, -2)),
       radius: 2,
-      onInteract: () => {
-        this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You gather a handful of fragrant herbs.' });
-      },
+      onInteract: () => collect('flower', 'You gather a handful of fragrant herbs.'),
     });
 
-    // Peaceful NPCs: 5 distinct villager archetypes from Image 4
+    // Landmarks and nature become detectable interactables as the player roams.
+    const interactions = this.interactions;
+    const addLandmark = (id: string, label: string, x: number, z: number, radius: number, text: string, item?: string) => {
+      interactions.add({
+        id,
+        label,
+        position: new THREE.Vector3(x, this.worldManager.heightAt(x, z) + 0.5, z),
+        radius,
+        onInteract: () => {
+          if (!this.discoveredLandmarks.has(id)) {
+            this.discoveredLandmarks.add(id);
+            this.advanceQuest('explore');
+          }
+          if (item) collect(item, text);
+          else this.bridge.send({ type: 'dialogue', speaker: 'You', text });
+        },
+      });
+    };
+    addLandmark('sakura-river', 'Gather riverside petals', 22, -10, 2.6,
+      'You gather a handful of rose-coloured petals.', 'flower');
+    addLandmark('sakura-hill', 'Rest beneath the sakura', -18, -26, 2.6,
+      'The blossoms hush the village noise. You stay a while.');
+    addLandmark('sakura-grove', 'Walk through the blossoms', 16, -32, 2.6,
+      'A soft pink canopy arches over the path.');
+    addLandmark('torii', 'Pause at the torii', -1, -38, 2.8,
+      'You bow lightly before passing beneath the old gate.');
+    addLandmark('bridge', 'Cross the wooden bridge', 18, -2, 2.6,
+      'The boards creak gently above the stream.');
+    addLandmark('bamboo', 'Gather a bamboo stalk', -14, -12, 2.4,
+      'You cut a slender stalk and tuck it into your pack.', 'bamboo');
+    addLandmark('lantern-west', 'Steady the stone lantern', -3.5, 6, 2,
+      'The paper glows warmly even in daylight.');
+    addLandmark('lantern-path', 'Steady the stone lantern', 3.5, -10, 2,
+      'You brush the moss from the old stone.');
+    addLandmark('paddy', 'Pluck tender tea leaves', -20, 10, 2.4,
+      'You pick a handful of young leaves from the terraces.', 'tea');
+    addLandmark('market', 'Browse the market stall', 10, 16, 2.4,
+      'You buy a sweet citrus fruit and a packet of seeds.', 'seed');
+    addLandmark('riverstone', 'Collect a river stone', 8, 8, 2,
+      'You pocket a smooth stone from the bank.', 'stone');
+    addLandmark('mushrooms', 'Gather forest mushrooms', 3, -5, 2,
+      'A cluster of earthy mushrooms hides in the moss.', 'mushroom');
+
+    // Stardew-inspired farm plot beside the village path.
+    const farmX = 5, farmZ = 12;
+    this.farm = new FarmSystem(farmX, this.worldManager.heightAt(farmX, farmZ), farmZ);
+    this.farm.load(this.farmSave);
+    scene.add(this.farm.group);
+    const farmInteractable = {
+      id: 'farm',
+      label: this.farm.label,
+      position: new THREE.Vector3(farmX, this.worldManager.heightAt(farmX, farmZ) + 0.5, farmZ),
+      radius: 2.4,
+      onInteract: () => {
+        const farm = this.farm;
+        if (!farm) return;
+        if (!farm.isPlanted) {
+          if (!this.inventory.has('seed')) {
+            this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You need seeds. The market stall sells them.' });
+            return;
+          }
+          if (!spendEnergy(this.skillCost('farming', 5))) return;
+          this.inventory.remove('seed');
+          farm.plant(this.world.day + this.world.time);
+          this.gainSkill('farming');
+          this.player?.playAction('harvest');
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You plant the seeds in the tilled earth.' });
+        } else if (farm.ready) {
+          if (!spendEnergy(this.skillCost('farming', 3))) return;
+          const crop = farm.harvest();
+          if (crop) {
+            this.inventory.add(crop, 2 + this.skills.bonus('farming'));
+            this.gainSkill('farming');
+            this.advanceQuest('farm');
+            this.player?.playAction('harvest');
+            this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+            this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'The sakura blossoms have grown! You harvest two flowers.' });
+          }
+        } else {
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'The sprouts are still growing. Come back later.' });
+        }
+        farmInteractable.label = farm.label;
+      },
+    };
+    this.interactions.add(farmInteractable);
+
+    // Village quarry: mine a node, then wait for it to regrow.
+    for (const node of this.mining.nodes) {
+      const interactable = {
+        id: node.id,
+        label: 'Mine the rock face',
+        position: new THREE.Vector3(node.x, this.worldManager.heightAt(node.x, node.z) + 0.5, node.z),
+        radius: 2.2,
+        onInteract: () => {
+          if (!spendEnergy(this.skillCost('mining', 5))) return;
+          const reward = this.mining.mine(node.id, Math.random());
+          if (!reward) {
+            this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'This rock has been worked out. It will weather again soon.' });
+            return;
+          }
+          this.inventory.add(reward, 1 + this.skills.bonus('mining'));
+          this.gainSkill('mining');
+          this.advanceQuest('forage');
+          this.player?.playAction('harvest');
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: reward === 'ore' ? 'A glittering seam of ore! Into the pack it goes.' : 'You chip a loose stone from the face.' });
+          interactable.label = this.mining.isAvailable(node.id) ? 'Mine the rock face' : 'Rock face (worked out)';
+        },
+      };
+      this.mineInteractables.push(interactable);
+      this.interactions.add(interactable);
+    }
+
+    // Peaceful NPCs: 5 villager archetypes placed per npc.md §2.
     const npcRng = new Rng(4242);
-    const villageCenter = this.worldManager.village.group.position;
-    const npcDefs: Array<{ name: string; role: NPCRole; dx: number; dz: number }> = [
-      { name: 'Mika', role: 'maiden', dx: 3, dz: 4 },
-      { name: 'Jiro', role: 'elder-man', dx: -5, dz: -2 },
-      { name: 'Kashi', role: 'elder-woman', dx: 5, dz: -3 },
-      { name: 'Haru', role: 'child', dx: -8, dz: 6 },
-      { name: 'Devan', role: 'farmer', dx: 8, dz: 7 },
+    // `y: null` means settle onto the terrain; explicit y is the spec spawn height.
+    const npcDefs: Array<{
+      name: string;
+      role: NPCRole;
+      x: number;
+      y: number | null;
+      z: number;
+      wanderRadius: number;
+    }> = [
+      { name: 'Aoi', role: 'maiden', x: 8, y: 0.2, z: 4, wanderRadius: 4.5 }, // flower garden
+      { name: 'Hiroshi', role: 'elder-man', x: -5, y: null, z: -20, wanderRadius: 3.5 }, // bridge/pagoda path
+      { name: 'Yuki', role: 'elder-woman', x: 15, y: null, z: -9, wanderRadius: 3.0 }, // tea house west road
+      { name: 'Haru', role: 'child', x: 1, y: 0, z: 4, wanderRadius: 2.5 }, // plaza/campfire
+      { name: 'Devan', role: 'farmer', x: -10, y: 0.2, z: -16, wanderRadius: 5.0 }, // rice/vegetable patch
     ];
+    // Daily routines: morning at home, midday at work, evening by the square.
+    const schedules: Record<string, Array<{ start: number; x: number; z: number }>> = {
+      Hiroshi: [{ start: 0, x: 6, z: 3 }, { start: 0.3, x: 2, z: -20 }, { start: 0.7, x: 6, z: 3 }],
+      Yuki: [{ start: 0, x: 15, z: -9 }, { start: 0.35, x: 8, z: 4 }, { start: 0.75, x: 15, z: -9 }],
+      Haru: [{ start: 0, x: 1, z: 4 }, { start: 0.4, x: 14, z: 10 }, { start: 0.72, x: 1, z: 4 }],
+      Aoi: [{ start: 0, x: 8, z: 4 }, { start: 0.35, x: 16, z: -32 }, { start: 0.78, x: 8, z: 4 }],
+      Devan: [{ start: 0, x: -10, z: -16 }, { start: 0.3, x: -20, z: 10 }, { start: 0.75, x: -10, z: -16 }],
+    };
     for (const def of npcDefs) {
-      const posX = villageCenter.x + def.dx;
-      const posZ = villageCenter.z + def.dz;
-      const y = this.worldManager.heightAt(posX, posZ);
+      const y = def.y ?? this.worldManager.heightAt(def.x, def.z);
       const npc = new NPC(
-        { name: def.name, role: def.role, wanderRadius: 4.5, seed: npcRng.int(0, 9999) },
-        new THREE.Vector3(posX, y, posZ),
+        { name: def.name, role: def.role, wanderRadius: def.wanderRadius, seed: npcRng.int(0, 9999), schedule: schedules[def.name] },
+        new THREE.Vector3(def.x, y, def.z),
       );
       this.npcs.push(npc);
       scene.add(npc.group);
@@ -286,14 +515,16 @@ export class Game {
         onInteract: () => {
           if (this.player) {
             const dialogue = npc.talkTo(this.player.group.position);
+            this.player?.playAction('wave', 1.1);
             this.bridge.send({ type: 'dialogue', speaker: def.name, text: dialogue });
           }
         },
       });
     }
 
-    // E key interacts.
+    // F (and legacy E) interacts.
     window.addEventListener('keydown', this.onInteractKey);
+    window.addEventListener('keydown', this.onGiftKey);
     // Audio must start on a user gesture (browser autoplay policy).
     window.addEventListener('pointerdown', this.onFirstGesture);
     window.addEventListener('keydown', this.onFirstGesture);
@@ -317,6 +548,7 @@ export class Game {
   setMenuMode(isMenu: boolean): void {
     const wasMenu = this.isMenuMode;
     this.isMenuMode = isMenu;
+    this.syncPlayerVisibility();
     const benchPos = this.worldManager.benchPosition;
     if (isMenu) {
       if (!wasMenu) {
@@ -343,8 +575,9 @@ export class Game {
       if (this.player) {
         this.player.stand();
         this.player.setAnim('idle');
-        this.player.group.position.set(benchPos.x, this.worldManager.heightAt(benchPos.x, benchPos.z + 1.6), benchPos.z + 1.6);
-        this.playerState.position = [this.player.group.position.x, this.player.group.position.y, this.player.group.position.z];
+        const [x, , z] = this.playerState.position;
+        this.player.group.position.set(x, this.worldManager.heightAt(x, z), z);
+        this.worldManager.update(this.elapsedTime, 0, x, z);
       }
       this.movement?.enable();
       // Restore gameplay time and apply it immediately (the per-frame update
@@ -356,6 +589,7 @@ export class Game {
       this.sky.setTimeOfDay(this.resumeTime);
       this.clouds.setTimeOfDay(this.resumeTime);
       this.camera.setMode(this.settings.camera.mode);
+      this.syncPlayerVisibility();
       const p = new THREE.Vector3(...this.playerState.position);
       this.camera.snap(p);
     }
@@ -366,6 +600,65 @@ export class Game {
     if ((e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
       this.interactions?.interact();
     }
+  };
+
+  private gainSkill(id: SkillId): void {
+    if (this.skills.add(id)) {
+      this.bridge.send({ type: 'dialogue', speaker: 'Journal', text: `Your ${id} skill improved to level ${this.skills.level(id)}!` });
+    }
+    this.bridge.send({ type: 'skills', skills: this.skills.list() });
+  }
+
+  private skillCost(id: SkillId, base: number): number {
+    return Math.max(1, base - this.skills.discount(id));
+  }
+
+  private advanceQuest(id: string): void {
+    const done: Quest | null = this.quests.advance(id);
+    if (done) {
+      this.economy.coins += 15;
+      this.bridge.send({ type: 'dialogue', speaker: 'Journal', text: `Quest complete: ${done.title}! +15 coins.` });
+      this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+    }
+    this.bridge.send({ type: 'quests', quests: this.quests.list() });
+  }
+
+  private onGiftKey = (e: KeyboardEvent): void => {
+    if (e.code !== 'KeyG' || e.repeat) return;
+    const active = this.interactions?.active;
+    if (!active?.id.startsWith('npc-')) {
+      this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'Get closer to a villager to offer a gift.' });
+      return;
+    }
+    const name = active.id.slice(4);
+    const gift = [...this.inventory.list()].find((it) => FriendshipSystem.isGift(it.id));
+    if (!gift) {
+      this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You have nothing to give right now.' });
+      return;
+    }
+    if (!this.energy.spend(2)) {
+      this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You are too tired to offer a gift.' });
+      return;
+    }
+    this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+    const reaction = reactionFor(name, gift.id);
+    this.inventory.remove(gift.id);
+    this.friendships.gift(name, gift.id, friendshipPoints(name, gift.id));
+    this.gainSkill('social');
+    this.advanceQuest('friends');
+    this.player?.playAction('wave', 1.1);
+    this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+    const thanks =
+      reaction === 'loved'
+        ? `${gift.name} — you remembered. That means a great deal.`
+        : reaction === 'disliked'
+          ? `${gift.name}... I will find a use for it.`
+          : `Thank you for the ${gift.name}!`;
+    this.bridge.send({
+      type: 'dialogue',
+      speaker: name,
+      text: `${thanks} You are now ${this.friendships.level(name)}s.`,
+    });
   };
 
   private onFirstGesture = (): void => {
@@ -423,24 +716,43 @@ export class Game {
     this.clouds.setTimeOfDay(this.timeSystem.time);
     this.world.time = this.timeSystem.time;
     this.world.day = this.timeSystem.day;
-    this.world.season = this.seasonSystem.season;
     this.world.weather = this.weatherSystem.current;
 
-    // World ambience (water shader).
-    this.worldManager.update(this.elapsedTime);
+    // World ambience (water shader, grass sway, instanced props, seasonal drift).
+    if (this.player) {
+      this.worldManager.update(this.elapsedTime, dt, this.player.group.position.x, this.player.group.position.z);
+      this.movement?.setDynamicCylinders(this.worldManager.wilderness.trunks);
+    }
 
     // Season + weather.
     this.seasonSystem.update(dt);
+    this.world.season = this.seasonSystem.season;
+    const festival = this.festivals.begin(this.world.season, this.world.day);
+    if (festival) {
+      this.economy.coins += festival.reward;
+      this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+      this.bridge.send({ type: 'dialogue', speaker: 'Village', text: `${festival.name}: ${festival.description} (+${festival.reward} coins)` });
+    }
+    this.bridge.send({ type: 'festival', name: this.festivals.current(this.world.season, this.world.day)?.name ?? null });
+    this.mining.update(dt);
+    for (const node of this.mining.nodes) {
+      const prompt = this.mineInteractables.find((p) => p.id === node.id);
+      if (prompt) prompt.label = this.mining.isAvailable(node.id) ? 'Mine the rock face' : 'Rock face (worked out)';
+    }
     const camPos = this.camera.camera.position;
     this.weatherSystem.update(dt, camPos);
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
 
     if (this.player && this.movement) {
-      // Movement is camera-relative in both modes: W always moves away from
-      // the camera. In first-person the character faces the look direction;
-      // in third-person it faces its movement direction.
+      this.syncPlayerVisibility();
+      // Energy: exhaustion slows movement; sitting by the fire restores it.
+      this.energy.tick(dt, this.movement.isSitting && !this.isMenuMode);
+      this.fishing.update(dt);
+      this.movement.setSpeedMultiplier(this.energy.exhausted ? 0.5 : 0.85 + this.energy.ratio * 0.15);
       const lookYaw = this.camera.lookYaw;
-      this.movement.update(dt, this.player.group.position, lookYaw);
+      const npcBodies = this.npcs.map((npc) => npc.collisionBody);
+      this.movement.update(dt, this.player.group.position, lookYaw, npcBodies);
+      if (this.movement.justLanded) this.player.triggerLand();
       this.playerState.position = [this.player.group.position.x, this.player.group.position.y, this.player.group.position.z];
       this.playerState.rotation =
         this.camera.cameraMode === 'firstPerson'
@@ -456,6 +768,8 @@ export class Game {
         this.player.setAnim('sit');
       } else if (this.movement.isSitting) {
         this.player.setAnim('sit');
+      } else if (this.movement.isAirborne) {
+        this.player.setAnim('jump');
       } else if (speed > 0.1) {
         this.player.setAnim('walk');
       } else {
@@ -473,8 +787,24 @@ export class Game {
       this.lighting.setFollowTarget(this.player.group);
     }
 
-    // NPCs wander.
-    for (const npc of this.npcs) npc.update(dt);
+    // NPCs wander (or follow their daily schedule).
+    const playerBody = this.player
+      ? {
+          x: this.player.group.position.x,
+          z: this.player.group.position.z,
+          radius: 0.4,
+          top: this.player.group.position.y + PLAYER_HEIGHT,
+        }
+      : undefined;
+    const npcBodies = this.npcs.map((npc) => npc.collisionBody);
+    for (let i = 0; i < this.npcs.length; i++) {
+      const npc = this.npcs[i]!;
+      npc.setWorldTime(this.world.time);
+      const blockers = npcBodies.filter((_, index) => index !== i);
+      if (playerBody) blockers.push(playerBody);
+      npc.update(dt, this.movement ?? undefined, blockers);
+    }
+    if (this.farm) this.farm.update(this.world.day + this.world.time, this.world.season);
 
     // Companion cat animation.
     this.cat?.update(dt);
@@ -489,7 +819,7 @@ export class Game {
     this.lastSaveTime += dt;
     if (this.lastSaveTime >= 15) {
       this.lastSaveTime = 0;
-      void gameStateRepo.save(this.playerState, this.world).catch(() => {});
+      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks], this.mining.serialize(), this.skills.serialize(), this.festivals.serialize()).catch(() => {});
     }
   }
 
@@ -535,6 +865,8 @@ export class Game {
 
     if (this.snapshotTimer >= 0.25) {
       this.snapshotTimer = 0;
+      this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+      this.bridge.send({ type: 'fishing', phase: this.fishing.phase, progress: this.fishing.progress });
       this.bridge.send({ type: 'snapshot', snapshot: this.buildSnapshot() });
     }
 
@@ -557,6 +889,7 @@ export class Game {
       case 'setCameraMode':
         this.camera.setMode(cmd.mode);
         this.settings.camera.mode = cmd.mode;
+        this.syncPlayerVisibility();
         break;
       case 'setFollowDistance':
         this.camera.setFollowDistance(cmd.distance);
@@ -572,8 +905,13 @@ export class Game {
         this.audioSystem.setSettings(cmd.settings);
         break;
       case 'setPaused':
-        if (cmd.paused) this.loop.stop();
-        else if (this.running) this.loop.start();
+        this.manuallyPaused = cmd.paused;
+        if (cmd.paused) {
+          // The loop stops here, so an armed jump would never integrate and
+          // would fire on the next resume. Drop it instead.
+          this.movement?.cancelJump();
+          this.loop.stop();
+        } else if (this.running && !this.suspendedByPage) this.loop.start();
         break;
       case 'setReducedMotion':
         this.settings.reducedMotion = cmd.value;
@@ -594,11 +932,68 @@ export class Game {
         break;
       case 'teleport':
         this.playerState.position = [cmd.x, cmd.y, cmd.z];
+        if (this.player) {
+          this.player.group.position.set(cmd.x, this.worldManager.heightAt(cmd.x, cmd.z), cmd.z);
+          this.worldManager.update(this.elapsedTime, 0, cmd.x, cmd.z);
+          this.camera.snap(this.player.group.position);
+        }
         break;
+      case 'useItem': {
+        const restore = ENERGY_BY_ITEM[cmd.id] ?? 0;
+        const text = this.inventory.use(cmd.id);
+        this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+        if (restore > 0 && text) this.energy.restore(restore);
+        this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+        if (text) this.bridge.send({ type: 'dialogue', speaker: 'You', text });
+        break;
+      }
+      case 'dropItem':
+        if (this.inventory.remove(cmd.id)) {
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: `You leave the ${ITEM_DEFS[cmd.id]?.name ?? 'item'} behind.` });
+        }
+        break;
+      case 'buyItem': {
+        if (this.economy.buy(cmd.id, (id) => this.inventory.add(id))) {
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'Shopkeeper', text: 'Purchased. Enjoy your day in the village.' });
+        }
+        break;
+      }
+      case 'sellItem': {
+        if (this.economy.sell(cmd.id, (id) => this.inventory.remove(id), () => {})) {
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'Shopkeeper', text: 'A fair price. Thank you!' });
+        }
+        break;
+      }
       case 'saveState':
-        void gameStateRepo.save(this.playerState, this.world).catch(() => {});
+        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.farm?.serialize(), this.friendships.serialize(), this.energy.serialize(), this.economy.serialize(), this.quests.serialize(), [...this.discoveredLandmarks], this.mining.serialize(), this.skills.serialize(), this.festivals.serialize()).catch(() => {});
         void settingsRepo.save(this.settings).catch(() => {});
         break;
+      case 'claimQuest':
+        if (this.quests.claim(cmd.id)) {
+          this.economy.coins += 10;
+          this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+          this.bridge.send({ type: 'quests', quests: this.quests.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'Journal', text: 'Reward claimed: +10 coins.' });
+        }
+        break;
+      case 'cookItem': {
+        const recipe = this.cooking.cook(
+          cmd.id,
+          (item, n) => this.inventory.count(item) >= n && this.inventory.remove(item, n),
+          (item) => this.inventory.add(item),
+        );
+        if (recipe) {
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You prepare a warm meal at the campfire.' });
+        }
+        break;
+      }
       case 'connectGithub':
         void this.connectGithub(cmd.username, cmd.token);
         break;
@@ -609,6 +1004,14 @@ export class Game {
         this.spawnNextKeepsake();
         break;
     }
+  }
+
+  private syncPlayerVisibility(): void {
+    if (!this.player) return;
+    // The first-person camera lives inside the avatar. Hide the entire player
+    // subtree in that mode so arms, torso, and accessory meshes never clip
+    // into the view. Menu/third-person retain the full character silhouette.
+    this.player.group.visible = this.isMenuMode || this.camera.cameraMode !== 'firstPerson';
   }
 
   private async connectGithub(username: string, token?: string): Promise<void> {
@@ -639,10 +1042,40 @@ export class Game {
     this.composer?.setSize(w, h);
   };
 
+  private onPageBlur = (): void => {
+    this.suspendForPage();
+  };
+
+  private onPageFocus = (): void => {
+    if (!document.hidden) this.resumeFromPage();
+  };
+
+  private onVisibilityChange = (): void => {
+    if (document.hidden) this.suspendForPage();
+    else this.resumeFromPage();
+  };
+
+  private suspendForPage(): void {
+    if (!this.running || this.suspendedByPage) return;
+    this.suspendedByPage = true;
+    this.movement?.cancelJump();
+    this.loop.stop();
+  }
+
+  private resumeFromPage(): void {
+    if (!this.suspendedByPage) return;
+    this.suspendedByPage = false;
+    if (this.running && !this.manuallyPaused) this.loop.start();
+  }
+
   dispose(): void {
     this.stop();
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('blur', this.onPageBlur);
+    window.removeEventListener('focus', this.onPageFocus);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('keydown', this.onInteractKey);
+    window.removeEventListener('keydown', this.onGiftKey);
     window.removeEventListener('pointerdown', this.onFirstGesture);
     window.removeEventListener('keydown', this.onFirstGesture);
     const canvas = this.renderer.domElement;

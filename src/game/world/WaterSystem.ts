@@ -26,9 +26,7 @@ const fragmentShader = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec2 vUv;
   uniform float uTime;
-  uniform vec3 uShallow;
-  uniform vec3 uDeep;
-  uniform vec3 uSkyColor;
+  uniform vec3 uHorizonColor;
   uniform float uOpacity;
 
   // Cheap hash-based normal perturbation.
@@ -48,29 +46,29 @@ const fragmentShader = /* glsl */ `
 
   void main() {
     vec2 uv = vWorldPos.xz * 0.15;
-    float n1 = noise(uv + vec2(uTime * 0.1, uTime * 0.07));
-    float n2 = noise(uv * 1.7 - vec2(uTime * 0.08, uTime * 0.12));
-    float ripple = (n1 + n2) * 0.5;
 
-    // Fresnel-ish: more reflective at grazing angles (viewed from distance).
+    // Two counter-scrolling ripple fields form the wave normal (§8.3).
+    float n1 = noise(uv * 1.3 + vec2(uTime * 0.4, uTime * 0.18));
+    float n2 = noise(uv * 2.1 + vec2(uTime * -0.25, uTime * 0.12));
+    vec3 normal = normalize(vec3(
+      (n1 - 0.5) * 0.35 + (n2 - 0.5) * 0.2,
+      1.0,
+      (n2 - 0.5) * 0.35 - (n1 - 0.5) * 0.2
+    ));
+
+    // Grazing angles reflect more of the golden-hour sky.
     vec3 viewDir = normalize(cameraPosition - vWorldPos);
-    float fresnel = pow(1.0 - max(viewDir.y, 0.0), 2.0);
+    float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), 3.0);
 
-    // Glistening sunlight sparkles for Ghibli anime water feel
-    vec3 lightDir = normalize(vec3(0.6, 0.7, 0.4));
-    vec3 normal = normalize(vec3((n1 - 0.5) * 0.2, 1.0, (n2 - 0.5) * 0.2));
-    float specular = pow(max(0.0, dot(reflect(-lightDir, normal), viewDir)), 24.0) * 0.4;
+    vec3 base = vec3(0.18, 0.38, 0.44);
+    vec3 col = mix(base, uHorizonColor * 0.85, fresnel * 0.65);
 
-    // Subtle edge foam pulsation near riverbanks
+    // Foam and darkening where the water meets the banks (§3).
     float edgeDist = abs(vUv.x - 0.5) * 2.0;
-    float foam = smoothstep(0.85, 0.99, edgeDist + sin(vWorldPos.z * 1.8 + uTime * 2.2) * 0.04);
-    vec3 foamCol = vec3(0.92, 0.97, 1.0);
+    float foam = smoothstep(0.86, 0.99, edgeDist + sin(vWorldPos.z * 1.8 + uTime * 2.0) * 0.04);
+    col = mix(col * (1.0 - 0.22 * smoothstep(0.7, 1.0, edgeDist)), vec3(0.92, 0.97, 1.0), foam * 0.4);
 
-    vec3 base = mix(uShallow, uDeep, ripple * 0.6);
-    vec3 col = mix(base, uSkyColor, fresnel * 0.5) + specular;
-    col = mix(col, foamCol, foam * 0.45);
-
-    gl_FragColor = vec4(col, uOpacity + fresnel * 0.2 + foam * 0.25);
+    gl_FragColor = vec4(col, uOpacity + fresnel * 0.18);
   }
 `;
 
@@ -88,10 +86,8 @@ export class WaterSystem {
       transparent: true,
       uniforms: {
         uTime: { value: 0 },
-        uShallow: { value: new THREE.Color(0x6bb6d6) },
-        uDeep: { value: new THREE.Color(0x1f4f7a) },
-        uSkyColor: { value: new THREE.Color(0x9fc7c9) },
-        uOpacity: { value: 0.78 },
+        uHorizonColor: { value: new THREE.Color(0xffd7a8) },
+        uOpacity: { value: 0.82 },
       },
     });
 

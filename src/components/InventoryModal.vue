@@ -1,33 +1,14 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import ItemGlyph, { type InventoryIcon } from './ItemGlyph.vue';
+import ItemGlyph from './ItemGlyph.vue';
+import type { InventoryItem } from '@/types';
 
-export interface InventoryItem {
-  id: string;
-  name: string;
-  category: 'food' | 'tools' | 'materials';
-  count: number;
-  icon: InventoryIcon;
-  description: string;
-}
-
-const props = defineProps<{ open: boolean }>();
-const emit = defineEmits<{ close: []; useItem: [item: InventoryItem] }>();
+const props = defineProps<{ open: boolean; items: InventoryItem[] }>();
+const emit = defineEmits<{ close: []; useItem: [id: string]; dropItem: [id: string] }>();
 
 const activeCategory = ref<'all' | 'food' | 'tools' | 'materials'>('all');
 
-const items = ref<InventoryItem[]>([
-  { id: 'wood', name: 'Wood Log', category: 'materials', count: 12, icon: 'wood', description: 'Sturdy timber harvested from countryside trees. Useful for crafting.' },
-  { id: 'stone', name: 'River Stone', category: 'materials', count: 8, icon: 'stone', description: 'Smooth pebbles gathered from the riverbanks.' },
-  { id: 'flower', name: 'Chamomile Flower', category: 'materials', count: 25, icon: 'flower', description: 'Delicate fragrant blossoms blooming across the meadows.' },
-  { id: 'orange', name: 'Citrus Fruit', category: 'food', count: 6, icon: 'orange', description: 'Sweet, juicy countryside fruit grown in Kerala orchards.' },
-  { id: 'book', name: 'Traveler Diary', category: 'tools', count: 1, icon: 'book', description: 'A handwritten journal of quiet memories, discoveries, and sketches.' },
-  { id: 'mushroom', name: 'Forest Mushroom', category: 'food', count: 8, icon: 'mushroom', description: 'Earthy edible mushrooms found in damp mossy clearings.' },
-  { id: 'tea', name: 'Green Tea Leaves', category: 'food', count: 14, icon: 'tea', description: 'Freshly plucked tender tea leaves from hillside slopes.' },
-  { id: 'bamboo', name: 'Bamboo', category: 'materials', count: 3, icon: 'bamboo', description: 'A versatile, lightweight material found in tranquil forest groves.' },
-  { id: 'scroll', name: 'Ancient Scroll', category: 'tools', count: 2, icon: 'scroll', description: 'Parchment inscribed with old folk melodies and village tales.' },
-  { id: 'pot', name: 'Clay Pot', category: 'materials', count: 1, icon: 'pot', description: 'Handcrafted ceramic pot made by the village artisan.' },
-]);
+const items = computed(() => props.items);
 
 const selectedItemId = ref<string>('bamboo');
 
@@ -45,15 +26,11 @@ function selectItem(id: string) {
 }
 
 function handleUse() {
-  if (selectedItem.value) {
-    emit('useItem', selectedItem.value);
-  }
+  if (selectedItem.value) emit('useItem', selectedItem.value.id);
 }
 
 function handleDrop() {
-  if (selectedItem.value && selectedItem.value.count > 0) {
-    selectedItem.value.count--;
-  }
+  if (selectedItem.value && selectedItem.value.count > 0) emit('dropItem', selectedItem.value.id);
 }
 </script>
 

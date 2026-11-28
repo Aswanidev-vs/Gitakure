@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { taperedCylinder, box, transform } from '../geometry';
+import { MAT } from '../materials';
 
 export interface ToriiParams {
   width: number;
@@ -26,12 +27,16 @@ export function createTorii(p: Partial<ToriiParams> = {}): THREE.Group {
   const h = params.height;
   const r = params.postThickness;
 
-  const vermilion = new THREE.MeshStandardMaterial({ color: 0xd23b2a, roughness: 0.7, flatShading: true });
+  const vermilion = new THREE.MeshStandardMaterial({ color: 0xc83e2b, roughness: 0.7, flatShading: true });
 
-  // Two posts
+  // Two posts on dark kamebara pedestals (spec §4.2).
   for (const sx of [-1, 1]) {
+    const pedestal = new THREE.Mesh(box(r * 2.4, 0.32, r * 2.4), MAT.stoneDark());
+    pedestal.position.set((sx * w) / 2, 0, 0);
+    g.add(pedestal);
+
     const post = taperedCylinder(r, r * 0.9, h, 6);
-    transform(post, { x: (sx * w) / 2 });
+    transform(post, { x: (sx * w) / 2, y: 0.32 });
     const m = new THREE.Mesh(post, vermilion);
     m.castShadow = true;
     g.add(m);
@@ -42,10 +47,13 @@ export function createTorii(p: Partial<ToriiParams> = {}): THREE.Group {
   transform(nuki, { y: h * 0.72 });
   g.add(new THREE.Mesh(nuki, vermilion));
 
-  // Kasagi (top lintel, slightly wider)
+  // Kasagi (top lintel, slightly wider) with a dark stone/wood cap.
   const kasagi = box(w + r * 4, r * 1.4, r * 1.2);
   transform(kasagi, { y: h });
   g.add(new THREE.Mesh(kasagi, vermilion));
+  const kasagiCap = box(w + r * 4.6, r * 0.5, r * 1.5);
+  transform(kasagiCap, { y: h + r * 1.4 });
+  g.add(new THREE.Mesh(kasagiCap, MAT.stoneDark()));
 
   return g;
 }

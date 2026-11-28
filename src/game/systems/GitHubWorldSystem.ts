@@ -79,7 +79,7 @@ export class GitHubWorldSystem {
         for (let i = 0; i < 3; i++) {
           const leaf = blob(0.4, 0.7, 6);
           transform(leaf, { x: (i - 1) * 0.2, y: 1.2 + i * 0.15 });
-          g.add(new THREE.Mesh(leaf, MAT.leafLight()));
+          g.add(new THREE.Mesh(leaf, MAT.leafLight().clone()));
         }
         break;
       }

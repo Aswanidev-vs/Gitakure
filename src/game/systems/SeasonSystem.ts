@@ -19,14 +19,23 @@ const FOLIAGE_TINT: Record<Season, number> = {
 export class SeasonSystem {
   private index = 0;
   private elapsed = 0;
-  private listener: ((s: Season) => void) | null = null;
+  private listeners: Array<(s: Season) => void> = [];
 
   get season(): Season {
     return SEASON_ORDER[this.index]!;
   }
 
   onSeasonChange(fn: (s: Season) => void): void {
-    this.listener = fn;
+    if (!this.listeners.includes(fn)) this.listeners.push(fn);
+  }
+
+  offSeasonChange(fn: (s: Season) => void): void {
+    const i = this.listeners.indexOf(fn);
+    if (i !== -1) this.listeners.splice(i, 1);
+  }
+
+  private notify(s: Season): void {
+    for (const fn of this.listeners) fn(s);
   }
 
   update(dt: number): void {
@@ -35,7 +44,7 @@ export class SeasonSystem {
       this.elapsed = 0;
       const prev = this.season;
       this.index = (this.index + 1) % SEASON_ORDER.length;
-      if (this.season !== prev) this.listener?.(this.season);
+      if (this.season !== prev) this.notify(this.season);
     }
   }
 
@@ -47,6 +56,6 @@ export class SeasonSystem {
   setSeason(s: Season): void {
     this.index = SEASON_ORDER.indexOf(s);
     this.elapsed = 0;
-    this.listener?.(s);
+    this.notify(s);
   }
 }

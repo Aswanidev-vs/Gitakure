@@ -49,7 +49,7 @@ export function createSakura(p: Partial<SakuraParams> = {}): THREE.Group {
       y: crownY + dy,
       z: Math.sin(a) * r,
     });
-    const material = dy > 0.35 ? MAT.leafSakuraLight() : dy < -0.15 ? MAT.leafSakuraDeep() : MAT.leafSakura();
+    const material = dy < -0.35 ? MAT.leafSakuraDeep() : dy > 0.35 ? MAT.leafSakuraLight() : MAT.leafSakura();
     tree.add(new THREE.Mesh(b, material));
   }
 

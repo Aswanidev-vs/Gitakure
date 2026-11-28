@@ -15,7 +15,7 @@ const WEATHER_CYCLE: Array<{ weather: Weather; duration: number }> = [
 ];
 
 const FOG_DENSITY: Record<Weather, number> = {
-  clear: 0.006,
+  clear: 0.0045,
   cloudy: 0.012,
   lightRain: 0.02,
   heavyRain: 0.03,

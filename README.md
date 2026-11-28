@@ -61,12 +61,13 @@ No backend, no React/Next, no Phaser, no Blender, no external CDNs.
 |---|---|
 | `WASD` / arrows | Move |
 | `Shift` | Run |
-| `E` | Interact (sit by campfire / bench, talk to NPCs) |
+| `F` / `E` | Interact (sit by campfire / bench, talk to NPCs) |
 | `Tab` / `I` | Open 10-slot Inventory |
 | `M` | Open illustrated World Map |
 | `V` | Toggle first-person / third-person camera |
+| `P` | Pause / resume |
 | `Esc` | Close modal / Open Settings menu |
-| `Shift+Space` | Pause |
+| `Space` | Jump |
 
 ---
 

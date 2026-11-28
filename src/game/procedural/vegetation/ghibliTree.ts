@@ -19,7 +19,6 @@ export function createGhibliTree(p: Partial<GhibliTreeParams> = {}): THREE.Group
 
   const trunkH = height * 0.45;
   const trunk = new THREE.Mesh(taperedCylinder(0.18, 0.12, trunkH, 7), MAT.bark());
-  trunk.position.y = trunkH / 2;
   trunk.castShadow = true;
   g.add(trunk);
 
@@ -40,7 +39,6 @@ export function createGhibliTree(p: Partial<GhibliTreeParams> = {}): THREE.Group
 
   // Small root flare
   const flare = new THREE.Mesh(taperedCylinder(0.28, 0.18, 0.25, 6), MAT.barkDark());
-  flare.position.y = 0.125;
   g.add(flare);
 
   return g;

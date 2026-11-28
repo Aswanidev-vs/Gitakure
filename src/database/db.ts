@@ -8,6 +8,16 @@ export interface GameStateRecord {
   id: number;
   player: PlayerState;
   world: WorldState;
+  inventory?: Record<string, number>;
+  farm?: { plantedAt: number | null; crop: string };
+  friendships?: Record<string, number>;
+  energy?: number;
+  coins?: number;
+  quests?: Record<string, { id: string; progress: number; done: boolean; claimed: boolean }>;
+  discoveredLandmarks?: string[];
+  mining?: Record<string, number>;
+  skills?: Record<string, number>;
+  festival?: string;
   updatedAt: number;
 }
 

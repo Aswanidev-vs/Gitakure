@@ -29,6 +29,202 @@ export interface Collider {
   max: THREE.Vector3;
 }
 
+/** Upright cylinder, used for tree trunks and posts. `top` is a world Y. */
+export interface CylinderCollider {
+  x: number;
+  z: number;
+  radius: number;
+  top: number;
+}
+
+export interface CollisionResolver {
+  resolvePosition(
+    position: THREE.Vector3,
+    radius: number,
+    actorHeight?: number,
+    extraCylinders?: readonly CylinderCollider[],
+  ): void;
+}
+
+export const PLAYER_HEIGHT = 1.75;
+const GRID_CELL = 8;
+
+/**
+ * Push a circle out of every collider it overlaps, ignoring anything it can
+ * legitimately pass: obstacles whose top is below the feet (jump over the
+ * bench) and obstacles entirely above the head (walk under the bridge deck).
+ */
+export function resolveCollisionsPure(
+  x: number,
+  z: number,
+  feetY: number,
+  radius: number,
+  boxes: readonly Collider[],
+  cylinders: readonly CylinderCollider[],
+  actorHeight = PLAYER_HEIGHT,
+  extraCylinders: readonly CylinderCollider[] = [],
+): { x: number; z: number } {
+  const headY = feetY + actorHeight;
+
+  // A single attempted move can overlap more than one corner/obstacle. A
+  // few cheap passes settle the actor outside all nearby shapes without
+  // introducing a physics engine or changing the deliberately arcade-like
+  // movement feel.
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+
+    for (const c of boxes) {
+      if (feetY > c.max.y) continue; // standing above it
+      if (c.min.y > headY) continue; // passing underneath
+      if (x > c.min.x - radius && x < c.max.x + radius && z > c.min.z - radius && z < c.max.z + radius) {
+        const dxMin = Math.abs(x - (c.min.x - radius));
+        const dxMax = Math.abs(c.max.x + radius - x);
+        const dzMin = Math.abs(z - (c.min.z - radius));
+        const dzMax = Math.abs(c.max.z + radius - z);
+        const m = Math.min(dxMin, dxMax, dzMin, dzMax);
+        if (m === dxMin) x = c.min.x - radius;
+        else if (m === dxMax) x = c.max.x + radius;
+        else if (m === dzMin) z = c.min.z - radius;
+        else z = c.max.z + radius;
+        changed = true;
+      }
+    }
+
+    for (const c of [...cylinders, ...extraCylinders]) {
+      if (feetY > c.top) continue;
+      const dx = x - c.x;
+      const dz = z - c.z;
+      const minDist = c.radius + radius;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= minDist * minDist) continue;
+      const dist = Math.sqrt(distSq);
+      if (dist < 1e-4) {
+        // Dead centre: push out along +X rather than dividing by zero.
+        x = c.x + minDist;
+      } else {
+        x = c.x + (dx / dist) * minDist;
+        z = c.z + (dz / dist) * minDist;
+      }
+      changed = true;
+    }
+
+    if (!changed) break;
+  }
+
+  return { x, z };
+}
+
+export const GRAVITY = -20;
+export const JUMP_VELOCITY = 6.4; // ~1.02 m apex, ~0.64 s airborne
+
+/** Grace period to still launch just after leaving the ground without a jump. */
+export const COYOTE_TIME = 0.1;
+/** How long a jump press is remembered while it cannot be honoured yet. */
+export const JUMP_BUFFER_TIME = 0.12;
+/** Length of the touchdown window that drives the landing squash. */
+export const LAND_WINDOW = 0.18;
+
+export interface JumpState {
+  /** Height above the ground sample, in metres. Always >= 0. */
+  offset: number;
+  velocity: number;
+  airborne: boolean;
+  /** Seconds of coyote grace left. Refilled whenever the actor is grounded. */
+  coyote: number;
+  /** Seconds of life left on an unhonoured jump press. */
+  buffer: number;
+  /** Seconds left in the landing window; > 0 means "just touched down". */
+  landTimer: number;
+  /** True for exactly the one step in which a touchdown settled. */
+  justLanded: boolean;
+}
+
+export function createJumpState(): JumpState {
+  return {
+    offset: 0,
+    velocity: 0,
+    airborne: false,
+    coyote: COYOTE_TIME,
+    buffer: 0,
+    landTimer: 0,
+    justLanded: false,
+  };
+}
+
+/** Back to a grounded, un-armed state (pause, sit down, respawn). */
+export function resetJumpState(state: JumpState): void {
+  state.offset = 0;
+  state.velocity = 0;
+  state.airborne = false;
+  state.coyote = COYOTE_TIME;
+  state.buffer = 0;
+  state.landTimer = 0;
+  state.justLanded = false;
+}
+
+/** Launch, unless already in the air with no coyote grace left. */
+export function startJump(state: JumpState, velocity = JUMP_VELOCITY): boolean {
+  if (state.airborne && state.coyote <= 0) return false;
+  state.airborne = true;
+  state.velocity = velocity;
+  state.coyote = 0; // a real launch spends the grace window
+  state.buffer = 0;
+  state.justLanded = false;
+  state.landTimer = 0;
+  return true;
+}
+
+/**
+ * Record a jump press. Launches if it is legal right now; otherwise the press
+ * stays buffered and fires on touchdown. Returns whether it launched.
+ */
+export function requestJump(state: JumpState, buffer = JUMP_BUFFER_TIME): boolean {
+  state.buffer = buffer;
+  return startJump(state);
+}
+
+/**
+ * Leave the ground without launching (walked off a step). The coyote window
+ * survives, so a press in the next COYOTE_TIME still counts as a jump.
+ */
+export function fallOffLedge(state: JumpState, height = 0): boolean {
+  if (state.airborne) return false;
+  state.airborne = true;
+  state.velocity = 0;
+  state.offset = Math.max(0, height);
+  return true;
+}
+
+/** Ballistic step. Lands (offset back to 0, airborne false) when it hits the ground. */
+export function stepJump(state: JumpState, dt: number, gravity = GRAVITY): void {
+  state.justLanded = false;
+  state.buffer = state.buffer > dt ? state.buffer - dt : 0;
+  state.landTimer = state.landTimer > dt ? state.landTimer - dt : 0;
+
+  if (!state.airborne) {
+    state.coyote = COYOTE_TIME;
+    return;
+  }
+
+  state.coyote = state.coyote > dt ? state.coyote - dt : 0;
+
+  state.velocity += gravity * dt;
+  state.offset += state.velocity * dt;
+  if (state.offset <= 0) {
+    state.offset = 0;
+    state.velocity = 0;
+    state.airborne = false;
+    state.coyote = COYOTE_TIME;
+    if (state.buffer > 0) {
+      // A press held from just before touchdown: bounce straight back up.
+      startJump(state);
+      return;
+    }
+    state.justLanded = true;
+    state.landTimer = LAND_WINDOW;
+  }
+}
+
 /**
  * Camera-relative move direction from raw input and the camera's look yaw.
  * `ix` is +1 for D / -1 for A; `iz` is -1 for W / +1 for S. The result is the
@@ -44,15 +240,21 @@ export function moveInputToDir(ix: number, iz: number, cameraYaw: number): { x: 
   };
 }
 
-export class MovementSystem {
+export class MovementSystem implements CollisionResolver {
   private velocity = new THREE.Vector3();
   private moveDir = new THREE.Vector3();
   private targetSpeed = 0;
   private keys = new Set<string>();
   private colliders: Collider[] = [];
+  private cylinders: CylinderCollider[] = [];
+  private dynamicCylinders: readonly CylinderCollider[] = [];
+  private grid = new Map<string, Collider[]>();
+  private gridDirty = true;
   private enabled = false;
   private sitting = false;
   private facing = 0;
+  private speedMultiplier = 1;
+  private readonly jump = createJumpState();
 
   constructor(
     private terrain: TerrainSystem,
@@ -61,10 +263,27 @@ export class MovementSystem {
 
   addCollider(min: THREE.Vector3, max: THREE.Vector3): void {
     this.colliders.push({ min, max });
+    this.gridDirty = true;
+  }
+
+  addCylinder(x: number, z: number, radius: number, top: number): void {
+    this.cylinders.push({ x, z, radius, top });
+  }
+
+  /** Replace streamed/actor blockers without rebuilding the static world grid. */
+  setDynamicCylinders(cylinders: readonly CylinderCollider[]): void {
+    this.dynamicCylinders = cylinders;
   }
 
   clearColliders(): void {
     this.colliders.length = 0;
+    this.cylinders.length = 0;
+    this.grid.clear();
+    this.gridDirty = true;
+  }
+
+  get colliderCount(): number {
+    return this.colliders.length + this.cylinders.length;
   }
 
   enable(): void {
@@ -85,11 +304,39 @@ export class MovementSystem {
     if (sitting) {
       this.velocity.set(0, 0, 0);
       this.targetSpeed = 0;
+      this.jump.offset = 0;
+      this.jump.velocity = 0;
+      this.jump.airborne = false;
     }
   }
 
   get isSitting(): boolean {
     return this.sitting;
+  }
+
+  /** Drop an in-flight or queued jump (used when the loop pauses mid-air). */
+  cancelJump(): void {
+    resetJumpState(this.jump);
+  }
+
+  /** True while a jump is in the air (drives the airborne pose). */
+  get isAirborne(): boolean {
+    return this.jump.airborne;
+  }
+
+  /** True for a short window after touchdown (drives the landing squash). */
+  get isLanding(): boolean {
+    return this.jump.landTimer > 0;
+  }
+
+  /** True for exactly one step on the frame the touchdown settled. */
+  get justLanded(): boolean {
+    return this.jump.justLanded;
+  }
+
+  /** Height above the ground sample. 0 when grounded. */
+  get jumpOffset(): number {
+    return this.jump.offset;
   }
 
   get speed(): number {
@@ -100,8 +347,21 @@ export class MovementSystem {
     return this.facing;
   }
 
+  /** 1 = normal, < 1 when exhausted. */
+  setSpeedMultiplier(value: number): void {
+    this.speedMultiplier = Math.max(0.25, Math.min(1, value));
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (!this.enabled || this.sitting) return;
+    if (!this.enabled) return;
+    if (e.code === 'Space') {
+      // Stop the page from scrolling; the browser's default for Space on a
+      // focused body is a scroll, not a game action.
+      e.preventDefault();
+      if (!e.repeat && !this.sitting) requestJump(this.jump);
+      return;
+    }
+    if (this.sitting) return;
     this.keys.add(e.code);
   };
   private onKeyUp = (e: KeyboardEvent): void => {
@@ -112,7 +372,12 @@ export class MovementSystem {
     return codes.some((c) => this.keys.has(c));
   }
 
-  update(dt: number, position: THREE.Vector3, cameraYaw = 0): void {
+  update(
+    dt: number,
+    position: THREE.Vector3,
+    cameraYaw = 0,
+    extraCylinders: readonly CylinderCollider[] = [],
+  ): void {
     if (!this.enabled) return;
 
     // Input → desired direction, relative to the camera's look yaw so that
@@ -127,8 +392,8 @@ export class MovementSystem {
     const hasInput = (ix !== 0 || iz !== 0) && !this.sitting;
 
     const running = this.isDown('ShiftLeft', 'ShiftRight');
-    const target = hasInput ? (running ? this.cfg.runSpeed : this.cfg.walkSpeed) : 0;
-    this.targetSpeed = damp(this.targetSpeed, target, hasInput ? this.cfg.accel : this.cfg.decel, dt);
+    const targetSpeed = (hasInput ? (running ? this.cfg.runSpeed : this.cfg.walkSpeed) : 0) * this.speedMultiplier;
+    this.targetSpeed = damp(this.targetSpeed, targetSpeed, hasInput ? this.cfg.accel : this.cfg.decel, dt);
 
     if (hasInput) {
       const dir = moveInputToDir(ix, iz, cameraYaw);
@@ -138,45 +403,88 @@ export class MovementSystem {
     }
 
     // Integrate horizontal velocity.
-    const step = this.targetSpeed * dt;
-    const nextX = position.x + this.moveDir.x * step;
-    const nextZ = position.z + this.moveDir.z * step;
-
-    // Collision: clamp against AABBs (sphere-vs-AABB, simplified to point).
-    const resolved = this.resolveCollisions(nextX, nextZ);
-
-    position.x = resolved.x;
-    position.z = resolved.z;
-    // Terrain-aware height.
-    position.y = this.terrain.heightAt(position.x, position.z);
+    // Substep long frames so a temporary tab stall or a fast run cannot jump
+    // through a thin post/tree between collision samples.
+    const distance = this.targetSpeed * dt;
+    const substeps = Math.max(1, Math.ceil(distance / Math.max(0.08, this.cfg.radius * 0.5)));
+    const subStep = distance / substeps;
+    for (let i = 0; i < substeps; i++) {
+      const nextX = position.x + this.moveDir.x * subStep;
+      const nextZ = position.z + this.moveDir.z * subStep;
+      const resolved = this.resolveCollisions(nextX, nextZ, position.y, this.cfg.radius, PLAYER_HEIGHT, extraCylinders);
+      position.x = resolved.x;
+      position.z = resolved.z;
+    }
+    // Vertical: a ballistic hop layered on top of the terrain sample, so the
+    // ground still drives the base height and landing is automatic.
+    stepJump(this.jump, dt);
+    position.y = this.terrain.heightAt(position.x, position.z) + this.jump.offset;
 
     this.velocity.set(this.moveDir.x * this.targetSpeed, 0, this.moveDir.z * this.targetSpeed);
   }
 
-  private resolveCollisions(toX: number, toZ: number): { x: number; z: number } {
-    let x = toX;
-    let z = toZ;
-    const r = this.cfg.radius;
+  /** Resolve an arbitrary upright actor against the same world blockers. */
+  resolvePosition(
+    position: THREE.Vector3,
+    radius: number,
+    actorHeight = PLAYER_HEIGHT,
+    extraCylinders: readonly CylinderCollider[] = [],
+  ): void {
+    const resolved = this.resolveCollisions(position.x, position.z, position.y, radius, actorHeight, extraCylinders);
+    position.x = resolved.x;
+    position.z = resolved.z;
+  }
+
+  private resolveCollisions(
+    toX: number,
+    toZ: number,
+    feetY: number,
+    radius = this.cfg.radius,
+    actorHeight = PLAYER_HEIGHT,
+    extraCylinders: readonly CylinderCollider[] = [],
+  ): { x: number; z: number } {
+    if (this.gridDirty) this.rebuildGrid();
+    const boxes = this.nearBy(toX, toZ, radius);
+    const dynamic = this.dynamicCylinders;
+    const cylinders = dynamic.length > 0 ? [...this.cylinders, ...dynamic] : this.cylinders;
+    return resolveCollisionsPure(toX, toZ, feetY, radius, boxes, cylinders, actorHeight, extraCylinders);
+  }
+
+  /** Uniform XZ hash so per-frame collision is O(cell) instead of O(all colliders). */
+  private rebuildGrid(): void {
+    this.grid.clear();
+    const pad = 1.5; // wider than the player radius, so a padded query never misses an edge
     for (const c of this.colliders) {
-      if (
-        x > c.min.x - r &&
-        x < c.max.x + r &&
-        z > c.min.z - r &&
-        z < c.max.z + r
-      ) {
-        // Push out along the smallest penetration axis.
-        const dxMin = Math.abs(x - (c.min.x - r));
-        const dxMax = Math.abs((c.max.x + r) - x);
-        const dzMin = Math.abs(z - (c.min.z - r));
-        const dzMax = Math.abs((c.max.z + r) - z);
-        const m = Math.min(dxMin, dxMax, dzMin, dzMax);
-        if (m === dxMin) x = c.min.x - r;
-        else if (m === dxMax) x = c.max.x + r;
-        else if (m === dzMin) z = c.min.z - r;
-        else z = c.max.z + r;
+      const x0 = Math.floor((c.min.x - pad) / GRID_CELL);
+      const x1 = Math.floor((c.max.x + pad) / GRID_CELL);
+      const z0 = Math.floor((c.min.z - pad) / GRID_CELL);
+      const z1 = Math.floor((c.max.z + pad) / GRID_CELL);
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let cz = z0; cz <= z1; cz++) {
+          const key = `${cx}:${cz}`;
+          const bucket = this.grid.get(key);
+          if (bucket) bucket.push(c);
+          else this.grid.set(key, [c]);
+        }
       }
     }
-    return { x, z };
+    this.gridDirty = false;
+  }
+
+  private nearBy(x: number, z: number, radius: number): Collider[] {
+    const out: Collider[] = [];
+    const x0 = Math.floor((x - radius) / GRID_CELL);
+    const x1 = Math.floor((x + radius) / GRID_CELL);
+    const z0 = Math.floor((z - radius) / GRID_CELL);
+    const z1 = Math.floor((z + radius) / GRID_CELL);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const bucket = this.grid.get(`${cx}:${cz}`);
+        if (!bucket) continue;
+        for (const c of bucket) if (!out.includes(c)) out.push(c);
+      }
+    }
+    return out;
   }
 
   private lerpAngle(a: number, b: number, t: number): number {

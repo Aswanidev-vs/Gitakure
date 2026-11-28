@@ -4,64 +4,48 @@ import { sunDirection } from './sunMath'
 type SkyKey = {
   t: number
   top: number
-  mid: number
   horizon: number
-  bottom: number
   sun: number
   strength: number
 }
 
-// Warm storybook day, hand-tuned to the reference sunset palette.
+// Golden-hour keyframes tuned to the blueprint palette (§1.1, §8.1).
 const KEYS: SkyKey[] = [
-  { t: 0.00, top: 0x101a33, mid: 0x1d2b4d, horizon: 0x35415f, bottom: 0x2a3148, sun: 0x9fb4d8, strength: 0 },
-  { t: 0.22, top: 0x3f5a86, mid: 0x8e7b9a, horizon: 0xe6a07a, bottom: 0xb98a76, sun: 0xffc98a, strength: 0.55 },
-  { t: 0.30, top: 0x6fa0c4, mid: 0xa8c6cf, horizon: 0xe8d9b8, bottom: 0xb9c9ae, sun: 0xffe6b0, strength: 0.85 },
-  { t: 0.50, top: 0x5d96c2, mid: 0xa3c6d6, horizon: 0xdbe5da, bottom: 0xa8c0a0, sun: 0xfff3d0, strength: 1 },
-  { t: 0.68, top: 0x44749f, mid: 0xbd8098, horizon: 0xf7b26e, bottom: 0xc47a4e, sun: 0xffdca0, strength: 0.95 },
-  { t: 0.74, top: 0x304b86, mid: 0xc06286, horizon: 0xff8a34, bottom: 0xc76036, sun: 0xffc978, strength: 1.1 },
-  { t: 0.80, top: 0x394a86, mid: 0xa2577d, horizon: 0xe8734a, bottom: 0x9c5242, sun: 0xffa05c, strength: 0.9 },
-  { t: 0.86, top: 0x27335c, mid: 0x5f4a70, horizon: 0x8d5f6a, bottom: 0x55435a, sun: 0xd78a78, strength: 0.35 },
-  { t: 1.00, top: 0x101a33, mid: 0x1d2b4d, horizon: 0x35415f, bottom: 0x2a3148, sun: 0x9fb4d8, strength: 0 },
+  { t: 0.00, top: 0x101a33, horizon: 0x35415f, sun: 0x9fb4d8, strength: 0 },
+  { t: 0.22, top: 0x3f5a86, horizon: 0xe6a07a, sun: 0xffc98a, strength: 0.55 },
+  { t: 0.30, top: 0x6fa0c4, horizon: 0xe8d9b8, sun: 0xffe6b0, strength: 0.85 },
+  { t: 0.50, top: 0x5d96c2, horizon: 0xdbe5da, sun: 0xfff3d0, strength: 1 },
+  { t: 0.68, top: 0x6b9ed9, horizon: 0xffd7a8, sun: 0xfff3d6, strength: 1 },
+  { t: 0.74, top: 0x6b9ed9, horizon: 0xffd7a8, sun: 0xfff3d6, strength: 1 },
+  { t: 0.80, top: 0x394a86, horizon: 0xe8734a, sun: 0xffa05c, strength: 0.9 },
+  { t: 0.86, top: 0x27335c, horizon: 0x8d5f6a, sun: 0xd78a78, strength: 0.35 },
+  { t: 1.00, top: 0x101a33, horizon: 0x35415f, sun: 0x9fb4d8, strength: 0 },
 ]
 
+// vWorldPos is the dome-local direction from its centre; the dome is kept on
+// the camera, so normalizing it yields the view ray used by the sky gradient.
 const VERTEX_SHADER = /* glsl */ `
-  varying vec3 vDirection;
+  varying vec3 vWorldPos;
   void main() {
-    vDirection = position;
+    vWorldPos = position;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `
 
 const FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 uTop;
-  uniform vec3 uMid;
-  uniform vec3 uHorizon;
-  uniform vec3 uBottom;
+  uniform vec3 uTopColor;
+  uniform vec3 uHorizonColor;
+  uniform vec3 uSunDir;
   uniform vec3 uSunColor;
-  uniform vec3 uSunDirection;
-  uniform float uSunStrength;
-  varying vec3 vDirection;
+  varying vec3 vWorldPos;
 
   void main() {
-    vec3 dir = normalize(vDirection);
-    float h = dir.y;
+    float h = normalize(vWorldPos).y;
+    vec3 sky = mix(uHorizonColor, uTopColor, pow(max(h, 0.0), 0.55));
 
-    vec3 sky = mix(uHorizon, uTop, smoothstep(0.0, 0.6, h));
-    sky = mix(sky, uMid, (1.0 - smoothstep(0.0, 0.42, abs(h - 0.16))) * 0.35);
-    sky = mix(uBottom, sky, smoothstep(-0.3, 0.02, h));
-
-    // Warm bloom smeared along the horizon toward the sun.
-    vec2 flatDir = normalize(vec2(dir.x, dir.z) + vec2(0.0001));
-    vec2 flatSun = normalize(vec2(uSunDirection.x, uSunDirection.z));
-    float alignment = max(dot(flatDir, flatSun), 0.0);
-    float band = 1.0 - smoothstep(0.0, 0.3, abs(h - 0.015));
-    sky += uSunColor * pow(alignment, 7.0) * band * 0.32 * uSunStrength;
-
-    // Sun disc and a soft halo.
-    float d = distance(dir, normalize(uSunDirection));
-    float disc = 1.0 - smoothstep(0.048, 0.058, d);
-    float halo = (1.0 - smoothstep(0.05, 0.3, d)) * 0.3;
-    sky += uSunColor * (disc * 1.1 + halo) * uSunStrength;
+    float sunDot = max(dot(normalize(vWorldPos), uSunDir), 0.0);
+    // Tight disc plus a soft Mie halo (§8.1).
+    sky += uSunColor * (smoothstep(0.9985, 0.9995, sunDot) * 2.0 + pow(sunDot, 24.0) * 0.45);
 
     gl_FragColor = vec4(sky, 1.0);
     #include <tonemapping_fragment>
@@ -72,11 +56,13 @@ const FRAGMENT_SHADER = /* glsl */ `
 // Scratch objects reused on every update — no per-frame allocation.
 const scratch = {
   top: new THREE.Color(),
-  mid: new THREE.Color(),
   horizon: new THREE.Color(),
-  bottom: new THREE.Color(),
   sun: new THREE.Color(),
 }
+
+// Golden-hour fog stays warm misty beige instead of following the sky tint (§1.3).
+const FOG_DAY = new THREE.Color(0xd8c7b8)
+const FOG_NIGHT = new THREE.Color(0x35415f)
 
 /** Soft radial fuzz so the sun reads as glowing light, not a flat sticker. */
 function createSunTexture(): THREE.CanvasTexture {
@@ -105,11 +91,10 @@ export class SkySystem {
   private readonly fog: THREE.FogExp2 | null
   private readonly camera: THREE.Camera
   private readonly top = new THREE.Color()
-  private readonly mid = new THREE.Color()
   private readonly horizon = new THREE.Color()
-  private readonly bottom = new THREE.Color()
   private readonly sun = new THREE.Color()
   private readonly sunDir = new THREE.Vector3()
+  private sunStrength = 1
 
   constructor(scene: THREE.Scene, camera: THREE.Camera) {
     this.scene = scene
@@ -118,13 +103,10 @@ export class SkySystem {
 
     this.material = new THREE.ShaderMaterial({
       uniforms: {
-        uTop: { value: this.top },
-        uMid: { value: this.mid },
-        uHorizon: { value: this.horizon },
-        uBottom: { value: this.bottom },
+        uTopColor: { value: this.top },
+        uHorizonColor: { value: this.horizon },
+        uSunDir: { value: this.sunDir },
         uSunColor: { value: this.sun },
-        uSunDirection: { value: this.sunDir },
-        uSunStrength: { value: 1 },
       },
       vertexShader: VERTEX_SHADER,
       fragmentShader: FRAGMENT_SHADER,
@@ -133,7 +115,7 @@ export class SkySystem {
       fog: false,
     })
 
-    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(450, 32, 20), this.material)
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(280, 32, 24), this.material)
     this.mesh.name = 'storybook-sky'
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = -1000
@@ -176,12 +158,12 @@ export class SkySystem {
 
   /** Update gradient, sun and fog for a time-of-day fraction (0..1). */
   setTimeOfDay(t: number): void {
-    let a = KEYS[0]
-    let b = KEYS[KEYS.length - 1]
+    let a = KEYS[0]!
+    let b = KEYS[KEYS.length - 1]!
     for (let i = 0; i < KEYS.length - 1; i++) {
-      if (t >= KEYS[i].t && t <= KEYS[i + 1].t) {
-        a = KEYS[i]
-        b = KEYS[i + 1]
+      if (t >= KEYS[i]!.t && t <= KEYS[i + 1]!.t) {
+        a = KEYS[i]!
+        b = KEYS[i + 1]!
         break
       }
     }
@@ -189,18 +171,17 @@ export class SkySystem {
     const k = THREE.MathUtils.clamp((t - a.t) / span, 0, 1)
 
     this.top.copy(scratch.top.setHex(a.top)).lerp(scratch.top.setHex(b.top), k)
-    this.mid.copy(scratch.mid.setHex(a.mid)).lerp(scratch.mid.setHex(b.mid), k)
     this.horizon.copy(scratch.horizon.setHex(a.horizon)).lerp(scratch.horizon.setHex(b.horizon), k)
-    this.bottom.copy(scratch.bottom.setHex(a.bottom)).lerp(scratch.bottom.setHex(b.bottom), k)
     this.sun.copy(scratch.sun.setHex(a.sun)).lerp(scratch.sun.setHex(b.sun), k)
-    this.material.uniforms.uSunStrength.value = THREE.MathUtils.lerp(a.strength, b.strength, k)
+    this.sunStrength = THREE.MathUtils.clamp(THREE.MathUtils.lerp(a.strength, b.strength, k), 0, 1)
 
+    // Same shared vector drives the shader uniform, the billboards and the key light.
     sunDirection(t, this.sunDir)
     ;(this.sunDisc.material as THREE.MeshBasicMaterial).color.copy(this.sun)
     ;(this.sunHalo.material as THREE.MeshBasicMaterial).color.copy(this.sun)
-    ;(this.sunHalo.material as THREE.MeshBasicMaterial).opacity = 0.22 * this.material.uniforms.uSunStrength.value
-    this.sunDisc.visible = this.sunHalo.visible = this.material.uniforms.uSunStrength.value > 0.1
-    if (this.fog) this.fog.color.copy(this.horizon).lerp(this.mid, 0.18)
+    ;(this.sunHalo.material as THREE.MeshBasicMaterial).opacity = 0.22 * this.sunStrength
+    this.sunDisc.visible = this.sunHalo.visible = this.sunStrength > 0.1
+    if (this.fog) this.fog.color.copy(FOG_NIGHT).lerp(FOG_DAY, this.sunStrength)
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.horizon)
   }
 

@@ -3,18 +3,34 @@ import { TerrainSystem } from './TerrainSystem';
 import { WaterSystem } from './WaterSystem';
 import { VegetationSystem } from './VegetationSystem';
 import { VillageGenerator } from './VillageGenerator';
+import { InstancedProps } from './InstancedProps';
+import { SeasonalParticles } from './SeasonalParticles';
+import { FireflySystem } from '@/game/rendering/FireflySystem';
+import { SeasonalFoliage } from '@/game/systems/SeasonalFoliage';
+import type { SeasonSystem } from '@/game/systems/SeasonSystem';
+import { MAT } from '@/game/procedural/materials';
+import { WildernessSystem } from './WildernessSystem';
 
-// Coordinates the procedural world: terrain, river water, vegetation, and
-// the village. Owns the height sampler used by the player and camera.
+// Coordinates the procedural world: terrain, river water, vegetation, the
+// instanced GLB prop layer, and the village. Owns the height sampler used by
+// the player and camera.
 
 export class WorldManager {
   readonly group = new THREE.Group();
   readonly terrain: TerrainSystem;
   readonly water: WaterSystem;
   readonly vegetation: VegetationSystem;
+  readonly props: InstancedProps;
   readonly village: VillageGenerator;
+  readonly wilderness: WildernessSystem;
   readonly campfirePosition: THREE.Vector3;
   readonly benchPosition: THREE.Vector3;
+  readonly colliders: Array<{ min: THREE.Vector3; max: THREE.Vector3 }>;
+
+  private seasons: SeasonSystem | null = null;
+  private seasonal: SeasonalFoliage | null = null;
+  private particles: SeasonalParticles | null = null;
+  private fireflies: FireflySystem;
 
   constructor(seed = 1) {
     this.group.name = 'world';
@@ -22,38 +38,97 @@ export class WorldManager {
     this.group.add(this.terrain.mesh);
 
     // River water follows the meandering channel carved by the terrain.
-    this.water = new WaterSystem(16, 140, -0.55);
+    this.water = new WaterSystem(16, 520, -0.55);
     this.group.add(this.water.mesh);
 
     this.vegetation = new VegetationSystem(this.terrain);
+    this.props = new InstancedProps(this.terrain);
     this.village = new VillageGenerator(this.terrain);
+    this.wilderness = new WildernessSystem(this.terrain);
 
+    this.group.add(this.wilderness.group);
     this.group.add(this.vegetation.group);
+    this.group.add(this.props.group);
     this.group.add(this.village.group);
 
     const village = this.village.build();
     this.campfirePosition = village.campfirePosition;
     this.benchPosition = village.benchPosition;
+    this.colliders = village.colliders;
+
+    this.fireflies = new FireflySystem(220, 96, seed + 404);
+    this.group.add(this.fireflies.points);
   }
 
-  /** Build the async vegetation layer (loads GLB prototypes). */
+  /** Build the async vegetation + instanced prop layers (they load GLB prototypes). */
   async build(): Promise<void> {
     await this.vegetation.build();
+    await this.props.build();
+    this.registerGrassTint();
+  }
+
+  /**
+   * Hand the world its season clock. Separate from the constructor because
+   * SeasonSystem is created after the world by the caller.
+   */
+  attachSeasons(seasons: SeasonSystem): void {
+    if (this.seasons) return;
+    this.seasons = seasons;
+
+    this.particles = new SeasonalParticles(this.terrain, seasons);
+    this.particles.build();
+    this.group.add(this.particles.group);
+
+    this.seasonal = new SeasonalFoliage(seasons);
+    this.seasonal.register(MAT.leafSakura(), 'sakura');
+    this.seasonal.register(MAT.leafSakuraLight(), 'sakura');
+    this.seasonal.register(MAT.leafSakuraDeep(), 'sakura');
+    this.seasonal.register(MAT.leafMid(), 'broadleaf');
+    this.seasonal.register(MAT.leafLight(), 'broadleaf');
+    this.seasonal.register(MAT.leafDark(), 'broadleaf');
+    this.seasonal.register(MAT.palmFrond(), 'foliage');
+    this.seasonal.register(MAT.bamboo(), 'foliage');
+    this.seasonal.register(MAT.bambooNode(), 'foliage');
+    this.registerGrassTint();
+    this.seasonal.apply(true);
   }
 
   heightAt(x: number, z: number): number {
     return this.terrain.heightAt(x, z);
   }
 
-  update(elapsed: number): void {
+  update(elapsed: number, dt: number, playerX = 0, playerZ = 0): void {
+    this.wilderness.update(playerX, playerZ, elapsed);
     this.water.update(elapsed);
+    this.vegetation.update(elapsed); // grass sway
+    this.props.update(elapsed); // instanced plant sway
+    this.fireflies.update(elapsed); // ambient golden fireflies
+    this.particles?.update(elapsed); // season-driven blossom/leaf/snow drift
+    this.seasonal?.update(dt); // foliage colour easing
   }
 
   dispose(): void {
+    this.particles?.dispose();
+    this.particles = null;
+    this.seasonal?.dispose();
+    this.seasonal = null;
+    this.seasons = null;
+
+    this.fireflies.dispose();
     this.terrain.dispose();
     this.water.dispose();
     this.vegetation.dispose();
+    this.props.dispose();
     this.village.dispose();
+    this.wilderness.dispose();
     this.group.clear();
+  }
+
+  // The instanced grass material only exists once VegetationSystem has built, so
+  // it can be registered later than the MAT palette entries.
+  private registerGrassTint(): void {
+    if (!this.seasonal) return;
+    const grass = this.vegetation.grassMaterial;
+    if (grass) this.seasonal.register(grass, 'grass');
   }
 }

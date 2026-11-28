@@ -64,6 +64,7 @@ Gitakure should feel like a quiet playable storybook: a real place with readable
 - **Component library convention:** bespoke Vue 3 components with typed props/events; no additional UI framework.
 - **Image treatment rules:** references are art direction only. The final world and character assets are programmatic Three.js meshes or existing GLB assets; no reference image is shipped as a background.
 - **Grid system:** asymmetric DOM composition over a full-bleed Three.js canvas. The menu anchors left to preserve the open world view on the right; gameplay HUD uses edge zones and a centered interaction prompt.
+- **World streaming:** the village sits inside a 256m home region; 32m deterministic wilderness chunks stream in a 5×5 ring beyond it, using the same height and ground-color samplers so the player reads one continuous countryside.
 - **Motion rules:** fixed simulation at 60Hz, render at display rate, damped camera movement, and 150–240ms DOM transitions on color/opacity/transform only. No animated width/height or decorative interface glow.
 - **Library decision:** keep Three.js `0.187.0` for the imperative 3D scene and GLB pipeline, Vue 3 for DOM UI, and the existing fixed-timestep loop. Do not add Babylon.js or a second renderer; the repo already has the right ownership split.
 
@@ -82,7 +83,8 @@ Gitakure should feel like a quiet playable storybook: a real place with readable
 2. **The world earns the detail.** Spend geometry, lighting, and richer color on the village, characters, and props; keep interface chrome quiet.
 3. **Use the native metaphor.** Menu and settings behave like a notebook index; inventory behaves like a laid-out field kit; dialogue behaves like a caption card.
 4. **Preserve the silhouette contract.** Player, NPC, interactable, and terrain must remain distinguishable in greyscale before hue refinements.
-5. **Prefer the smallest working system.** Extend the existing Three.js/Vue architecture before adding a library or a second rendering path.
+5. **Make the world continuous.** Generated edges must use the same terrain sampler as the home region, and chunk population must be seeded by world coordinates so revisiting a place gives the same landscape.
+6. **Prefer the smallest working system.** Extend the existing Three.js/Vue architecture before adding a library or a second rendering path.
 
 ## 9. Workflow
 

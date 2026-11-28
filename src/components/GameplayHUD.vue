@@ -13,6 +13,11 @@ const props = defineProps<{
   cameraMode: string;
   prompt: string | null;
   characterGender: 'female' | 'male';
+  energy: number;
+  fishing: { phase: string; progress: number };
+  festival: string | null;
+  showTime: boolean;
+  showFps: boolean;
 }>()
 
 const emit = defineEmits<{
@@ -38,6 +43,7 @@ const isDay = computed(() => props.timeOfDay >= 0.25 && props.timeOfDay < 0.7)
 const isDusk = computed(() => props.timeOfDay >= 0.7 && props.timeOfDay < 0.82)
 
 const seasonLabel = computed(() => props.season.charAt(0).toUpperCase() + props.season.slice(1))
+const energyPercent = computed(() => Math.max(0, Math.min(100, props.energy)))
 
 const weatherLabel = computed(() => {
   const w = props.weather
@@ -65,12 +71,14 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
       </div>
       <div class="vitals-column">
         <div class="vital-row">
+          <span class="vital-label">life</span>
           <span class="vital-mark hp-mark" aria-hidden="true"></span>
           <div class="vital-bar-track"><div class="vital-bar-fill hp-fill" style="width: 100%;"></div></div>
         </div>
         <div class="vital-row">
+          <span class="vital-label">energy</span>
           <span class="vital-mark sp-mark" aria-hidden="true"></span>
-          <div class="vital-bar-track"><div class="vital-bar-fill sp-fill" style="width: 85%;"></div></div>
+          <div class="vital-bar-track"><div class="vital-bar-fill sp-fill" :style="{ width: energyPercent + '%' }"></div></div>
         </div>
       </div>
     </div>
@@ -93,14 +101,14 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
           <path d="M20 14.5A8 8 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" fill="#cfd8e8" />
         </svg>
         <div class="time-details">
-          <span class="clock-text">{{ formattedTime }}</span>
+          <span v-if="showTime" class="clock-text">{{ formattedTime }}</span>
           <span class="weather-text">{{ weatherLabel }} · {{ seasonLabel }}</span>
           <span class="day-text">Day {{ day }}</span>
         </div>
       </div>
 
       <!-- Circular compass minimap -->
-      <div class="circular-minimap" title="Open world map" @click="emit('openMap')">
+      <button class="circular-minimap" type="button" title="Open world map" @click="emit('openMap')">
         <span class="compass compass-n">N</span>
         <span class="compass compass-e">E</span>
         <span class="compass compass-s">S</span>
@@ -118,14 +126,27 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
           <circle cx="50" cy="50" r="5" fill="#fffaf0" stroke="#b75e4b" stroke-width="2.5" />
           <polygon points="50,40 46,47 54,47" fill="#b75e4b" />
         </svg>
+      </button>
+
+      <div v-if="showFps" class="fps-readout">
+        <span class="fps-label">fps</span>
+        <span class="fps-value">{{ fps }}</span>
       </div>
     </div>
 
     <!-- 3. Bottom left: interaction prompt -->
     <div v-if="prompt" class="interaction-bubble">
-      <kbd class="key-badge">F</kbd>
       <span class="prompt-text">{{ prompt }}</span>
     </div>
+
+    <div v-if="festival" class="festival-banner">{{ festival }} Festival</div>
+
+    <div v-if="fishing.phase === 'waiting' || fishing.phase === 'bite'" class="fishing-indicator">
+      <span class="fishing-label">{{ fishing.phase === 'bite' ? 'BITE! Press F' : 'Waiting for a bite…' }}</span>
+      <div class="fishing-track"><div class="fishing-fill" :style="{ width: fishing.progress * 100 + '%' }"></div></div>
+    </div>
+
+    <div class="controls-hint" aria-hidden="true">WASD move · Shift run · Space jump · F interact · I bag · M map · P pause</div>
 
     <!-- 4. Bottom center: hotbar -->
     <div class="hotbar-tray">
@@ -147,7 +168,7 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
           <circle cx="12" cy="12" r="9" />
           <path d="m15 9-2 4-4 2 2-4 4-2Z" />
         </svg>
-        <span>Journal</span>
+        <span>Map</span>
       </button>
       <button class="action-btn" type="button" title="Inventory (Tab)" @click="emit('openInventory')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -182,7 +203,8 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
 .time-weather-box,
 .interaction-bubble,
 .hotbar-tray,
-.action-btn {
+.action-btn,
+.fps-readout {
   background: rgba(32, 24, 19, 0.78);
   border: 1px solid rgba(246, 232, 208, 0.26);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 244, 222, 0.08);
@@ -242,7 +264,15 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
 .vital-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+}
+
+.vital-label {
+  width: 36px;
+  color: rgba(248, 237, 218, 0.68);
+  font-size: 9px;
+  line-height: 1;
+  text-transform: lowercase;
 }
 
 .vital-mark {
@@ -325,10 +355,18 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
   cursor: pointer;
   overflow: hidden;
+  padding: 0;
+  appearance: none;
+  font: inherit;
   transition: transform 0.2s ease;
 }
 
 .circular-minimap:hover { transform: scale(1.05); }
+.circular-minimap:focus-visible,
+.action-btn:focus-visible {
+  outline: 2px solid #d6923e;
+  outline-offset: 2px;
+}
 
 .compass {
   position: absolute;
@@ -346,6 +384,24 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
 
 .minimap-svg { width: 100%; height: 100%; display: block; }
 
+.fps-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  border-radius: 8px;
+  padding: 4px 8px;
+  color: #d7c3a2;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.fps-label { font-weight: 400; }
+
+.fps-value {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
 .interaction-bubble {
   pointer-events: auto;
   position: absolute;
@@ -360,15 +416,52 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
   font-weight: 500;
 }
 
-.key-badge {
-  background: #f7eee2;
-  color: #2b211a;
-  font-weight: 700;
-  font-size: 12px;
-  border-radius: 5px;
-  padding: 2px 7px;
-  font-family: inherit;
+.controls-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  color: rgba(255, 250, 238, 0.7);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  text-align: center;
+  white-space: normal;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
+
+.festival-banner {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(94, 58, 32, 0.85);
+  color: #ffe6b8;
+  border: 1px solid rgba(255, 222, 170, 0.4);
+  border-radius: 999px;
+  padding: 6px 18px;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+.fishing-indicator {
+  position: absolute;
+  left: 50%;
+  bottom: 120px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: rgba(38, 28, 20, 0.78);
+  border: 1px solid rgba(247, 232, 204, 0.25);
+  border-radius: 10px;
+  padding: 10px 16px;
+}
+.fishing-label { color: #fff3d8; font-size: 13px; font-weight: 600; }
+.fishing-track { width: 180px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.18); overflow: hidden; }
+.fishing-fill { height: 100%; background: #e8b45c; transition: width 0.12s linear; }
 
 .hotbar-tray {
   pointer-events: auto;
