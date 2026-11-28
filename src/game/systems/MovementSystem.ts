@@ -208,6 +208,13 @@ export class MovementSystem {
     return this.sitting;
   }
 
+  /** Drop an in-flight or queued jump (used when the loop pauses mid-air). */
+  cancelJump(): void {
+    this.jump.offset = 0;
+    this.jump.velocity = 0;
+    this.jump.airborne = false;
+  }
+
   /** True while a jump is in the air (drives the airborne pose). */
   get isAirborne(): boolean {
     return this.jump.airborne;

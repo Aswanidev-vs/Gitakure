@@ -861,8 +861,12 @@ export class Game {
         this.audioSystem.setSettings(cmd.settings);
         break;
       case 'setPaused':
-        if (cmd.paused) this.loop.stop();
-        else if (this.running) this.loop.start();
+        if (cmd.paused) {
+          // The loop stops here, so an armed jump would never integrate and
+          // would fire on the next resume. Drop it instead.
+          this.movement?.cancelJump();
+          this.loop.stop();
+        } else if (this.running) this.loop.start();
         break;
       case 'setReducedMotion':
         this.settings.reducedMotion = cmd.value;

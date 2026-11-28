@@ -410,3 +410,12 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **Pruned `public/glb` to the 16 files the game actually loads.** Root `glb/` is **untouched** — all 80 files remain as the source archive (R1), so anything dropped can be restored by copying one file back.
 - `[x]` **`AssetRegistry` inventories the archive, not the shipped dir.** Verified it has zero consumers anywhere in `src/` — nothing imports it, and the workshop page never touches `glb/`. It keeps describing `glb/`, which is still complete, so it does not go stale.
 - `[x]` **Verification** — `bun run build` clean, **dist 111 MB → 19 MB (83% smaller)**, headless probe still 16/16 GLBs at 200, 0 errors, 0 shader warnings.
+
+---
+
+## Phase 37: Jump Only Fired On A Double Tap `[x]`
+
+- `[x]` **Root cause: a key conflict, not the physics.** `App.vue` bound `Space + Shift` to `togglePause()`, and Shift is also the run key. `setPaused` calls `loop.stop()`, so pressing Space while running did this in one frame: App paused the loop → `MovementSystem` set `airborne = true` → `stepJump` never ran because the loop was stopped → the jump sat **armed but unplayed**. The second Space press unpaused, the loop resumed, and the queued jump finally fired. Hence "jump only works when I double tap".
+- `[x]` **Pause moved to `P`** (Space is now jump unconditionally, Shift or not). HUD hint lists `P pause`.
+- `[x]` **Queued jumps are dropped on pause** — `MovementSystem.cancelJump()` is called from the `setPaused` handler before `loop.stop()`, so a stopped loop can never leave a jump armed to fire on resume.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 105/105 tests. Three new integration tests drive the REAL `keydown` handler through a stubbed `window`: one Space press must leave the ground (rise > 0.2 m), one Space press with Shift held must also jump, and pausing mid-air must clear the armed jump.

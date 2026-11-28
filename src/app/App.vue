@@ -183,7 +183,7 @@ function onKey(e: KeyboardEvent) {
   }
   if (e.code === 'KeyV' && !e.repeat) {
     toggleCamera();
-  } else if (e.code === 'Space' && e.shiftKey) {
+  } else if (e.code === 'KeyP' && !e.repeat) {
     e.preventDefault();
     togglePause();
   }
