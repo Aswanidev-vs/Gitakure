@@ -348,6 +348,13 @@ function apply() {
               </label>
             </div>
             <div class="form-row">
+              <span class="row-label">Show FPS counter</span>
+              <label class="toggle-switch">
+                <input v-model="draft.showFps" type="checkbox" />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+            <div class="form-row">
               <span class="row-label">Always Show Weather</span>
               <label class="toggle-switch">
                 <input v-model="draft.showWeather" type="checkbox" />

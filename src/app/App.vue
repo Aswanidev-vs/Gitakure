@@ -283,6 +283,8 @@ onBeforeUnmount(() => {
       :energy="energy"
       :fishing="fishing"
       :festival="festival"
+      :show-time="settings.showTime"
+      :show-fps="settings.showFps"
       @toggle-camera="toggleCamera"
       @toggle-pause="togglePause"
       @open-settings="showSettings = true"

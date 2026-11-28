@@ -16,6 +16,8 @@ const props = defineProps<{
   energy: number;
   fishing: { phase: string; progress: number };
   festival: string | null;
+  showTime: boolean;
+  showFps: boolean;
 }>()
 
 const emit = defineEmits<{
@@ -99,7 +101,7 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
           <path d="M20 14.5A8 8 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" fill="#cfd8e8" />
         </svg>
         <div class="time-details">
-          <span class="clock-text">{{ formattedTime }}</span>
+          <span v-if="showTime" class="clock-text">{{ formattedTime }}</span>
           <span class="weather-text">{{ weatherLabel }} · {{ seasonLabel }}</span>
           <span class="day-text">Day {{ day }}</span>
         </div>
@@ -125,6 +127,11 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
           <polygon points="50,40 46,47 54,47" fill="#b75e4b" />
         </svg>
       </button>
+
+      <div v-if="showFps" class="fps-readout">
+        <span class="fps-label">fps</span>
+        <span class="fps-value">{{ fps }}</span>
+      </div>
     </div>
 
     <!-- 3. Bottom left: interaction prompt -->
@@ -196,7 +203,8 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
 .time-weather-box,
 .interaction-bubble,
 .hotbar-tray,
-.action-btn {
+.action-btn,
+.fps-readout {
   background: rgba(32, 24, 19, 0.78);
   border: 1px solid rgba(246, 232, 208, 0.26);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 244, 222, 0.08);
@@ -375,6 +383,24 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
 .compass-w { left: 4px; top: 50%; transform: translateY(-50%); }
 
 .minimap-svg { width: 100%; height: 100%; display: block; }
+
+.fps-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  border-radius: 8px;
+  padding: 4px 8px;
+  color: #d7c3a2;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.fps-label { font-weight: 400; }
+
+.fps-value {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
 
 .interaction-bubble {
   pointer-events: auto;
