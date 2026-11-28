@@ -5,6 +5,7 @@ import { VegetationSystem } from './VegetationSystem';
 import { VillageGenerator } from './VillageGenerator';
 import { InstancedProps } from './InstancedProps';
 import { SeasonalParticles } from './SeasonalParticles';
+import { FireflySystem } from '@/game/rendering/FireflySystem';
 import { SeasonalFoliage } from '@/game/systems/SeasonalFoliage';
 import type { SeasonSystem } from '@/game/systems/SeasonSystem';
 import { MAT } from '@/game/procedural/materials';
@@ -27,6 +28,7 @@ export class WorldManager {
   private seasons: SeasonSystem | null = null;
   private seasonal: SeasonalFoliage | null = null;
   private particles: SeasonalParticles | null = null;
+  private fireflies: FireflySystem;
 
   constructor(seed = 1) {
     this.group.name = 'world';
@@ -49,6 +51,9 @@ export class WorldManager {
     this.campfirePosition = village.campfirePosition;
     this.benchPosition = village.benchPosition;
     this.colliders = village.colliders;
+
+    this.fireflies = new FireflySystem(140, 62, seed + 404);
+    this.group.add(this.fireflies.points);
   }
 
   /** Build the async vegetation + instanced prop layers (they load GLB prototypes). */
@@ -92,6 +97,7 @@ export class WorldManager {
     this.water.update(elapsed);
     this.vegetation.update(elapsed); // grass sway
     this.props.update(elapsed); // instanced plant sway
+    this.fireflies.update(elapsed); // ambient golden fireflies
     this.particles?.update(elapsed); // season-driven blossom/leaf/snow drift
     this.seasonal?.update(dt); // foliage colour easing
   }
@@ -103,6 +109,7 @@ export class WorldManager {
     this.seasonal = null;
     this.seasons = null;
 
+    this.fireflies.dispose();
     this.terrain.dispose();
     this.water.dispose();
     this.vegetation.dispose();
