@@ -3,6 +3,7 @@ import { box, taperedCylinder, blob, cone } from '@/game/procedural/geometry';
 import { Rng } from '@/utils/rng';
 import { createAnimeFaceTexture, createFaceCap } from './CharacterFactory';
 import { createContactShadow } from './contactShadow';
+import type { CollisionResolver, CylinderCollider } from '@/game/systems/MovementSystem';
 
 const toon = (color: number) => new THREE.MeshToonMaterial({ color });
 
@@ -67,6 +68,7 @@ export class NPC {
   private isTalking = false;
   private schedule: NPCScheduleEntry[] = [];
   private scheduledPos: THREE.Vector3 | null = null;
+  private readonly nextPosition = new THREE.Vector3();
 
   constructor(params: NPCParams, home: THREE.Vector3) {
     this.name = params.name;
@@ -263,6 +265,23 @@ export class NPC {
     }
   }
 
+  get collisionRadius(): number {
+    return this.role === 'child' ? 0.28 : 0.34;
+  }
+
+  get collisionHeight(): number {
+    return (this.role === 'child' ? 1.38 : 1.75) * this.group.scale.y;
+  }
+
+  get collisionBody(): CylinderCollider {
+    return {
+      x: this.group.position.x,
+      z: this.group.position.z,
+      radius: this.collisionRadius,
+      top: this.group.position.y + this.collisionHeight,
+    };
+  }
+
   /** Pick the scheduled waypoint for a world time fraction (0..1). */
   setWorldTime(t: number): void {
     if (this.schedule.length === 0) return;
@@ -290,7 +309,11 @@ export class NPC {
     return this.getDialogue();
   }
 
-  update(dt: number): void {
+  update(
+    dt: number,
+    collision?: CollisionResolver,
+    dynamicCylinders: readonly CylinderCollider[] = [],
+  ): void {
     if (this.isTalking) {
       this.waitTimer -= dt;
       if (this.waitTimer <= 0) {
@@ -330,7 +353,38 @@ export class NPC {
       return;
     }
     dir.normalize();
-    this.group.position.addScaledVector(dir, this.speed * dt);
+    this.nextPosition.copy(this.group.position).addScaledVector(dir, Math.min(this.speed * dt, dist));
+    collision?.resolvePosition(this.nextPosition, this.collisionRadius, this.collisionHeight, dynamicCylinders);
+
+    // A blocked waypoint should not make a villager phase through the object
+    // or vibrate forever against it. Try a small lateral step first so paths
+    // naturally slide around posts and corners; if both sides are blocked,
+    // pause and choose another wander target on the next cycle.
+    const moved = this.nextPosition.distanceToSquared(this.group.position);
+    const intended = Math.min(this.speed * dt, dist);
+    if (moved < Math.max(0.00001, intended * intended * 0.08)) {
+      const side = new THREE.Vector3(-dir.z, 0, dir.x);
+      const sideStep = Math.min(this.speed * dt, dist * 0.45);
+      const first = this.nextPosition.copy(this.group.position).addScaledVector(side, sideStep);
+      collision?.resolvePosition(first, this.collisionRadius, this.collisionHeight, dynamicCylinders);
+      const firstProgress = first.distanceToSquared(this.target);
+
+      const second = new THREE.Vector3().copy(this.group.position).addScaledVector(side, -sideStep);
+      collision?.resolvePosition(second, this.collisionRadius, this.collisionHeight, dynamicCylinders);
+      const secondProgress = second.distanceToSquared(this.target);
+
+      if (first.distanceToSquared(this.group.position) > 0.00001 && firstProgress <= secondProgress) {
+        this.nextPosition.copy(first);
+      } else if (second.distanceToSquared(this.group.position) > 0.00001) {
+        this.nextPosition.copy(second);
+      } else {
+        this.walking = false;
+        this.waitTimer = this.rng.range(1.5, 3.5);
+        this.animateIdle();
+        return;
+      }
+    }
+    this.group.position.copy(this.nextPosition);
 
     // Smooth turn towards movement direction
     const targetYaw = Math.atan2(dir.x, dir.z);

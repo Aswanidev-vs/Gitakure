@@ -17,7 +17,7 @@ import { WorldManager } from '@/game/world/WorldManager';
 import { Player } from '@/game/entities/Player';
 import { Campfire } from '@/game/entities/Campfire';
 import { NPC, type NPCRole } from '@/game/entities/NPC';
-import { MovementSystem } from '@/game/systems/MovementSystem';
+import { MovementSystem, PLAYER_HEIGHT } from '@/game/systems/MovementSystem';
 import { InteractionSystem } from '@/game/systems/InteractionSystem';
 import { InventorySystem, ITEM_DEFS, ENERGY_BY_ITEM } from '@/game/systems/InventorySystem';
 import { FarmSystem } from '@/game/systems/FarmSystem';
@@ -93,6 +93,9 @@ export class Game {
   private playerState: PlayerState;
   private world: WorldState;
   private running = false;
+  private loadedSavedState = false;
+  private suspendedByPage = false;
+  private manuallyPaused = false;
   private lastInteraction: string | null = null;
   private lastSentPrompt: string | null = null;
   private dragging = false;
@@ -165,6 +168,9 @@ export class Game {
     this.loop.onTick((dt) => this.update(dt));
 
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('blur', this.onPageBlur);
+    window.addEventListener('focus', this.onPageFocus);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
@@ -183,6 +189,7 @@ export class Game {
       if (savedSettings) this.settings = savedSettings;
       const savedState = await gameStateRepo.load();
       if (savedState) {
+        this.loadedSavedState = true;
         this.playerState = savedState.player;
         this.world = savedState.world;
         this.timeSystem.setTime(savedState.world.time);
@@ -223,7 +230,6 @@ export class Game {
     return this.running;
   }
 
-  /** Phase 1 placeholder: ground + one pine to prove the GLB pipeline + camera toggle. */
   private async buildWorld(): Promise<void> {
     const scene = this.sceneManager.scene;
 
@@ -234,18 +240,26 @@ export class Game {
     this.player = new Player();
     scene.add(this.player.group);
 
-    // Place the player on the terrain near the village bench.
+    // New games begin at the village overlook. Saved journeys retain their
+    // exact position so returning to the game feels like continuing a walk.
     const start = this.worldManager.benchPosition;
-    this.playerState.position = [
-      start.x + 2,
-      this.worldManager.heightAt(start.x + 2, start.z + 2),
-      start.z + 2,
-    ];
+    if (!this.loadedSavedState || Math.hypot(this.playerState.position[0], this.playerState.position[2]) < 0.01) {
+      this.playerState.position = [
+        start.x + 2,
+        this.worldManager.heightAt(start.x + 2, start.z + 2),
+        start.z + 2,
+      ];
+    } else {
+      this.playerState.position[1] = this.worldManager.heightAt(this.playerState.position[0], this.playerState.position[2]);
+    }
     this.player.group.position.set(...this.playerState.position);
+    this.syncPlayerVisibility();
+    this.worldManager.update(0, 0, this.playerState.position[0], this.playerState.position[2]);
 
     // Movement system (WASD + collision + terrain-aware).
     this.movement = new MovementSystem(this.worldManager.terrain);
     this.movement.enable();
+    this.movement.setDynamicCylinders(this.worldManager.wilderness.trunks);
     for (const c of this.worldManager.colliders) {
       this.movement.addCollider(c.min, c.max);
     }
@@ -533,6 +547,7 @@ export class Game {
   setMenuMode(isMenu: boolean): void {
     const wasMenu = this.isMenuMode;
     this.isMenuMode = isMenu;
+    this.syncPlayerVisibility();
     const benchPos = this.worldManager.benchPosition;
     if (isMenu) {
       if (!wasMenu) {
@@ -559,8 +574,9 @@ export class Game {
       if (this.player) {
         this.player.stand();
         this.player.setAnim('idle');
-        this.player.group.position.set(benchPos.x, this.worldManager.heightAt(benchPos.x, benchPos.z + 1.6), benchPos.z + 1.6);
-        this.playerState.position = [this.player.group.position.x, this.player.group.position.y, this.player.group.position.z];
+        const [x, , z] = this.playerState.position;
+        this.player.group.position.set(x, this.worldManager.heightAt(x, z), z);
+        this.worldManager.update(this.elapsedTime, 0, x, z);
       }
       this.movement?.enable();
       // Restore gameplay time and apply it immediately (the per-frame update
@@ -572,6 +588,7 @@ export class Game {
       this.sky.setTimeOfDay(this.resumeTime);
       this.clouds.setTimeOfDay(this.resumeTime);
       this.camera.setMode(this.settings.camera.mode);
+      this.syncPlayerVisibility();
       const p = new THREE.Vector3(...this.playerState.position);
       this.camera.snap(p);
     }
@@ -694,7 +711,10 @@ export class Game {
     this.world.weather = this.weatherSystem.current;
 
     // World ambience (water shader, grass sway, instanced props, seasonal drift).
-    this.worldManager.update(this.elapsedTime, dt);
+    if (this.player) {
+      this.worldManager.update(this.elapsedTime, dt, this.player.group.position.x, this.player.group.position.z);
+      this.movement?.setDynamicCylinders(this.worldManager.wilderness.trunks);
+    }
 
     // Season + weather.
     this.seasonSystem.update(dt);
@@ -716,12 +736,14 @@ export class Game {
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
 
     if (this.player && this.movement) {
+      this.syncPlayerVisibility();
       // Energy: exhaustion slows movement; sitting by the fire restores it.
       this.energy.tick(dt, this.movement.isSitting && !this.isMenuMode);
       this.fishing.update(dt);
       this.movement.setSpeedMultiplier(this.energy.exhausted ? 0.5 : 0.85 + this.energy.ratio * 0.15);
       const lookYaw = this.camera.lookYaw;
-      this.movement.update(dt, this.player.group.position, lookYaw);
+      const npcBodies = this.npcs.map((npc) => npc.collisionBody);
+      this.movement.update(dt, this.player.group.position, lookYaw, npcBodies);
       this.playerState.position = [this.player.group.position.x, this.player.group.position.y, this.player.group.position.z];
       this.playerState.rotation =
         this.camera.cameraMode === 'firstPerson'
@@ -757,9 +779,21 @@ export class Game {
     }
 
     // NPCs wander (or follow their daily schedule).
-    for (const npc of this.npcs) {
+    const playerBody = this.player
+      ? {
+          x: this.player.group.position.x,
+          z: this.player.group.position.z,
+          radius: 0.4,
+          top: this.player.group.position.y + PLAYER_HEIGHT,
+        }
+      : undefined;
+    const npcBodies = this.npcs.map((npc) => npc.collisionBody);
+    for (let i = 0; i < this.npcs.length; i++) {
+      const npc = this.npcs[i]!;
       npc.setWorldTime(this.world.time);
-      npc.update(dt);
+      const blockers = npcBodies.filter((_, index) => index !== i);
+      if (playerBody) blockers.push(playerBody);
+      npc.update(dt, this.movement ?? undefined, blockers);
     }
     if (this.farm) this.farm.update(this.world.day + this.world.time, this.world.season);
 
@@ -846,6 +880,7 @@ export class Game {
       case 'setCameraMode':
         this.camera.setMode(cmd.mode);
         this.settings.camera.mode = cmd.mode;
+        this.syncPlayerVisibility();
         break;
       case 'setFollowDistance':
         this.camera.setFollowDistance(cmd.distance);
@@ -861,12 +896,13 @@ export class Game {
         this.audioSystem.setSettings(cmd.settings);
         break;
       case 'setPaused':
+        this.manuallyPaused = cmd.paused;
         if (cmd.paused) {
           // The loop stops here, so an armed jump would never integrate and
           // would fire on the next resume. Drop it instead.
           this.movement?.cancelJump();
           this.loop.stop();
-        } else if (this.running) this.loop.start();
+        } else if (this.running && !this.suspendedByPage) this.loop.start();
         break;
       case 'setReducedMotion':
         this.settings.reducedMotion = cmd.value;
@@ -887,6 +923,11 @@ export class Game {
         break;
       case 'teleport':
         this.playerState.position = [cmd.x, cmd.y, cmd.z];
+        if (this.player) {
+          this.player.group.position.set(cmd.x, this.worldManager.heightAt(cmd.x, cmd.z), cmd.z);
+          this.worldManager.update(this.elapsedTime, 0, cmd.x, cmd.z);
+          this.camera.snap(this.player.group.position);
+        }
         break;
       case 'useItem': {
         const restore = ENERGY_BY_ITEM[cmd.id] ?? 0;
@@ -956,6 +997,14 @@ export class Game {
     }
   }
 
+  private syncPlayerVisibility(): void {
+    if (!this.player) return;
+    // The first-person camera lives inside the avatar. Hide the entire player
+    // subtree in that mode so arms, torso, and accessory meshes never clip
+    // into the view. Menu/third-person retain the full character silhouette.
+    this.player.group.visible = this.isMenuMode || this.camera.cameraMode !== 'firstPerson';
+  }
+
   private async connectGithub(username: string, token?: string): Promise<void> {
     try {
       const { GithubInterpreter } = await import('@/github/interpreter/github-interpreter');
@@ -984,9 +1033,38 @@ export class Game {
     this.composer?.setSize(w, h);
   };
 
+  private onPageBlur = (): void => {
+    this.suspendForPage();
+  };
+
+  private onPageFocus = (): void => {
+    if (!document.hidden) this.resumeFromPage();
+  };
+
+  private onVisibilityChange = (): void => {
+    if (document.hidden) this.suspendForPage();
+    else this.resumeFromPage();
+  };
+
+  private suspendForPage(): void {
+    if (!this.running || this.suspendedByPage) return;
+    this.suspendedByPage = true;
+    this.movement?.cancelJump();
+    this.loop.stop();
+  }
+
+  private resumeFromPage(): void {
+    if (!this.suspendedByPage) return;
+    this.suspendedByPage = false;
+    if (this.running && !this.manuallyPaused) this.loop.start();
+  }
+
   dispose(): void {
     this.stop();
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('blur', this.onPageBlur);
+    window.removeEventListener('focus', this.onPageFocus);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('keydown', this.onInteractKey);
     window.removeEventListener('keydown', this.onGiftKey);
     window.removeEventListener('pointerdown', this.onFirstGesture);

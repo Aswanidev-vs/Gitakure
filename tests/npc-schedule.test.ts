@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import * as THREE from 'three';
+import { TerrainSystem } from '@/game/world/TerrainSystem';
+import { MovementSystem } from '@/game/systems/MovementSystem';
 
 vi.mock('@/game/entities/contactShadow', () => ({
   createContactShadow: () => new THREE.Group(),
@@ -42,5 +44,22 @@ describe('NPC daily schedules', () => {
     for (let i = 0; i < 60; i++) npc.update(0.1);
     expect(npc.group.position.x).toBeGreaterThan(5);
     expect(npc.group.position.z).toBeLessThan(5);
+  });
+
+  it('stops at a solid world collider instead of phasing through it', () => {
+    const npc = new NPC({
+      name: 'Blocked',
+      role: 'maiden',
+      wanderRadius: 3,
+      seed: 8,
+      schedule: [{ start: 0, x: 12, z: 5 }],
+    }, new THREE.Vector3(5, 0, 5));
+    const movement = new MovementSystem(new TerrainSystem({ segments: 24 }));
+    movement.addCollider(new THREE.Vector3(6, 0, -10), new THREE.Vector3(8, 3, 10));
+
+    npc.setWorldTime(0.1);
+    for (let i = 0; i < 100; i++) npc.update(0.1, movement);
+
+    expect(npc.group.position.x).toBeLessThanOrEqual(6 - npc.collisionRadius + 0.001);
   });
 });

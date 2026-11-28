@@ -37,6 +37,15 @@ export interface CylinderCollider {
   top: number;
 }
 
+export interface CollisionResolver {
+  resolvePosition(
+    position: THREE.Vector3,
+    radius: number,
+    actorHeight?: number,
+    extraCylinders?: readonly CylinderCollider[],
+  ): void;
+}
+
 export const PLAYER_HEIGHT = 1.75;
 const GRID_CELL = 8;
 
@@ -52,40 +61,54 @@ export function resolveCollisionsPure(
   radius: number,
   boxes: readonly Collider[],
   cylinders: readonly CylinderCollider[],
+  actorHeight = PLAYER_HEIGHT,
+  extraCylinders: readonly CylinderCollider[] = [],
 ): { x: number; z: number } {
-  const headY = feetY + PLAYER_HEIGHT;
+  const headY = feetY + actorHeight;
 
-  for (const c of boxes) {
-    if (feetY > c.max.y) continue; // standing above it
-    if (c.min.y > headY) continue; // passing underneath
-    if (x > c.min.x - radius && x < c.max.x + radius && z > c.min.z - radius && z < c.max.z + radius) {
-      const dxMin = Math.abs(x - (c.min.x - radius));
-      const dxMax = Math.abs(c.max.x + radius - x);
-      const dzMin = Math.abs(z - (c.min.z - radius));
-      const dzMax = Math.abs(c.max.z + radius - z);
-      const m = Math.min(dxMin, dxMax, dzMin, dzMax);
-      if (m === dxMin) x = c.min.x - radius;
-      else if (m === dxMax) x = c.max.x + radius;
-      else if (m === dzMin) z = c.min.z - radius;
-      else z = c.max.z + radius;
-    }
-  }
+  // A single attempted move can overlap more than one corner/obstacle. A
+  // few cheap passes settle the actor outside all nearby shapes without
+  // introducing a physics engine or changing the deliberately arcade-like
+  // movement feel.
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
 
-  for (const c of cylinders) {
-    if (feetY > c.top) continue;
-    const dx = x - c.x;
-    const dz = z - c.z;
-    const minDist = c.radius + radius;
-    const distSq = dx * dx + dz * dz;
-    if (distSq >= minDist * minDist) continue;
-    const dist = Math.sqrt(distSq);
-    if (dist < 1e-4) {
-      // Dead centre: push out along +X rather than dividing by zero.
-      x = c.x + minDist;
-    } else {
-      x = c.x + (dx / dist) * minDist;
-      z = c.z + (dz / dist) * minDist;
+    for (const c of boxes) {
+      if (feetY > c.max.y) continue; // standing above it
+      if (c.min.y > headY) continue; // passing underneath
+      if (x > c.min.x - radius && x < c.max.x + radius && z > c.min.z - radius && z < c.max.z + radius) {
+        const dxMin = Math.abs(x - (c.min.x - radius));
+        const dxMax = Math.abs(c.max.x + radius - x);
+        const dzMin = Math.abs(z - (c.min.z - radius));
+        const dzMax = Math.abs(c.max.z + radius - z);
+        const m = Math.min(dxMin, dxMax, dzMin, dzMax);
+        if (m === dxMin) x = c.min.x - radius;
+        else if (m === dxMax) x = c.max.x + radius;
+        else if (m === dzMin) z = c.min.z - radius;
+        else z = c.max.z + radius;
+        changed = true;
+      }
     }
+
+    for (const c of [...cylinders, ...extraCylinders]) {
+      if (feetY > c.top) continue;
+      const dx = x - c.x;
+      const dz = z - c.z;
+      const minDist = c.radius + radius;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= minDist * minDist) continue;
+      const dist = Math.sqrt(distSq);
+      if (dist < 1e-4) {
+        // Dead centre: push out along +X rather than dividing by zero.
+        x = c.x + minDist;
+      } else {
+        x = c.x + (dx / dist) * minDist;
+        z = c.z + (dz / dist) * minDist;
+      }
+      changed = true;
+    }
+
+    if (!changed) break;
   }
 
   return { x, z };
@@ -140,13 +163,14 @@ export function moveInputToDir(ix: number, iz: number, cameraYaw: number): { x: 
   };
 }
 
-export class MovementSystem {
+export class MovementSystem implements CollisionResolver {
   private velocity = new THREE.Vector3();
   private moveDir = new THREE.Vector3();
   private targetSpeed = 0;
   private keys = new Set<string>();
   private colliders: Collider[] = [];
   private cylinders: CylinderCollider[] = [];
+  private dynamicCylinders: readonly CylinderCollider[] = [];
   private grid = new Map<string, Collider[]>();
   private gridDirty = true;
   private enabled = false;
@@ -167,6 +191,11 @@ export class MovementSystem {
 
   addCylinder(x: number, z: number, radius: number, top: number): void {
     this.cylinders.push({ x, z, radius, top });
+  }
+
+  /** Replace streamed/actor blockers without rebuilding the static world grid. */
+  setDynamicCylinders(cylinders: readonly CylinderCollider[]): void {
+    this.dynamicCylinders = cylinders;
   }
 
   clearColliders(): void {
@@ -258,7 +287,12 @@ export class MovementSystem {
     return codes.some((c) => this.keys.has(c));
   }
 
-  update(dt: number, position: THREE.Vector3, cameraYaw = 0): void {
+  update(
+    dt: number,
+    position: THREE.Vector3,
+    cameraYaw = 0,
+    extraCylinders: readonly CylinderCollider[] = [],
+  ): void {
     if (!this.enabled) return;
 
     // Input → desired direction, relative to the camera's look yaw so that
@@ -284,16 +318,18 @@ export class MovementSystem {
     }
 
     // Integrate horizontal velocity.
-    const step = this.targetSpeed * dt;
-    const nextX = position.x + this.moveDir.x * step;
-    const nextZ = position.z + this.moveDir.z * step;
-
-    // Collision: resolved against the local grid cell, ignoring obstacles the
-    // player can pass over or under.
-    const resolved = this.resolveCollisions(nextX, nextZ, position.y);
-
-    position.x = resolved.x;
-    position.z = resolved.z;
+    // Substep long frames so a temporary tab stall or a fast run cannot jump
+    // through a thin post/tree between collision samples.
+    const distance = this.targetSpeed * dt;
+    const substeps = Math.max(1, Math.ceil(distance / Math.max(0.08, this.cfg.radius * 0.5)));
+    const subStep = distance / substeps;
+    for (let i = 0; i < substeps; i++) {
+      const nextX = position.x + this.moveDir.x * subStep;
+      const nextZ = position.z + this.moveDir.z * subStep;
+      const resolved = this.resolveCollisions(nextX, nextZ, position.y, this.cfg.radius, PLAYER_HEIGHT, extraCylinders);
+      position.x = resolved.x;
+      position.z = resolved.z;
+    }
     // Vertical: a ballistic hop layered on top of the terrain sample, so the
     // ground still drives the base height and landing is automatic.
     stepJump(this.jump, dt);
@@ -302,10 +338,31 @@ export class MovementSystem {
     this.velocity.set(this.moveDir.x * this.targetSpeed, 0, this.moveDir.z * this.targetSpeed);
   }
 
-  private resolveCollisions(toX: number, toZ: number, feetY: number): { x: number; z: number } {
+  /** Resolve an arbitrary upright actor against the same world blockers. */
+  resolvePosition(
+    position: THREE.Vector3,
+    radius: number,
+    actorHeight = PLAYER_HEIGHT,
+    extraCylinders: readonly CylinderCollider[] = [],
+  ): void {
+    const resolved = this.resolveCollisions(position.x, position.z, position.y, radius, actorHeight, extraCylinders);
+    position.x = resolved.x;
+    position.z = resolved.z;
+  }
+
+  private resolveCollisions(
+    toX: number,
+    toZ: number,
+    feetY: number,
+    radius = this.cfg.radius,
+    actorHeight = PLAYER_HEIGHT,
+    extraCylinders: readonly CylinderCollider[] = [],
+  ): { x: number; z: number } {
     if (this.gridDirty) this.rebuildGrid();
-    const boxes = this.nearBy(toX, toZ, this.cfg.radius);
-    return resolveCollisionsPure(toX, toZ, feetY, this.cfg.radius, boxes, this.cylinders);
+    const boxes = this.nearBy(toX, toZ, radius);
+    const dynamic = this.dynamicCylinders;
+    const cylinders = dynamic.length > 0 ? [...this.cylinders, ...dynamic] : this.cylinders;
+    return resolveCollisionsPure(toX, toZ, feetY, radius, boxes, cylinders, actorHeight, extraCylinders);
   }
 
   /** Uniform XZ hash so per-frame collision is O(cell) instead of O(all colliders). */

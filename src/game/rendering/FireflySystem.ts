@@ -43,7 +43,7 @@ export class FireflySystem {
 
     this.texture = this.createGlowTexture();
     const mat = new THREE.PointsMaterial({
-      size: 0.32,
+      size: 0.46,
       map: this.texture,
       color: 0xffe484,
       transparent: true,
@@ -54,6 +54,10 @@ export class FireflySystem {
 
     this.points = new THREE.Points(geo, mat);
     this.points.name = 'fireflies';
+    // The swarm is authored around the village rather than the origin of the
+    // camera, so use its explicit world bounds instead of dropping it during
+    // frustum checks as the player walks toward the valley edge.
+    this.points.frustumCulled = false;
   }
 
   private createGlowTexture(): THREE.CanvasTexture {

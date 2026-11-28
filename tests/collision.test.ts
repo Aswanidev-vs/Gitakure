@@ -51,6 +51,15 @@ describe('resolveCollisionsPure', () => {
     expect(Number.isFinite(out.z)).toBe(true);
     expect(Math.hypot(out.x - 5, out.z - 5)).toBeCloseTo(0.7, 5);
   });
+
+  it('resolves dynamic actor blockers with the actor height supplied by the caller', () => {
+    const npc = { x: 0, z: 0, radius: 0.34, top: 1.4 };
+    const blocked = resolveCollisionsPure(0.1, 0, 0, R, [], [], 1.75, [npc]);
+    expect(Math.hypot(blocked.x, blocked.z)).toBeCloseTo(0.74, 5);
+
+    const overhead = resolveCollisionsPure(0.1, 0, 0, R, [], [], 1.75, [{ ...npc, top: -0.1 }]);
+    expect(overhead).toEqual({ x: 0.1, z: 0 });
+  });
 });
 
 describe('Village collision detection', () => {

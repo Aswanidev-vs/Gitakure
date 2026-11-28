@@ -56,6 +56,7 @@ const dialogueText = ref('');
 
 const started = ref(false);
 const hasSave = ref(false);
+const gameError = ref<string | null>(null);
 
 const offSnapshot = gameBridge.on('snapshot', (e) => {
   fps.value = e.snapshot.fps;
@@ -116,6 +117,14 @@ async function startGame(fresh: boolean) {
   if (fresh) {
     try {
       await gameStateRepo.save({ position: [0, 0, 0], rotation: 0 }, { time: 0.725, day: 1, season: 'spring', weather: 'clear' });
+      // The engine is already alive behind the menu. Recreate it after writing
+      // the fresh save so a new journey cannot inherit the old in-memory run.
+      if (game.value && container.value) {
+        game.value.dispose();
+        const nextGame = new Game(container.value, settings);
+        game.value = nextGame;
+        await nextGame.start();
+      }
     } catch {
       // ignore
     }
@@ -214,9 +223,15 @@ onMounted(async () => {
   // Boot Three.js 3D engine immediately on page load in menu mode
   await nextTick();
   if (container.value && !game.value) {
-    const g = new Game(container.value, settings);
-    game.value = g;
-    void g.start();
+    try {
+      const g = new Game(container.value, settings);
+      game.value = g;
+      await g.start();
+    } catch {
+      game.value?.dispose();
+      game.value = null;
+      gameError.value = 'Gitakure needs WebGL enabled to open its living countryside.';
+    }
   }
 });
 
@@ -239,6 +254,11 @@ onBeforeUnmount(() => {
 <template>
   <div class="gitakure-root">
     <div ref="container" class="game-canvas"></div>
+
+    <div v-if="gameError" class="game-error" role="alert">
+      <strong>The countryside could not open</strong>
+      <span>{{ gameError }}</span>
+    </div>
 
     <MainMenu
       v-if="!started"
@@ -349,6 +369,22 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
 }
+.game-error {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  gap: 8px;
+  width: min(420px, calc(100% - 32px));
+  padding: 24px;
+  border: 1px solid rgba(223, 207, 184, 0.75);
+  border-radius: 8px;
+  background: rgba(43, 33, 26, 0.94);
+  color: #f6eee2;
+  line-height: 1.5;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
+}
+.game-error span { color: #d8d2bd; }
 .hud {
   position: absolute;
   top: 0;

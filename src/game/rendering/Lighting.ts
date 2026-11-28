@@ -100,14 +100,16 @@ export class Lighting {
       this.fill.color.setHex(0x8a6f9a);
       this.fill.intensity = 0.3;
     } else {
-      // Night: serene moonlight
-      this.sun.color.setHex(0x7da4e8);
-      this.sun.intensity = 0.4;
-      this.hemi.intensity = 0.35;
-      this.hemi.color.setHex(0x223355);
-      this.hemi.groundColor.setHex(0x111c22);
-      this.fill.color.setHex(0x4a6a9a);
-      this.fill.intensity = 0.18;
+      // Night: readable moonlight. Keep the blue-hour mood, but lift the
+      // ground and foliage enough that the world remains navigable instead of
+      // collapsing into black silhouettes.
+      this.sun.color.setHex(0x9bbcff);
+      this.sun.intensity = 0.72;
+      this.hemi.intensity = 0.58;
+      this.hemi.color.setHex(0x6079ab);
+      this.hemi.groundColor.setHex(0x293b40);
+      this.fill.color.setHex(0x7894c2);
+      this.fill.intensity = 0.3;
     }
   }
 

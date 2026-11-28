@@ -69,10 +69,12 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
       </div>
       <div class="vitals-column">
         <div class="vital-row">
+          <span class="vital-label">life</span>
           <span class="vital-mark hp-mark" aria-hidden="true"></span>
           <div class="vital-bar-track"><div class="vital-bar-fill hp-fill" style="width: 100%;"></div></div>
         </div>
         <div class="vital-row">
+          <span class="vital-label">energy</span>
           <span class="vital-mark sp-mark" aria-hidden="true"></span>
           <div class="vital-bar-track"><div class="vital-bar-fill sp-fill" :style="{ width: energyPercent + '%' }"></div></div>
         </div>
@@ -104,7 +106,7 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
       </div>
 
       <!-- Circular compass minimap -->
-      <div class="circular-minimap" title="Open world map" @click="emit('openMap')">
+      <button class="circular-minimap" type="button" title="Open world map" @click="emit('openMap')">
         <span class="compass compass-n">N</span>
         <span class="compass compass-e">E</span>
         <span class="compass compass-s">S</span>
@@ -122,7 +124,7 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
           <circle cx="50" cy="50" r="5" fill="#fffaf0" stroke="#b75e4b" stroke-width="2.5" />
           <polygon points="50,40 46,47 54,47" fill="#b75e4b" />
         </svg>
-      </div>
+      </button>
     </div>
 
     <!-- 3. Bottom left: interaction prompt -->
@@ -137,7 +139,7 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
       <div class="fishing-track"><div class="fishing-fill" :style="{ width: fishing.progress * 100 + '%' }"></div></div>
     </div>
 
-    <div class="controls-hint" aria-hidden="true">WASD move · Shift run · Space jump · F interact · G gift · I bag · B shop · C cook · K skills · J journal · M map · P pause</div>
+    <div class="controls-hint" aria-hidden="true">WASD move · Shift run · Space jump · F interact · I bag · M map · P pause</div>
 
     <!-- 4. Bottom center: hotbar -->
     <div class="hotbar-tray">
@@ -159,7 +161,7 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
           <circle cx="12" cy="12" r="9" />
           <path d="m15 9-2 4-4 2 2-4 4-2Z" />
         </svg>
-        <span>Journal</span>
+        <span>Map</span>
       </button>
       <button class="action-btn" type="button" title="Inventory (Tab)" @click="emit('openInventory')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -254,7 +256,15 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
 .vital-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+}
+
+.vital-label {
+  width: 36px;
+  color: rgba(248, 237, 218, 0.68);
+  font-size: 9px;
+  line-height: 1;
+  text-transform: lowercase;
 }
 
 .vital-mark {
@@ -337,10 +347,18 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
   cursor: pointer;
   overflow: hidden;
+  padding: 0;
+  appearance: none;
+  font: inherit;
   transition: transform 0.2s ease;
 }
 
 .circular-minimap:hover { transform: scale(1.05); }
+.circular-minimap:focus-visible,
+.action-btn:focus-visible {
+  outline: 2px solid #d6923e;
+  outline-offset: 2px;
+}
 
 .compass {
   position: absolute;
@@ -377,10 +395,13 @@ const hotbar: { kind: InventoryIcon; label: string }[] = [
   left: 50%;
   bottom: 4px;
   transform: translateX(-50%);
+  max-width: calc(100% - 32px);
   color: rgba(255, 250, 238, 0.7);
   font-size: 11px;
   letter-spacing: 0.02em;
-  white-space: nowrap;
+  line-height: 1.35;
+  text-align: center;
+  white-space: normal;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 

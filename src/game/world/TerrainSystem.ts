@@ -2,6 +2,20 @@ import * as THREE from 'three';
 import { fbm2, clamp, lerp } from '@/utils/math';
 import { Rng } from '@/utils/rng';
 
+const GROUND_PALETTE = {
+  grassSun: new THREE.Color(0x6b8e3d),
+  grassMid: new THREE.Color(0x587a30),
+  grassShade: new THREE.Color(0x436129),
+  pathDirt: new THREE.Color(0xc89d6c),
+  pathEdge: new THREE.Color(0x9e7850),
+  paddyShoot: new THREE.Color(0x79bc49),
+  paddyMud: new THREE.Color(0x513d2b),
+  sand: new THREE.Color(0xd2bc91),
+  rock: new THREE.Color(0x7a766e),
+  rockMoss: new THREE.Color(0x4e6338),
+  clearing: new THREE.Color(0x8a6842),
+};
+
 // Procedural terrain heightfield: gentle hills, a river channel carved
 // through the middle, and a raised village plateau. Provides a
 // `heightAt(x,z)` sampler used by every world system to place objects
@@ -17,8 +31,10 @@ export interface TerrainOptions {
 }
 
 export const DEFAULT_TERRAIN: TerrainOptions = {
-  size: 140,
-  segments: 128,
+  // The village stays inside a generous home region. The wilderness streamer
+  // takes over beyond this square so the player never reaches a visible seam.
+  size: 256,
+  segments: 192,
   seed: 1,
   riverHalfWidth: 7,
   riverDepth: 2.8,
@@ -89,13 +105,16 @@ export class TerrainSystem {
 
   /** Terrain character at a point, used for biome-aware scatter/painting. */
   biomeAt(x: number, z: number): 'meadow' | 'grove' | 'terrace' {
-    if (x < -10 && z > -15 && z < 45) return 'terrace';
+    if (x < -10 && x > -54 && z > -15 && z < 45) return 'terrace';
     return fbm2(x * 0.018 + 31, z * 0.018 + 17, 2, this.opts.seed + 41) > 0.54 ? 'grove' : 'meadow';
   }
 
   /** Height of the ground at world (x,z). */
   heightAt(x: number, z: number): number {
     const { size, segments } = this.opts;
+    if (x < -size / 2 || x > size / 2 || z < -size / 2 || z > size / 2) {
+      return this.sampleHeight(x, z);
+    }
     // Convert world coords to grid coords.
     const gx = clamp(((x + size / 2) / size) * segments, 0, segments);
     const gz = clamp(((z + size / 2) / size) * segments, 0, segments);
@@ -122,7 +141,7 @@ export class TerrainSystem {
 
     // Distant perimeter rises into dramatic hills.
     const distFromCenter = Math.sqrt(x * x + z * z);
-    const perimeterLift = Math.max(0, (distFromCenter - size * 0.35) / (size * 0.25));
+    const perimeterLift = clamp((distFromCenter - size * 0.35) / (size * 0.25), 0, 1.35);
     h += perimeterLift * perimeterLift * 9;
 
     // Flatten toward a gentle valley floor near the river and village.
@@ -138,7 +157,7 @@ export class TerrainSystem {
     }
 
     // Terraced stepped hillsides for rice paddies on the southwest flank.
-    if (x < -10 && z > -15 && z < 45) {
+    if (x < -10 && x > -54 && z > -15 && z < 45) {
       const terraceHeight = 0.85;
       const stepped = Math.floor(h / terraceHeight) * terraceHeight;
       const blend = clamp((h - stepped) / terraceHeight, 0, 1);
@@ -200,6 +219,51 @@ export class TerrainSystem {
     return THREE.MathUtils.smoothstep(dist, 2.2, 3.8);
   }
 
+  /**
+   * Ground tint shared by the fixed home mesh and streamed wilderness tiles.
+   * Keeping this sampler deterministic makes chunk seams read as one landscape.
+   */
+  groundColorAt(x: number, z: number, h = this.heightAt(x, z), target = new THREE.Color()): THREE.Color {
+    const color = target;
+    const slope = this.slopeAt(x, z);
+    const roadW = this.roadWeightAt(x, z);
+    const bankDist = Math.abs(x - this.riverCenterAt(z));
+    const clearingDist = Math.min(
+      Math.hypot(x - 6, z + 2),
+      Math.hypot(x - 8.5, z + 1),
+    );
+
+    if (h < -0.55) {
+      color.copy(GROUND_PALETTE.sand).lerp(GROUND_PALETTE.pathEdge, 0.3);
+    } else if (slope > 0.72) {
+      const moss = clamp((fbm2(x * 0.11, z * 0.11, 2, this.opts.seed + 5) - 0.45) * 2, 0, 0.6);
+      color.copy(GROUND_PALETTE.rock).lerp(GROUND_PALETTE.rockMoss, moss);
+    } else if (clearingDist < 2.1) {
+      const edge = clearingDist / 2.1;
+      color.copy(GROUND_PALETTE.clearing).lerp(GROUND_PALETTE.pathDirt, (Math.sin(x * 2.4 + z * 1.7) + 1) * 0.18);
+      if (edge > 0.7) color.lerp(GROUND_PALETTE.grassMid, (edge - 0.7) / 0.3);
+    } else if (roadW < 0.85) {
+      const centerMix = clamp(this.roadDistanceAt(x, z) / 3.4, 0, 1);
+      color.copy(GROUND_PALETTE.pathDirt).lerp(GROUND_PALETTE.pathEdge, centerMix * 0.85);
+      if (roadW > 0) color.lerp(GROUND_PALETTE.grassMid, roadW);
+    } else if (x < -10 && x > -54 && z > -15 && z < 45 && h > 0.2 && h < 6.5) {
+      const stepFrac = (h % 0.85) / 0.85;
+      color.copy(stepFrac < 0.2 || stepFrac > 0.85 ? GROUND_PALETTE.paddyMud : GROUND_PALETTE.paddyShoot);
+    } else if (bankDist < this.opts.riverHalfWidth + 0.25 && h < 0.05) {
+      color.copy(GROUND_PALETTE.sand);
+    } else if (bankDist < this.opts.riverHalfWidth + 1.2) {
+      color.copy(GROUND_PALETTE.grassMid).lerp(GROUND_PALETTE.pathDirt, 0.18);
+    } else {
+      const n = fbm2(x * 0.08, z * 0.08, 2, this.opts.seed);
+      color.copy(n > 0.6 ? GROUND_PALETTE.grassSun : n < 0.4 ? GROUND_PALETTE.grassShade : GROUND_PALETTE.grassMid);
+      const biome = this.biomeAt(x, z);
+      if (biome === 'grove') color.lerp(GROUND_PALETTE.grassShade, 0.35);
+      else if (biome === 'terrace') color.lerp(GROUND_PALETTE.paddyShoot, 0.18);
+    }
+
+    return color.multiplyScalar(0.94 + ((Math.sin(x * 12.3 + z * 7.1) + 1) * 0.05));
+  }
+
   /** Centerline X of the carved river channel at a given Z (kept in sync with WaterSystem). */
   riverCenterAt(z: number): number {
     return Math.sin(z * 0.045) * 7.5;
@@ -253,7 +317,7 @@ export class TerrainSystem {
         const centerMix = clamp(this.roadDistanceAt(x, z) / 3.4, 0, 1);
         tmp.copy(pathDirt).lerp(pathEdge, centerMix * 0.85);
         if (roadW > 0) tmp.lerp(grassMid, roadW);
-      } else if (x < -10 && z > -15 && z < 45 && h > 0.2 && h < 6.5) {
+      } else if (x < -10 && x > -54 && z > -15 && z < 45 && h > 0.2 && h < 6.5) {
         // Rice terrace area: step floors are bright green, rims are darker mud
         const stepFrac = (h % 0.85) / 0.85;
         if (stepFrac < 0.2 || stepFrac > 0.85) {
@@ -295,7 +359,7 @@ export class TerrainSystem {
   /** Generate distant mountain ridge silhouettes for Ghibli background depth */
   private createMountainBackdrop(): THREE.Mesh {
     const segments = 64;
-    const radius = 150;
+    const radius = 300;
     const geo = new THREE.CylinderGeometry(radius, radius + 20, 34, segments, 4, true);
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
@@ -342,7 +406,7 @@ export class TerrainSystem {
     return Math.abs(x - this.riverCenterAt(z)) < this.opts.riverHalfWidth + pad;
   }
 
-  private slopeAt(x: number, z: number): number {
+  slopeAt(x: number, z: number): number {
     const e = 0.5;
     const hL = this.sampleHeight(x - e, z);
     const hR = this.sampleHeight(x + e, z);

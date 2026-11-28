@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { TerrainSystem } from '@/game/world/TerrainSystem';
+import { WildernessSystem } from '@/game/world/WildernessSystem';
 
 describe('TerrainSystem biome and generation', () => {
   const terrain = new TerrainSystem({ segments: 64 });
@@ -21,5 +22,31 @@ describe('TerrainSystem biome and generation', () => {
   it('keeps roads and river centre in sync', () => {
     expect(terrain.riverCenterAt(0)).toBeCloseTo(0, 5);
     expect(terrain.roadWeightAt(0, 0)).toBeLessThan(terrain.roadWeightAt(40, 40));
+  });
+
+  it('continues height sampling beyond the home region', () => {
+    const edge = terrain.heightAt(128, 4);
+    const beyond = terrain.heightAt(160, 4);
+    expect(Number.isFinite(beyond)).toBe(true);
+    expect(Math.abs(beyond - edge)).toBeLessThan(12);
+  });
+
+  it('streams and reuses deterministic wilderness chunks', () => {
+    const wilderness = new WildernessSystem(terrain);
+    wilderness.update(0, 0);
+    expect(wilderness.loadedChunkCount).toBe(0);
+    wilderness.update(-129, 0);
+    const negativeEdgeCount = wilderness.loadedChunkCount;
+    wilderness.update(-129.25, 0);
+    expect(wilderness.loadedChunkCount).toBe(negativeEdgeCount);
+    expect(negativeEdgeCount).toBeGreaterThan(0);
+    wilderness.update(120, 0);
+    const firstCount = wilderness.loadedChunkCount;
+    wilderness.update(120.25, 0);
+    expect(wilderness.loadedChunkCount).toBe(firstCount);
+    expect(firstCount).toBeGreaterThan(0);
+    wilderness.update(170, 0);
+    expect(wilderness.loadedChunkCount).toBeGreaterThan(0);
+    wilderness.dispose();
   });
 });

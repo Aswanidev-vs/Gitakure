@@ -43,10 +43,10 @@ export class VegetationSystem {
     const rng = new Rng(this.terrain.opts.seed + 999);
 
     // 1. DENSE INSTANCED MEADOW GRASS (1 draw call)
-    this.buildInstancedGrass(rng, 4200);
+    this.buildInstancedGrass(rng, 6000);
 
     // 2. DENSE INSTANCED WILDFLOWERS (1 draw call)
-    this.buildInstancedFlowers(rng, 640);
+    this.buildInstancedFlowers(rng, 900);
 
     // 3. HERO SAKURA BLOSSOMS (Japanese village & riverside vista)
     // Iconic large riverside sakura framing the village street.
@@ -183,7 +183,7 @@ export class VegetationSystem {
     // §9: a tasteful handful of the shipped GLB props near roads/banks/foundations.
     await this.buildGlbScatter(rng);
 
-    this.loaded = this.group.children.length + 4200 + 640;
+    this.loaded = this.group.children.length + 6000 + 900;
     return { group: this.group, instanceCount: this.loaded };
   }
 
@@ -195,7 +195,7 @@ export class VegetationSystem {
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 + rng.range(-0.2, 0.2);
       const r = 0.08 + rng.next() * 0.08;
-      const h = 0.17 + rng.next() * 0.18;
+      const h = 0.22 + rng.next() * 0.22;
       const blade = cone(0.026, h, 3);
       transform(blade, { rotZ: rng.range(-0.35, 0.35), x: Math.cos(a) * r, z: Math.sin(a) * r });
       parts.push({ geometry: blade, color: colors[i % colors.length]! });
