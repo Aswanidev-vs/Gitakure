@@ -27,8 +27,7 @@ export class VegetationSystem {
   private instancedMeshes: THREE.InstancedMesh[] = [];
   private ownedMaterials: THREE.Material[] = [];
   private grassTime = { value: 0 };
-  private petalTime = { value: 0 };
-  private petalPoints: THREE.Points | null = null;
+  private grassSwayMaterial: THREE.MeshStandardMaterial | null = null;
   private glbGroup = new THREE.Group();
 
   constructor(private terrain: TerrainSystem) {
@@ -46,9 +45,6 @@ export class VegetationSystem {
 
     // 2. DENSE INSTANCED WILDFLOWERS (1 draw call)
     this.buildInstancedFlowers(rng, 640);
-
-    // 2b. GENTLE FALLING SAKURA PETALS (GPU points, updated via uTime).
-    this.buildFallingPetals(rng, 520);
 
     // 3. HERO SAKURA BLOSSOMS (Japanese village & riverside vista)
     // Iconic large riverside sakura framing the village street.
@@ -214,6 +210,7 @@ export class VegetationSystem {
     };
     mat.customProgramCacheKey = () => 'grass-wind';
     this.ownedMaterials.push(mat);
+    this.grassSwayMaterial = mat;
 
     // Only plant where the terrain splat says "grass" and above water —
     // never on the dirt road or in the stream (spec §8.4).
@@ -332,83 +329,6 @@ export class VegetationSystem {
     }
   }
 
-  /** GPU points drifting down and diagonally beneath the sakura canopies. */
-  private buildFallingPetals(rng: Rng, count: number): void {
-    const positions = new Float32Array(count * 3);
-    const phase = new Float32Array(count);
-    const speed = new Float32Array(count);
-    const size = new Float32Array(count);
-    const tint = new Float32Array(count);
-    const anchors = [[22, -10], [-18, -26], [16, -32], [-13, -4]] as const;
-
-    for (let i = 0; i < count; i++) {
-      const a = anchors[i % anchors.length]!;
-      const px = a[0] + rng.range(-7, 7);
-      const pz = a[1] + rng.range(-7, 7);
-      positions[i * 3] = px;
-      positions[i * 3 + 1] = this.terrain.heightAt(px, pz) + rng.range(3.2, 6.8);
-      positions[i * 3 + 2] = pz;
-      phase[i] = rng.range(0, 100);
-      speed[i] = rng.range(0.45, 0.95);
-      size[i] = rng.range(2.5, 5.5);
-      tint[i] = rng.next();
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
-    geo.setAttribute('aSpeed', new THREE.BufferAttribute(speed, 1));
-    geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
-    geo.setAttribute('aTint', new THREE.BufferAttribute(tint, 1));
-
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.petalTime },
-      vertexShader: /* glsl */ `
-        uniform float uTime;
-        attribute float aPhase;
-        attribute float aSpeed;
-        attribute float aSize;
-        attribute float aTint;
-        varying float vTint;
-        varying float vFade;
-        void main() {
-          float t = uTime * aSpeed + aPhase;
-          float fall = mod(t, 6.0);
-          vec3 p = position;
-          p.y -= fall * 0.55;
-          p.x += sin(t * 0.9) * 0.7 + mod(t, 4.0) * 0.12;
-          p.z += cos(t * 0.7) * 0.45;
-          vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = aSize * (60.0 / max(1.0, -mv.z));
-          gl_Position = projectionMatrix * mv;
-          vTint = aTint;
-          vFade = smoothstep(0.0, 0.6, fall) * (1.0 - smoothstep(4.6, 6.0, fall));
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        varying float vTint;
-        varying float vFade;
-        void main() {
-          vec2 c = gl_PointCoord - 0.5;
-          float d = length(vec2(c.x * 1.4, c.y));
-          float a = smoothstep(0.5, 0.12, d) * vFade;
-          if (a < 0.01) discard;
-          vec3 col = mix(vec3(1.0, 0.72, 0.82), vec3(0.72, 0.29, 0.38), vTint);
-          gl_FragColor = vec4(col, a * 0.85);
-        }
-      `,
-      transparent: true,
-      depthWrite: false,
-    });
-
-    const pts = new THREE.Points(geo, mat);
-    pts.name = 'falling-sakura-petals';
-    pts.frustumCulled = false; // petals wander outside the source bounds
-    this.petalPoints = pts;
-    this.ownedMaterials.push(mat);
-    this.group.add(pts);
-  }
-
   /** §9: sprinkle a few shipped GLB props near banks, road edges and foundations. */
   private async buildGlbScatter(rng: Rng): Promise<void> {
     type Spot = { x: number; z: number; height?: number; yOffset?: number };
@@ -416,19 +336,13 @@ export class VegetationSystem {
       x: this.terrain.riverCenterAt(z) + side * (this.terrain.opts.riverHalfWidth + 0.6),
       z,
     });
+    // Only the prototypes InstancedProps does not cover live here; pebbles,
+    // pines and the tree species are instanced by that system instead.
     const specs: Array<{ url: string; height: number; spots: Spot[] }> = [
       {
         url: '/glb/Rock%20Medium.glb',
         height: 0.8,
         spots: [bank(14, 1), bank(6, -1), bank(-2, 1), bank(-12, -1), bank(-24, 1)],
-      },
-      {
-        url: '/glb/Pebble%20Round.glb',
-        height: 0.22,
-        spots: [
-          { x: 2, z: 14 }, { x: -2.5, z: -6 }, { x: -3.5, z: -28 },
-          { x: 8, z: 4 }, { x: 15, z: -1 },
-        ],
       },
       {
         url: '/glb/Bush%20with%20Flowers.glb',
@@ -442,13 +356,6 @@ export class VegetationSystem {
         height: 0.45,
         spots: [
           { x: -2.5, z: -35 }, { x: 3, z: -35 }, { x: 20, z: -2 }, { x: 16.5, z: -4 },
-        ],
-      },
-      {
-        url: '/glb/Pine.glb',
-        height: 6,
-        spots: [
-          { x: 34, z: 10 }, { x: -34, z: -18 }, { x: 30, z: -36 },
         ],
       },
     ];
@@ -478,10 +385,14 @@ export class VegetationSystem {
     }));
   }
 
-  /** Advance grass-wind and petal-drift shaders (called from WorldManager.update). */
+  /** Advance the grass-wind shader (called from WorldManager.update). */
   update(elapsed: number): void {
     this.grassTime.value = elapsed;
-    this.petalTime.value = elapsed;
+  }
+
+  /** The instanced grass material, so the seasonal tint can register against it. */
+  get grassMaterial(): THREE.MeshStandardMaterial | null {
+    return this.grassSwayMaterial;
   }
 
   get count(): number {
@@ -493,10 +404,6 @@ export class VegetationSystem {
     this.group.remove(this.glbGroup);
     this.glbGroup.clear();
 
-    if (this.petalPoints) {
-      this.petalPoints.geometry.dispose();
-      this.petalPoints = null;
-    }
     for (const m of this.ownedMaterials) m.dispose();
     this.ownedMaterials = [];
 

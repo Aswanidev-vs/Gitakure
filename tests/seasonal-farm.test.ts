@@ -5,9 +5,10 @@ vi.mock('@/game/procedural/geometry', () => ({
   cone: () => new THREE.ConeGeometry(1, 1, 3),
   blob: () => new THREE.SphereGeometry(1, 4, 3),
 }));
-vi.mock('@/game/procedural/materials', () => ({
-  MAT: { dirt: () => ({}), woodDark: () => ({}), leafMid: () => ({}), flowerPink: () => ({}) },
-}));
+vi.mock('@/game/procedural/materials', () => {
+  const stub = () => new THREE.MeshToonMaterial();
+  return { MAT: { dirt: stub, woodDark: stub, leafMid: stub, flowerPink: stub } };
+});
 
 const { FarmSystem } = await import('@/game/systems/FarmSystem');
 

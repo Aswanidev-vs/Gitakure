@@ -1,0 +1,355 @@
+import * as THREE from 'three';
+import type { TerrainSystem } from '@/game/world/TerrainSystem';
+import { loadModel } from '@/game/assets/AssetManager';
+import type { LoadedModel } from '@/game/assets/AssetManager';
+import { Rng } from '@/utils/rng';
+
+// §9: the shipped CC0 Quaternius nature GLBs, scattered across the world and
+// drawn as one InstancedMesh per GLB sub-mesh (shared cached geometry, one
+// draw call per sub-mesh regardless of instance count).
+//
+// Only single-object GLBs are used here. The "…Trees.glb"/"Bushes.glb" packs are
+// variant sheets: five separately-transformed trees laid out tens of metres
+// apart in one scene, so instancing one would stamp the whole formation down
+// again at every point. `Pine.glb`, `Tree.glb`, `Twisted Tree.glb` and
+// `Bush.glb` are the single-object files.
+
+export interface InstancedPropsResult {
+  group: THREE.Group;
+  instanceCount: number;
+  drawCalls: number;
+}
+
+type Zone = 'edge' | 'margin' | 'border' | 'pad' | 'ring';
+
+interface PropSpec {
+  url: string;
+  height: number;
+  count: number;
+  zone: Zone;
+  /** Caps the widest horizontal dimension, so flat stones cannot scale up past their footprint. */
+  maxSpan?: number;
+  sway?: boolean;
+  minRadius?: number;
+  maxRadius?: number;
+}
+
+interface Candidate {
+  x: number;
+  y: number;
+  z: number;
+}
+
+const SPECS: readonly PropSpec[] = [
+  { url: '/glb/Rock%20Path%20Round%20Small.glb', height: 0.18, maxSpan: 0.9, count: 90, zone: 'edge' },
+  { url: '/glb/Rock%20Path%20Round%20Wide.glb', height: 0.16, maxSpan: 1.1, count: 50, zone: 'edge' },
+  { url: '/glb/Rock%20Path%20Square%20Smal.glb', height: 0.18, maxSpan: 0.8, count: 50, zone: 'edge' },
+  { url: '/glb/Pebble%20Round.glb', height: 0.12, maxSpan: 0.28, count: 140, zone: 'margin' },
+  { url: '/glb/Pebble%20Square.glb', height: 0.12, maxSpan: 0.26, count: 60, zone: 'margin' },
+  { url: '/glb/Fern.glb', height: 0.5, maxSpan: 1.6, count: 120, zone: 'border', sway: true },
+  { url: '/glb/Plant.glb', height: 0.45, maxSpan: 0.7, count: 90, zone: 'border', sway: true },
+  { url: '/glb/Clover.glb', height: 0.18, maxSpan: 0.35, count: 100, zone: 'border', sway: true },
+  { url: '/glb/Tall%20Grass.glb', height: 0.6, maxSpan: 0.55, count: 110, zone: 'border', sway: true },
+  { url: '/glb/Bush.glb', height: 0.7, maxSpan: 1.0, count: 45, zone: 'pad', sway: true },
+  { url: '/glb/Tree.glb', height: 5.5, maxSpan: 7, count: 18, zone: 'ring', minRadius: 28, maxRadius: 55 },
+  { url: '/glb/Twisted%20Tree.glb', height: 5.0, maxSpan: 6, count: 14, zone: 'ring', minRadius: 28, maxRadius: 55 },
+  { url: '/glb/Pine.glb', height: 6.5, maxSpan: 7, count: 26, zone: 'ring', minRadius: 30, maxRadius: 55 },
+];
+
+// House footprints from the village layout; bushes ring these pads.
+const PADS: ReadonlyArray<{ x: number; z: number; rx: number; rz: number }> = [
+  { x: -11, z: 8, rx: 4.5, rz: 3.5 },
+  { x: 10, z: 16, rx: 4.0, rz: 3.25 },
+  { x: -13, z: -14, rx: 5.0, rz: 3.75 },
+  { x: 11, z: -18, rx: 4.25, rz: 3.25 },
+];
+
+// Campfire clearing and bench overlook must stay open for the seated vista.
+const CLEARINGS: ReadonlyArray<{ x: number; z: number }> = [
+  { x: 8.5, z: -1 },
+  { x: 6, z: -2 },
+];
+const CLEARING_RADIUS = 4;
+const WATER_LINE = -0.1;
+const MAX_PER_SPEC = 600;
+
+// The splat's road-edge band is only a few decimetres wide, so uniform disc
+// sampling wastes most probes. A coarse scan marks the cells near the road,
+// then only those get refined onto a fine lattice.
+const COARSE_STEP = 3;
+const COARSE_HALF = 5;
+const FINE_STEP = 0.5;
+const FINE_JITTER = 0.2;
+
+class Band {
+  private cursor = 0;
+  constructor(private readonly pool: readonly Candidate[]) {}
+
+  take(count: number): Candidate[] {
+    const out = this.pool.slice(this.cursor, this.cursor + count);
+    this.cursor += out.length;
+    return out;
+  }
+}
+
+interface Bands {
+  edge: Band;
+  margin: Band;
+  verge: Band;
+  meadow: Band;
+}
+
+function shuffle<T>(items: T[], rng: Rng): T[] {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    const swap = items[i]!;
+    items[i] = items[j]!;
+    items[j] = swap;
+  }
+  return items;
+}
+
+export class InstancedProps {
+  readonly group = new THREE.Group();
+
+  private readonly density: number;
+  private readonly swayTime = { value: 0 };
+  private readonly instancedMeshes: THREE.InstancedMesh[] = [];
+  private readonly ownedMaterials: THREE.Material[] = [];
+  private result: InstancedPropsResult | null = null;
+
+  constructor(
+    private readonly terrain: TerrainSystem,
+    opts: { density?: number } = {},
+  ) {
+    this.group.name = 'instanced-props';
+    this.density = Math.max(0, opts.density ?? 1);
+  }
+
+  async build(): Promise<InstancedPropsResult> {
+    if (this.result) return this.result;
+
+    const seed = this.terrain.opts.seed + 4242;
+    const poolRng = new Rng(seed);
+    const bands = this.buildBands(poolRng);
+
+    const plans = SPECS.map((spec, index) => {
+      const rng = new Rng(seed + (index + 1) * 1013);
+      const want = Math.min(MAX_PER_SPEC, Math.round(spec.count * this.density));
+      return { spec, rng, points: want > 0 ? this.pick(spec, want, bands, rng) : [] };
+    });
+
+    const models = await Promise.all(
+      plans.map(async (plan) => {
+        try {
+          return await loadModel(plan.spec.url);
+        } catch {
+          return null;
+        }
+      }),
+    );
+
+    let instanceCount = 0;
+    let drawCalls = 0;
+
+    for (let i = 0; i < plans.length; i++) {
+      const plan = plans[i]!;
+      const model: LoadedModel | null = models[i] ?? null;
+      if (!model || plan.points.length === 0) continue;
+
+      const matrices = this.instanceMatrices(model, plan.spec, plan.points, plan.rng);
+      const meshes: THREE.Mesh[] = [];
+      model.scene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) meshes.push(obj);
+      });
+
+      for (const mesh of meshes) {
+        mesh.updateWorldMatrix(true, false);
+        const material = plan.spec.sway ? this.swayMaterial(mesh.material) : mesh.material;
+        const instanced = new THREE.InstancedMesh(mesh.geometry, material, matrices.length);
+        instanced.name = `instanced-props:${plan.spec.url}`;
+        instanced.matrixAutoUpdate = false;
+        instanced.matrix.copy(mesh.matrixWorld);
+        instanced.receiveShadow = true;
+        for (let k = 0; k < matrices.length; k++) instanced.setMatrixAt(k, matrices[k]!);
+        instanced.instanceMatrix.needsUpdate = true;
+        instanced.boundingSphere = null;
+        instanced.computeBoundingSphere();
+        instanced.frustumCulled = false;
+        this.instancedMeshes.push(instanced);
+        this.group.add(instanced);
+        drawCalls++;
+      }
+
+      instanceCount += matrices.length;
+    }
+
+    this.result = { group: this.group, instanceCount, drawCalls };
+    return this.result;
+  }
+
+  update(elapsed: number): void {
+    this.swayTime.value = elapsed;
+  }
+
+  dispose(): void {
+    for (const mesh of this.instancedMeshes) {
+      this.group.remove(mesh);
+      mesh.dispose();
+    }
+    this.instancedMeshes.length = 0;
+    for (const material of this.ownedMaterials) material.dispose();
+    this.ownedMaterials.length = 0;
+    this.group.clear();
+    this.result = null;
+  }
+
+  private buildBands(rng: Rng): Bands {
+    const half = this.terrain.opts.size / 2;
+    const near: Array<{ x: number; z: number }> = [];
+    for (let x = -half; x <= half; x += COARSE_STEP) {
+      for (let z = -half; z <= half; z += COARSE_STEP) {
+        if (this.terrain.heightAt(x, z) <= WATER_LINE) continue;
+        if (this.terrain.roadWeightAt(x, z) < 0.995) near.push({ x, z });
+      }
+    }
+
+    const seen = new Set<string>();
+    const edge: Candidate[] = [];
+    const margin: Candidate[] = [];
+    const verge: Candidate[] = [];
+    for (const cell of near) {
+      for (let ix = -COARSE_HALF; ix <= COARSE_HALF; ix++) {
+        for (let iz = -COARSE_HALF; iz <= COARSE_HALF; iz++) {
+          const bx = cell.x + ix * FINE_STEP;
+          const bz = cell.z + iz * FINE_STEP;
+          const key = `${Math.round(bx / FINE_STEP)}:${Math.round(bz / FINE_STEP)}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+
+          const x = bx + rng.range(-FINE_JITTER, FINE_JITTER);
+          const z = bz + rng.range(-FINE_JITTER, FINE_JITTER);
+          const y = this.terrain.heightAt(x, z);
+          if (y <= WATER_LINE) continue;
+
+          // roadWeightAt() is 0 on compacted dirt and 1 in grass, so the
+          // paving band sits mid-transition and pebbles stay on the dirt.
+          const w = this.terrain.roadWeightAt(x, z);
+          const point = { x, y, z };
+          if (w >= 0.4 && w <= 0.85) edge.push(point);
+          if (w < 0.4) margin.push(point);
+          if (w > 0.65) verge.push(point);
+        }
+      }
+    }
+
+    const meadow: Candidate[] = [];
+    for (const p of this.terrain.scatter(rng, 1600, 3, 54, true)) {
+      if (p.y <= WATER_LINE) continue;
+      if (this.terrain.roadWeightAt(p.x, p.z) <= 0.65) continue;
+      meadow.push({ x: p.x, y: p.y, z: p.z });
+    }
+
+    return {
+      edge: new Band(shuffle(edge, rng)),
+      margin: new Band(shuffle(margin, rng)),
+      verge: new Band(shuffle(verge, rng)),
+      meadow: new Band(shuffle(meadow, rng)),
+    };
+  }
+
+  private pick(spec: PropSpec, want: number, bands: Bands, rng: Rng): Candidate[] {
+    switch (spec.zone) {
+      case 'edge':
+        return bands.edge.take(want);
+      case 'margin':
+        return bands.margin.take(want);
+      case 'border': {
+        const verge = bands.verge.take(Math.ceil(want * 0.5));
+        return verge.concat(bands.meadow.take(want - verge.length));
+      }
+      case 'pad':
+        return this.padPoints(rng, want);
+      case 'ring':
+        return this.ringPoints(rng, want, spec.minRadius ?? 28, spec.maxRadius ?? 55);
+    }
+  }
+
+  private padPoints(rng: Rng, want: number): Candidate[] {
+    const out: Candidate[] = [];
+    let attempts = want * 12;
+    while (out.length < want && attempts-- > 0) {
+      const pad = PADS[out.length % PADS.length]!;
+      const angle = rng.range(0, Math.PI * 2);
+      const spread = rng.range(1.02, 1.55);
+      const x = pad.x + Math.cos(angle) * pad.rx * spread;
+      const z = pad.z + Math.sin(angle) * pad.rz * spread;
+      const y = this.terrain.heightAt(x, z);
+      if (y <= WATER_LINE) continue;
+      if (this.terrain.roadWeightAt(x, z) < 0.35) continue;
+      out.push({ x, y, z });
+    }
+    return out;
+  }
+
+  private ringPoints(rng: Rng, want: number, minRadius: number, maxRadius: number): Candidate[] {
+    const out: Candidate[] = [];
+    for (const p of this.terrain.scatter(rng, want * 4, minRadius, maxRadius, true)) {
+      if (out.length >= want) break;
+      if (p.y <= WATER_LINE) continue;
+      if (CLEARINGS.some((c) => Math.hypot(p.x - c.x, p.z - c.z) < CLEARING_RADIUS)) continue;
+      if (this.terrain.roadWeightAt(p.x, p.z) < 0.6) continue;
+      out.push({ x: p.x, y: p.y, z: p.z });
+    }
+    return out;
+  }
+
+  private instanceMatrices(
+    model: LoadedModel,
+    spec: PropSpec,
+    points: readonly Candidate[],
+    rng: Rng,
+  ): THREE.Matrix4[] {
+    // A flat paving stone has almost no height, so fitting by height alone
+    // would stretch its footprint to metres. Whichever fit is tighter wins.
+    const heightScale = spec.height / Math.max(0.001, model.size.y);
+    const widest = Math.max(model.size.x, model.size.z);
+    const spanScale = spec.maxSpan !== undefined && widest > 0.001 ? spec.maxSpan / widest : Infinity;
+    const scale = Math.min(heightScale, spanScale);
+    const baseY = -model.bounds.min.y * scale;
+    const dummy = new THREE.Object3D();
+    const out: THREE.Matrix4[] = [];
+    for (const p of points) {
+      dummy.position.set(p.x, p.y + baseY, p.z);
+      dummy.rotation.set(0, rng.range(0, Math.PI * 2), 0);
+      const jitter = 0.86 + rng.next() * 0.28;
+      dummy.scale.set(scale * jitter, scale * jitter * (0.9 + rng.next() * 0.2), scale * jitter);
+      dummy.updateMatrix();
+      out.push(dummy.matrix.clone());
+    }
+    return out;
+  }
+
+  private swayMaterial(source: THREE.Material | THREE.Material[]): THREE.Material | THREE.Material[] {
+    if (Array.isArray(source)) return source.map((m) => this.swayClone(m));
+    return this.swayClone(source);
+  }
+
+  private swayClone(source: THREE.Material): THREE.Material {
+    const mat = source.clone();
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.swayTime;
+      shader.vertexShader = `uniform float uTime;\n${shader.vertexShader}`;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         float sway = sin(uTime * 1.6 + instanceMatrix[3][0] * 0.5 + instanceMatrix[3][2] * 0.5) * 0.14 * max(position.y, 0.0);
+         transformed.x += sway;
+         transformed.z += sway * 0.5;`,
+      );
+    };
+    mat.customProgramCacheKey = () => 'instanced-props-sway';
+    this.ownedMaterials.push(mat);
+    return mat;
+  }
+}

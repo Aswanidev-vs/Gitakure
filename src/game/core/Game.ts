@@ -155,6 +155,7 @@ export class Game {
     this.seasonSystem.onSeasonChange((s) => {
       this.world.season = s;
     });
+    this.worldManager.attachSeasons(this.seasonSystem);
     this.weatherSystem.setReducedMotion(settings.reducedMotion);
 
     this.playerState = { position: [0, 0, 0], rotation: 0 };
@@ -689,8 +690,8 @@ export class Game {
     this.world.day = this.timeSystem.day;
     this.world.weather = this.weatherSystem.current;
 
-    // World ambience (water shader).
-    this.worldManager.update(this.elapsedTime);
+    // World ambience (water shader, grass sway, instanced props, seasonal drift).
+    this.worldManager.update(this.elapsedTime, dt);
 
     // Season + weather.
     this.seasonSystem.update(dt);

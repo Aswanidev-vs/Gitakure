@@ -39,7 +39,9 @@ export class FarmSystem {
       this.group.add(furrow);
     }
 
-    this.shoot = new THREE.Mesh(cone(0.07, 0.3, 6), MAT.leafMid());
+    // Owned clone: the shared MAT.leafMid() is season-tinted as canopy, and a
+    // crop shoot should read by growth stage, not by season.
+    this.shoot = new THREE.Mesh(cone(0.07, 0.3, 6), MAT.leafMid().clone());
     this.shoot.position.y = 0.05;
     this.bud = new THREE.Mesh(blob(0.12, 0.9, 7), MAT.flowerPink());
     this.bud.position.y = 0.34;
