@@ -33,19 +33,25 @@ describe('TerrainSystem biome and generation', () => {
 
   it('streams and reuses deterministic wilderness chunks', () => {
     const wilderness = new WildernessSystem(terrain);
-    wilderness.update(0, 0);
+    // Chunks now build at most one per frame so crossing a boundary cannot
+    // spike a frame, so drain the queue before asserting on counts.
+    const settle = (x: number) => {
+      for (let i = 0; i < 40; i++) wilderness.update(x, 0, i / 60);
+    };
+
+    settle(0);
     expect(wilderness.loadedChunkCount).toBe(0);
-    wilderness.update(-129, 0);
+    settle(-129);
     const negativeEdgeCount = wilderness.loadedChunkCount;
-    wilderness.update(-129.25, 0);
+    settle(-129.25);
     expect(wilderness.loadedChunkCount).toBe(negativeEdgeCount);
     expect(negativeEdgeCount).toBeGreaterThan(0);
-    wilderness.update(120, 0);
+    settle(120);
     const firstCount = wilderness.loadedChunkCount;
-    wilderness.update(120.25, 0);
+    settle(120.25);
     expect(wilderness.loadedChunkCount).toBe(firstCount);
     expect(firstCount).toBeGreaterThan(0);
-    wilderness.update(170, 0);
+    settle(170);
     expect(wilderness.loadedChunkCount).toBeGreaterThan(0);
     wilderness.dispose();
   });

@@ -463,3 +463,26 @@ Measured the rig before touching it (`Box3.setFromObject`), which found three re
 - `[x]` **Preferences derived from `npc.md`** — Hiroshi the tea-drinking elder loves tea and dislikes sweet citrus; Yuki keeps a kitchen and dislikes river stone; Haru the child wants the orange and finds tea bitter; Aoi the flower maiden loves flowers and resents stone crushing her beds; Devan the farmer loves wood and treats flowers as weeds. Loved items are unique per villager and no two tables are identical.
 - `[x]` **Call site** — the gift handler reads the reaction, awards the matching points, and answers in the villager's voice ("...you remembered." / a polite deflection) instead of one generic line.
 - `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 128/128 tests (6 new: every villager has a loved and a disliked item, strict point ordering, case-insensitive names, unknown/empty/`constructor` inputs fall back to neutral without throwing, no two tables identical).
+
+---
+
+## Phase 43: Wilderness Chunk Submission Cost `[x]`
+
+The reported symptom was 60 fps in some areas and 17–18 fps in others. Measured rather than guessed, and it was **not** geometry.
+
+| | before | after |
+|---|---|---|
+| Draw calls (25-chunk ring) | **≈2,250** | **269** |
+| Distinct geometries | 2,226 | 245 |
+| Triangles | 77,300 | 77,300 (unchanged) |
+| Meshes per chunk (worst) | 104 | 13 |
+| Chunk build cost | 28.9 ms | **4.7 ms** |
+
+- `[x]` **Diagnosis** — near the village `isInsideHomeRegion` skips every wilderness chunk, so almost nothing loads and the frame is free. Out in the open all 24 ring chunks load, and each built its foliage as ~90 independent meshes with a freshly created geometry per prop. Materials were already shared through the `MAT` palette (only 13 distinct), which is what made the fix possible: the cost was per-mesh submission, not shading.
+- `[x]` **Merge per material per chunk** — `mergeChunkVegetation` bakes each prop's world matrix into its geometry and merges by `(material, index presence, attribute names)`, so a chunk collapses to ~13 draw calls. Chunk-sized granularity is deliberate: merging across chunks would break streaming disposal.
+- `[x]` **Buckets keyed on the attribute layout, not just the material** — `mergeGeometries` returns `null` if geometries disagree on index presence or attribute names, and a null return would silently drop foliage. Anything that cannot merge stays in its own bucket and keeps its own mesh.
+- `[x]` **One chunk per frame** — crossing a boundary used to build five chunks in a single frame, and merging made each build heavier rather than lighter, so builds are queued and drained one per `update()`. At 4.7 ms each this now fits inside a frame.
+- `[x]` **Bake in place instead of cloning** — the first version cloned every geometry before applying the matrix (28.9 ms/chunk). The geometries are created per prop and never shared, so the matrix goes straight into the original; that alone was 6× of the build cost.
+- `[x]` **A real bug caught by measuring**: the first merge pass *added* the merged meshes but failed to remove the originals — `parent.remove(source)` is a no-op when the source lives inside a nested subgroup — so draw calls briefly went **up** to 2,450 and triangles to 128k. `removeFromParent()` fixed it. Worth recording: the measurement caught a regression that reading the code did not.
+- `[x]` **Regression guard** — `tests/wilderness-perf.test.ts` asserts worst-case meshes per chunk < 24, total draw calls < 600, that trunk colliders survive the merge, that the home region still loads no wilderness, and that walking far away retires chunks instead of accumulating them.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 132/132 tests, headless probe 16/16 GLBs with 0 console/page errors and 0 shader warnings. **Not measured on a real GPU** — the numbers above are draw-call counts and CPU build time, not frame rate. `tests/terrain-biome.test.ts` was adapted (not weakened) to drain the now-deferred build queue before asserting counts.

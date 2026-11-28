@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '@/utils/rng';
 import { createBamboo } from '@/game/procedural/vegetation/bamboo';
 import { createCoconutPalm } from '@/game/procedural/vegetation/palm';
@@ -46,6 +47,7 @@ export class WildernessSystem {
   private readonly grassGeometry: THREE.BufferGeometry;
   private readonly grassMaterial: THREE.MeshStandardMaterial;
   private readonly grassTime = { value: 0 };
+  private pending: Array<{ cx: number; cz: number; key: string }> = [];
   private activeChunkX = Number.NaN;
   private activeChunkZ = Number.NaN;
   private playerX = Number.NaN;
@@ -93,13 +95,27 @@ export class WildernessSystem {
     this.playerX = playerX;
     this.playerZ = playerZ;
     this.grassTime.value = elapsed;
+
     const chunkX = Math.floor(playerX / WILDERNESS_CHUNK_SIZE);
     const chunkZ = Math.floor(playerZ / WILDERNESS_CHUNK_SIZE);
-    if (chunkX === this.activeChunkX && chunkZ === this.activeChunkZ) return;
+    if (chunkX !== this.activeChunkX || chunkZ !== this.activeChunkZ) {
+      this.activeChunkX = chunkX;
+      this.activeChunkZ = chunkZ;
+      this.retarget(chunkX, chunkZ);
+    }
 
-    this.activeChunkX = chunkX;
-    this.activeChunkZ = chunkZ;
+    // One chunk per frame. Crossing a boundary used to build five in a single
+    // frame, and merging makes each build heavier, not lighter, so the work is
+    // spread instead of landing as a hitch.
+    const next = this.pending.shift();
+    if (!next) return;
+    this.addChunk(next.cx, next.cz, next.key);
+    this.refreshTrunks();
+  }
+
+  private retarget(chunkX: number, chunkZ: number): void {
     const wanted = new Set<string>();
+    this.pending.length = 0;
 
     for (let dz = -WILDERNESS_STREAM_RADIUS; dz <= WILDERNESS_STREAM_RADIUS; dz++) {
       for (let dx = -WILDERNESS_STREAM_RADIUS; dx <= WILDERNESS_STREAM_RADIUS; dx++) {
@@ -108,7 +124,7 @@ export class WildernessSystem {
         if (this.isInsideHomeRegion(cx, cz)) continue;
         const key = this.key(cx, cz);
         wanted.add(key);
-        if (!this.chunks.has(key)) this.addChunk(cx, cz, key);
+        if (!this.chunks.has(key)) this.pending.push({ cx, cz, key });
       }
     }
 
@@ -127,6 +143,7 @@ export class WildernessSystem {
   dispose(): void {
     for (const chunk of this.chunks.values()) this.disposeChunk(chunk);
     this.chunks.clear();
+    this.pending.length = 0;
     this.trunks.length = 0;
     this.grassGeometry.dispose();
     this.grassMaterial.dispose();
@@ -139,6 +156,7 @@ export class WildernessSystem {
     chunk.name = `wilderness-chunk:${key}`;
     this.addGround(chunk, cx, cz);
     const trunks = this.addVegetation(chunk, cx, cz);
+    this.mergeChunkVegetation(chunk);
     this.group.add(chunk);
     this.chunks.set(key, { key, group: chunk, trunks });
   }
@@ -284,6 +302,67 @@ export class WildernessSystem {
       parent.add(grass);
     }
     return trunks;
+  }
+
+  /**
+   * Collapse the chunk's foliage into one mesh per (material, attribute layout).
+   * A measured 25-chunk ring was 2,250 draw calls for 77k triangles, so the cost
+   * was submission rather than geometry; merging removes it without changing
+   * what the chunk contains.
+   */
+  private mergeChunkVegetation(parent: THREE.Group): void {
+    parent.updateMatrixWorld(true);
+
+    interface Bucket {
+      material: THREE.Material;
+      sources: THREE.Mesh[];
+      baked: THREE.BufferGeometry[];
+    }
+    const buckets = new Map<string, Bucket>();
+    const meshes: THREE.Mesh[] = [];
+    parent.traverse((object) => {
+      if (object instanceof THREE.Mesh && !(object instanceof THREE.InstancedMesh)) meshes.push(object);
+    });
+
+    for (const mesh of meshes) {
+      if (mesh.name === 'wilderness-ground') continue;
+      const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      if (!material) continue;
+      // These geometries are built fresh per prop and never shared, so the
+      // world matrix is baked straight in rather than into a clone.
+      mesh.geometry.applyMatrix4(mesh.matrixWorld);
+      const baked = mesh.geometry;
+      // mergeGeometries requires matching attribute names and index presence,
+      // so geometry that cannot merge stays in its own bucket rather than
+      // failing the whole chunk.
+      const signature = `${material.uuid}|${baked.index ? 'i' : 'n'}|${Object.keys(baked.attributes).sort().join(',')}`;
+      const bucket = buckets.get(signature);
+      if (bucket) {
+        bucket.sources.push(mesh);
+        bucket.baked.push(baked);
+      } else {
+        buckets.set(signature, { material, sources: [mesh], baked: [baked] });
+      }
+    }
+
+    for (const bucket of buckets.values()) {
+      if (bucket.baked.length < 2) continue;
+
+      const merged = BufferGeometryUtils.mergeGeometries(bucket.baked, false);
+      for (const geometry of bucket.baked) geometry.dispose();
+      if (!merged) continue;
+
+      for (const source of bucket.sources) {
+        // Sources sit inside the trees/undergrowth subgroups, so removing them
+        // from `parent` directly would silently do nothing and leave duplicates.
+        source.removeFromParent();
+      }
+      const mesh = new THREE.Mesh(merged, bucket.material);
+      mesh.name = 'wilderness-merged';
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+    }
   }
 
   private pickPoint(
