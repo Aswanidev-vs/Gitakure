@@ -183,6 +183,42 @@ export class VillageGenerator {
     // Rustic wooden fences along the village path (Images 1, 5, 6, 7)
     this.buildVillageFences(cx, cz);
 
+    // Outer-region landmarks so every quadrant of the world is populated:
+    // 1. West Bank Farmstead (-22, 16)
+    const farmX = -22;
+    const farmZ = 16;
+    const farmY = this.terrain.heightAt(farmX, farmZ);
+    const farmHouse = createHouse({ style: 'kerala', seed: 201 });
+    farmHouse.position.set(farmX, farmY, farmZ);
+    farmHouse.rotation.y = 0.8;
+    this.group.add(farmHouse);
+    this.addBoxCollider(farmX, farmY, farmZ, 2.8, 3.5, 2.4);
+
+    const westPaddy = createPaddyPlot({ columns: 3, rows: 2, width: 5, depth: 3.5, seed: 19 });
+    westPaddy.position.set(farmX + 6, this.terrain.heightAt(farmX + 6, farmZ - 2), farmZ - 2);
+    this.group.add(westPaddy);
+
+    // 2. North Hilltop Shrine (-14, -32)
+    const shrineX = -14;
+    const shrineZ = -32;
+    const shrineY = this.terrain.heightAt(shrineX, shrineZ);
+    const shrineTorii = createTorii({ seed: 77 });
+    shrineTorii.position.set(shrineX, shrineY, shrineZ);
+    shrineTorii.rotation.y = 0.3;
+    this.group.add(shrineTorii);
+
+    const shrineLantern = createStoneLantern({ withLight: true });
+    shrineLantern.position.set(shrineX + 2.2, this.terrain.heightAt(shrineX + 2.2, shrineZ + 1), shrineZ + 1);
+    this.group.add(shrineLantern);
+
+    // 3. South River Crossing (bridge over southern river bend)
+    const southZ = 28;
+    const southBridgeX = Math.sin(southZ * 0.045) * 7.5;
+    const southBridge = createBridge({ length: 11, seed: 88 });
+    southBridge.position.set(southBridgeX, this.terrain.heightAt(southBridgeX, southZ) + 0.4, southZ);
+    southBridge.rotation.y = Math.PI / 2;
+    this.group.add(southBridge);
+
     return {
       group: this.group,
       campfirePosition: this.campfirePosition,

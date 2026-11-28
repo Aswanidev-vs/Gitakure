@@ -117,7 +117,7 @@ export class VegetationSystem {
     }
 
     // 5. KERALA TROPICAL PALMS (along the winding riverbanks)
-    const palmPts = this.terrain.scatter(rng, 14, 10, 52);
+    const palmPts = this.terrain.scatter(rng, 24, 10, 64);
     for (const p of palmPts) {
       const curvature = rng.range(0.15, 0.45);
       const scale = 0.85 + rng.next() * 0.35;
@@ -149,7 +149,7 @@ export class VegetationSystem {
     }
 
     // 7. MOUNTAIN PINES (ridge elevations and valley fringes)
-    const pinePts = this.terrain.scatter(rng, 10, 20, 55);
+    const pinePts = this.terrain.scatter(rng, 26, 20, 66);
     for (const p of pinePts) {
       const pine = createPine({ seed: (p.x * 3 + p.z) | 0 });
       pine.position.set(p.x, p.y, p.z);
@@ -160,7 +160,7 @@ export class VegetationSystem {
     }
 
     // 8. ROCKS & RIVERBANK BOULDERS
-    const rockPts = this.terrain.scatter(rng, 22, 4, 48, false);
+    const rockPts = this.terrain.scatter(rng, 36, 4, 64, false);
     for (const p of rockPts) {
       // Keep the menu vista (bench + campfire clearing) free of large boulders
       // that would block the seated character and the view down the valley.
@@ -173,7 +173,7 @@ export class VegetationSystem {
     }
 
     // 9. LUSH FLOWERING BUSHES
-    const bushPts = this.terrain.scatter(rng, 30, 5, 35);
+    const bushPts = this.terrain.scatter(rng, 55, 5, 60);
     for (const p of bushPts) {
       const b = createBush({ seed: (p.z * 17 + p.x) | 0 });
       b.position.set(p.x, p.y, p.z);
