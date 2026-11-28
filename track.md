@@ -391,3 +391,13 @@ Complete code-driven programmatic recreation of 10 reference images (Three.js We
 - `[x]` **Leg groups named** (`legL`/`legR`) in both rigs, so the pose is inspectable in the workshop and assertable in tests.
 - `[x]` **HUD hint** now lists `WASD move · Shift run · Space jump`.
 - `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 96/96 tests. New tests assert the jump apex/airtime envelope, no-double-jump, relaunch after landing, and that a seated foot lands FORWARD of the hip on both rigs (the old sign puts it at z ≈ −0.51 and fails).
+
+---
+
+## Phase 35: Object Collision `[x]`
+
+- `[x]` **Trees were not solid at all** — the player walked straight through every trunk. `VegetationSystem` now records an upright `trunks` array while it plants (hero sakura, the three doc-spec anchors, the village grove, ghibli broadleaves, palms, pines), and `MovementSystem.addCylinder` gives each one a radial collider. A cylinder is the right shape for a trunk; an AABB would stop you a metre early on the diagonal.
+- `[x]` **Collision ignored height entirely** — every obstacle blocked the player regardless of altitude, so the bridge deck stopped you from *underneath* and you could not jump over a garden wall. `resolveCollisionsPure` now skips obstacles whose top is below the feet (jump over) and obstacles entirely above the head (walk under).
+- `[x]` **Broad-phase grid** — collision was a linear scan of every collider per frame. Colliders are now hashed into 8 m XZ cells (rebuilt only when the set changes), so a frame tests the handful of cells around the player instead of the whole list. This matters more once trunk colliders push the count into the hundreds.
+- `[x]` **Testable core** — the push-out maths moved into an exported pure `resolveCollisionsPure(...)`, so it is covered under the node-env strategy rather than being locked inside a class that touches `window`.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 102/102 tests (6 new: wall push-out, clear path, jump-over, walk-under, radial trunk push, dead-centre divide-by-zero guard). Headless probe: 16/16 GLBs 200, 0 errors, 0 shader warnings.

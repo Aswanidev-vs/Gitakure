@@ -249,6 +249,9 @@ export class Game {
     for (const c of this.worldManager.colliders) {
       this.movement.addCollider(c.min, c.max);
     }
+    for (const t of this.worldManager.vegetation.trunks) {
+      this.movement.addCylinder(t.x, t.z, t.radius, t.top);
+    }
 
     // Campfire experience at the village campfire spot.
     this.campfire = new Campfire(this.worldManager.campfirePosition);

@@ -2,6 +2,56 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { TerrainSystem } from '@/game/world/TerrainSystem';
 import { VillageGenerator } from '@/game/world/VillageGenerator';
+import { resolveCollisionsPure, type Collider, type CylinderCollider } from '@/game/systems/MovementSystem';
+
+function box(minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number): Collider {
+  return {
+    min: new THREE.Vector3(minX, minY, minZ),
+    max: new THREE.Vector3(maxX, maxY, maxZ),
+  };
+}
+
+const R = 0.4;
+
+describe('resolveCollisionsPure', () => {
+  const wall = box(-2, 2, 0, 3, -2, 2);
+
+  it('pushes the player out of a solid wall', () => {
+    const out = resolveCollisionsPure(0, 2.1, 0, R, [wall], []);
+    expect(out.z).toBeCloseTo(2 + R, 5);
+  });
+
+  it('leaves a clear position untouched', () => {
+    const out = resolveCollisionsPure(10, 10, 0, R, [wall], []);
+    expect(out).toEqual({ x: 10, z: 10 });
+  });
+
+  it('lets the player pass over a low obstacle when airborne above it', () => {
+    const bench = box(-1, 1, 0, 0.5, -0.3, 0.3);
+    expect(resolveCollisionsPure(0, 0, 0, R, [bench], [])).not.toEqual({ x: 0, z: 0 });
+    // Feet above the bench top: no push.
+    expect(resolveCollisionsPure(0, 0, 0.6, R, [bench], [])).toEqual({ x: 0, z: 0 });
+  });
+
+  it('lets the player walk under an obstacle that is entirely overhead', () => {
+    const bridgeDeck = box(-3, 3, 3, 3.6, -1, 1);
+    expect(resolveCollisionsPure(0, 0, 0, R, [bridgeDeck], [])).toEqual({ x: 0, z: 0 });
+  });
+
+  it('pushes out of a tree trunk radially to trunk + player radius', () => {
+    const trunk: CylinderCollider = { x: 0, z: 0, radius: 0.25, top: 5 };
+    const out = resolveCollisionsPure(0.1, 0, 0, R, [], [trunk]);
+    expect(Math.hypot(out.x, out.z)).toBeCloseTo(0.65, 5);
+  });
+
+  it('does not divide by zero when the player stands dead centre of a trunk', () => {
+    const trunk: CylinderCollider = { x: 5, z: 5, radius: 0.3, top: 5 };
+    const out = resolveCollisionsPure(5, 5, 0, R, [], [trunk]);
+    expect(Number.isFinite(out.x)).toBe(true);
+    expect(Number.isFinite(out.z)).toBe(true);
+    expect(Math.hypot(out.x - 5, out.z - 5)).toBeCloseTo(0.7, 5);
+  });
+});
 
 describe('Village collision detection', () => {
   const terrain = new TerrainSystem({ segments: 48 });

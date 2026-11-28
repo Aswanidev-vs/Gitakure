@@ -29,6 +29,68 @@ export interface Collider {
   max: THREE.Vector3;
 }
 
+/** Upright cylinder, used for tree trunks and posts. `top` is a world Y. */
+export interface CylinderCollider {
+  x: number;
+  z: number;
+  radius: number;
+  top: number;
+}
+
+export const PLAYER_HEIGHT = 1.75;
+const GRID_CELL = 8;
+
+/**
+ * Push a circle out of every collider it overlaps, ignoring anything it can
+ * legitimately pass: obstacles whose top is below the feet (jump over the
+ * bench) and obstacles entirely above the head (walk under the bridge deck).
+ */
+export function resolveCollisionsPure(
+  x: number,
+  z: number,
+  feetY: number,
+  radius: number,
+  boxes: readonly Collider[],
+  cylinders: readonly CylinderCollider[],
+): { x: number; z: number } {
+  const headY = feetY + PLAYER_HEIGHT;
+
+  for (const c of boxes) {
+    if (feetY > c.max.y) continue; // standing above it
+    if (c.min.y > headY) continue; // passing underneath
+    if (x > c.min.x - radius && x < c.max.x + radius && z > c.min.z - radius && z < c.max.z + radius) {
+      const dxMin = Math.abs(x - (c.min.x - radius));
+      const dxMax = Math.abs(c.max.x + radius - x);
+      const dzMin = Math.abs(z - (c.min.z - radius));
+      const dzMax = Math.abs(c.max.z + radius - z);
+      const m = Math.min(dxMin, dxMax, dzMin, dzMax);
+      if (m === dxMin) x = c.min.x - radius;
+      else if (m === dxMax) x = c.max.x + radius;
+      else if (m === dzMin) z = c.min.z - radius;
+      else z = c.max.z + radius;
+    }
+  }
+
+  for (const c of cylinders) {
+    if (feetY > c.top) continue;
+    const dx = x - c.x;
+    const dz = z - c.z;
+    const minDist = c.radius + radius;
+    const distSq = dx * dx + dz * dz;
+    if (distSq >= minDist * minDist) continue;
+    const dist = Math.sqrt(distSq);
+    if (dist < 1e-4) {
+      // Dead centre: push out along +X rather than dividing by zero.
+      x = c.x + minDist;
+    } else {
+      x = c.x + (dx / dist) * minDist;
+      z = c.z + (dz / dist) * minDist;
+    }
+  }
+
+  return { x, z };
+}
+
 export const GRAVITY = -20;
 export const JUMP_VELOCITY = 6.4; // ~1.02 m apex, ~0.64 s airborne
 
@@ -84,6 +146,9 @@ export class MovementSystem {
   private targetSpeed = 0;
   private keys = new Set<string>();
   private colliders: Collider[] = [];
+  private cylinders: CylinderCollider[] = [];
+  private grid = new Map<string, Collider[]>();
+  private gridDirty = true;
   private enabled = false;
   private sitting = false;
   private facing = 0;
@@ -97,10 +162,22 @@ export class MovementSystem {
 
   addCollider(min: THREE.Vector3, max: THREE.Vector3): void {
     this.colliders.push({ min, max });
+    this.gridDirty = true;
+  }
+
+  addCylinder(x: number, z: number, radius: number, top: number): void {
+    this.cylinders.push({ x, z, radius, top });
   }
 
   clearColliders(): void {
     this.colliders.length = 0;
+    this.cylinders.length = 0;
+    this.grid.clear();
+    this.gridDirty = true;
+  }
+
+  get colliderCount(): number {
+    return this.colliders.length + this.cylinders.length;
   }
 
   enable(): void {
@@ -204,8 +281,9 @@ export class MovementSystem {
     const nextX = position.x + this.moveDir.x * step;
     const nextZ = position.z + this.moveDir.z * step;
 
-    // Collision: clamp against AABBs (sphere-vs-AABB, simplified to point).
-    const resolved = this.resolveCollisions(nextX, nextZ);
+    // Collision: resolved against the local grid cell, ignoring obstacles the
+    // player can pass over or under.
+    const resolved = this.resolveCollisions(nextX, nextZ, position.y);
 
     position.x = resolved.x;
     position.z = resolved.z;
@@ -217,30 +295,47 @@ export class MovementSystem {
     this.velocity.set(this.moveDir.x * this.targetSpeed, 0, this.moveDir.z * this.targetSpeed);
   }
 
-  private resolveCollisions(toX: number, toZ: number): { x: number; z: number } {
-    let x = toX;
-    let z = toZ;
-    const r = this.cfg.radius;
+  private resolveCollisions(toX: number, toZ: number, feetY: number): { x: number; z: number } {
+    if (this.gridDirty) this.rebuildGrid();
+    const boxes = this.nearBy(toX, toZ, this.cfg.radius);
+    return resolveCollisionsPure(toX, toZ, feetY, this.cfg.radius, boxes, this.cylinders);
+  }
+
+  /** Uniform XZ hash so per-frame collision is O(cell) instead of O(all colliders). */
+  private rebuildGrid(): void {
+    this.grid.clear();
+    const pad = 1.5; // wider than the player radius, so a padded query never misses an edge
     for (const c of this.colliders) {
-      if (
-        x > c.min.x - r &&
-        x < c.max.x + r &&
-        z > c.min.z - r &&
-        z < c.max.z + r
-      ) {
-        // Push out along the smallest penetration axis.
-        const dxMin = Math.abs(x - (c.min.x - r));
-        const dxMax = Math.abs((c.max.x + r) - x);
-        const dzMin = Math.abs(z - (c.min.z - r));
-        const dzMax = Math.abs((c.max.z + r) - z);
-        const m = Math.min(dxMin, dxMax, dzMin, dzMax);
-        if (m === dxMin) x = c.min.x - r;
-        else if (m === dxMax) x = c.max.x + r;
-        else if (m === dzMin) z = c.min.z - r;
-        else z = c.max.z + r;
+      const x0 = Math.floor((c.min.x - pad) / GRID_CELL);
+      const x1 = Math.floor((c.max.x + pad) / GRID_CELL);
+      const z0 = Math.floor((c.min.z - pad) / GRID_CELL);
+      const z1 = Math.floor((c.max.z + pad) / GRID_CELL);
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let cz = z0; cz <= z1; cz++) {
+          const key = `${cx}:${cz}`;
+          const bucket = this.grid.get(key);
+          if (bucket) bucket.push(c);
+          else this.grid.set(key, [c]);
+        }
       }
     }
-    return { x, z };
+    this.gridDirty = false;
+  }
+
+  private nearBy(x: number, z: number, radius: number): Collider[] {
+    const out: Collider[] = [];
+    const x0 = Math.floor((x - radius) / GRID_CELL);
+    const x1 = Math.floor((x + radius) / GRID_CELL);
+    const z0 = Math.floor((z - radius) / GRID_CELL);
+    const z1 = Math.floor((z + radius) / GRID_CELL);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const bucket = this.grid.get(`${cx}:${cz}`);
+        if (!bucket) continue;
+        for (const c of bucket) if (!out.includes(c)) out.push(c);
+      }
+    }
+    return out;
   }
 
   private lerpAngle(a: number, b: number, t: number): number {

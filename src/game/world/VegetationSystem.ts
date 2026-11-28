@@ -29,6 +29,8 @@ export class VegetationSystem {
   private grassTime = { value: 0 };
   private grassSwayMaterial: THREE.MeshStandardMaterial | null = null;
   private glbGroup = new THREE.Group();
+  /** Upright trunk colliders, handed to MovementSystem so trees are solid. */
+  readonly trunks: Array<{ x: number; z: number; radius: number; top: number }> = [];
 
   constructor(private terrain: TerrainSystem) {
     this.group.name = 'vegetation';
@@ -51,8 +53,10 @@ export class VegetationSystem {
     const heroSakura = createSakura({ height: 7.2, canopyRadius: 1.7, canopyClusters: 14, seed: 101 });
     const hsX = -13;
     const hsZ = -4;
-    heroSakura.position.set(hsX, this.terrain.heightAt(hsX, hsZ), hsZ);
+    const hsY = this.terrain.heightAt(hsX, hsZ);
+    heroSakura.position.set(hsX, hsY, hsZ);
     this.group.add(heroSakura);
+    this.trunks.push({ x: hsX, z: hsZ, radius: 0.26, top: hsY + 7.2 });
     this.buildSakuraPetalCarpet(rng, hsX, hsZ, 45);
 
     // Spec §7.3 hero trees: tall, wide-canopied anchors at the exact map spots.
@@ -69,8 +73,10 @@ export class VegetationSystem {
         canopyClusters: 16,
         seed: 700 + i,
       });
-      tree.position.set(spot.x, Math.max(spot.y, this.terrain.heightAt(spot.x, spot.z)), spot.z);
+      const ty = Math.max(spot.y, this.terrain.heightAt(spot.x, spot.z));
+      tree.position.set(spot.x, ty, spot.z);
       this.group.add(tree);
+      this.trunks.push({ x: spot.x, z: spot.z, radius: 0.24, top: ty + spot.h });
       this.buildSakuraPetalCarpet(rng, spot.x, spot.z, 28);
     }
 
@@ -85,8 +91,10 @@ export class VegetationSystem {
     ];
     for (const spot of villageSakuras) {
       const s = createSakura({ height: 5.4 * spot.s, seed: (spot.x * 19 + spot.z) | 0 });
-      s.position.set(spot.x, this.terrain.heightAt(spot.x, spot.z), spot.z);
+      const sy = this.terrain.heightAt(spot.x, spot.z);
+      s.position.set(spot.x, sy, spot.z);
       this.group.add(s);
+      this.trunks.push({ x: spot.x, z: spot.z, radius: 0.2, top: sy + 5.4 * spot.s });
       this.buildSakuraPetalCarpet(rng, spot.x, spot.z, 18);
     }
 
@@ -102,8 +110,10 @@ export class VegetationSystem {
     for (let i = 0; i < ghibliTreeSpots.length; i++) {
       const spot = ghibliTreeSpots[i]!;
       const tree = createGhibliTree({ height: spot.h, canopy: spot.h * 0.45, seed: 200 + i });
-      tree.position.set(spot.x, this.terrain.heightAt(spot.x, spot.z), spot.z);
+      const ty = this.terrain.heightAt(spot.x, spot.z);
+      tree.position.set(spot.x, ty, spot.z);
       this.group.add(tree);
+      this.trunks.push({ x: spot.x, z: spot.z, radius: 0.28, top: ty + spot.h });
     }
 
     // 5. KERALA TROPICAL PALMS (along the winding riverbanks)
@@ -118,6 +128,7 @@ export class VegetationSystem {
       palm.position.set(p.x, p.y, p.z);
       palm.scale.setScalar(scale);
       this.group.add(palm);
+      this.trunks.push({ x: p.x, z: p.z, radius: 0.22, top: p.y + 4.5 * scale });
     }
 
     // 6. BAMBOO GROVES (dense clumping near village margins)
@@ -142,8 +153,10 @@ export class VegetationSystem {
     for (const p of pinePts) {
       const pine = createPine({ seed: (p.x * 3 + p.z) | 0 });
       pine.position.set(p.x, p.y, p.z);
-      pine.scale.setScalar(0.9 + rng.next() * 0.4);
+      const pineScale = 0.9 + rng.next() * 0.4;
+      pine.scale.setScalar(pineScale);
       this.group.add(pine);
+      this.trunks.push({ x: p.x, z: p.z, radius: 0.26, top: p.y + 5 * pineScale });
     }
 
     // 8. ROCKS & RIVERBANK BOULDERS
