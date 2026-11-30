@@ -131,9 +131,9 @@ export class Game {
     this.composer.addPass(renderPass);
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(container.clientWidth, container.clientHeight),
-      0.3,
+      0.18,
       0.4,
-      0.85,
+      0.95,
     );
     this.composer.addPass(bloom);
     // Composer buffers are linear: OutputPass applies tone mapping + sRGB once,

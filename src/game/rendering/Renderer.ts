@@ -21,7 +21,9 @@ export class Renderer {
     });
     this.instance.setPixelRatio(Math.min(window.devicePixelRatio, settings.pixelRatioCap));
     this.instance.toneMapping = THREE.ACESFilmicToneMapping;
-    this.instance.toneMappingExposure = 1.1;
+    // OutputPass applies tone mapping + sRGB once across the composer, so the
+    // exposure must account for the full chain (lower than a raw renderer pass).
+    this.instance.toneMappingExposure = 0.85;
     // Explicit sRGB output keeps the warm golden-hour palette from shifting (§1.2).
     this.instance.outputColorSpace = THREE.SRGBColorSpace;
     this.instance.shadowMap.enabled = settings.shadows;

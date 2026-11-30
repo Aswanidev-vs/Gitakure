@@ -511,3 +511,11 @@ The reported symptom was 60 fps in some areas and 17–18 fps in others. Measure
 - `[x]` **Physical light units** — retuned campfire (2.2→60 candela), house interior (1.8→50) and stone lantern (2.5→45) point lights; decay 2.
 - `[x]` **IBL cleanup** — `RoomEnvironment.dispose()` instead of `clear()` to free generated geometries/materials.
 - `[x]` **Verification** — typecheck, build, 132/132 tests, browser menu→New Journey→inventory with zero JS errors.
+
+---
+
+## Phase 36: Exposure Retune After OutputPass `[x]`
+
+- `[x]` **Brightness fix** — OutputPass now applies tone mapping/sRGB correctly, so exposure dropped 1.1 → 0.85 and bloom 0.3/0.85 → 0.18/0.95.
+- `[x]` **Point lights** — lantern 45 → 6 cd, house 50 → 8 cd, campfire 60 → 14 cd (flicker ±8), removing blown-out white stone lanterns.
+- `[x]` **Verification** — typecheck, build, 132/132 tests, browser run with zero JS errors.
