@@ -16,16 +16,20 @@ export class Renderer {
     this.maxPixelCount = settings.maxPixelCount;
 
     this.instance = new THREE.WebGLRenderer({
-      antialias: settings.antialias,
+      // MSAA is the single most expensive default on integrated GPUs; honour
+      // the user's toggle, but never turn it on for the 'low' quality preset.
+      antialias: settings.antialias && settings.quality !== 'low',
       powerPreference: 'high-performance',
     });
     this.instance.setPixelRatio(Math.min(window.devicePixelRatio, settings.pixelRatioCap));
     this.instance.toneMapping = THREE.ACESFilmicToneMapping;
-    this.instance.toneMappingExposure = 1.1;
+    // OutputPass applies tone mapping + sRGB once across the composer, so the
+    // exposure must account for the full chain (lower than a raw renderer pass).
+    this.instance.toneMappingExposure = 0.85;
     // Explicit sRGB output keeps the warm golden-hour palette from shifting (§1.2).
     this.instance.outputColorSpace = THREE.SRGBColorSpace;
     this.instance.shadowMap.enabled = settings.shadows;
-    this.instance.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.instance.shadowMap.type = THREE.PCFShadowMap;
 
     const { clientWidth, clientHeight } = container;
     // updateStyle must stay true: with `false` the canvas never gets a CSS size

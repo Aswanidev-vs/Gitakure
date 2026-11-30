@@ -37,6 +37,17 @@ export interface CylinderCollider {
   top: number;
 }
 
+/** Walkable arched bridge or dock deck overriding ground height when stepped onto. */
+export interface WalkableArch {
+  x: number;
+  z: number;
+  halfLen: number;
+  halfWidth: number;
+  rotY: number;
+  baseY: number;
+  arch: number;
+}
+
 export interface CollisionResolver {
   resolvePosition(
     position: THREE.Vector3,
@@ -248,6 +259,7 @@ export class MovementSystem implements CollisionResolver {
   private colliders: Collider[] = [];
   private cylinders: CylinderCollider[] = [];
   private dynamicCylinders: readonly CylinderCollider[] = [];
+  private walkableArches: WalkableArch[] = [];
   private grid = new Map<string, Collider[]>();
   private gridDirty = true;
   private enabled = false;
@@ -268,6 +280,30 @@ export class MovementSystem implements CollisionResolver {
 
   addCylinder(x: number, z: number, radius: number, top: number): void {
     this.cylinders.push({ x, z, radius, top });
+  }
+
+  addWalkableArch(arch: WalkableArch): void {
+    this.walkableArches.push(arch);
+  }
+
+  /** Ground or bridge-deck surface height at (x, z). */
+  surfaceHeightAt(x: number, z: number): number {
+    let h = this.terrain.heightAt(x, z);
+    for (const a of this.walkableArches) {
+      const dx = x - a.x;
+      const dz = z - a.z;
+      const c = Math.cos(a.rotY);
+      const s = Math.sin(a.rotY);
+      // Local deck coords (+lx along bridge span, +lz across bridge width)
+      const lx = dx * c - dz * s;
+      const lz = dx * s + dz * c;
+      if (Math.abs(lx) <= a.halfLen + 0.9 && Math.abs(lz) <= a.halfWidth + 0.05) {
+        const t = clamp(lx / a.halfLen, -1, 1);
+        const deckY = a.baseY + Math.cos(t * Math.PI * 0.45) * a.arch + 0.16;
+        if (deckY > h) h = deckY;
+      }
+    }
+    return h;
   }
 
   /** Replace streamed/actor blockers without rebuilding the static world grid. */
@@ -415,10 +451,9 @@ export class MovementSystem implements CollisionResolver {
       position.x = resolved.x;
       position.z = resolved.z;
     }
-    // Vertical: a ballistic hop layered on top of the terrain sample, so the
-    // ground still drives the base height and landing is automatic.
+    // Vertical: a ballistic hop layered on top of the surface sample (terrain or bridge deck).
     stepJump(this.jump, dt);
-    position.y = this.terrain.heightAt(position.x, position.z) + this.jump.offset;
+    position.y = this.surfaceHeightAt(position.x, position.z) + this.jump.offset;
 
     this.velocity.set(this.moveDir.x * this.targetSpeed, 0, this.moveDir.z * this.targetSpeed);
   }

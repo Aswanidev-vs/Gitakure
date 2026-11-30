@@ -150,7 +150,7 @@ export function createStoneLantern(p: StoneLanternParams = {}): THREE.Group {
   g.add(finial);
 
   if (p.withLight !== false) {
-    const light = new THREE.PointLight(0xff8822, 2.5, 7, 2);
+    const light = new THREE.PointLight(0xff8822, 6, 7, 2);
     light.position.set(0, 1.13, 0);
     g.add(light);
   }
@@ -205,6 +205,24 @@ export function createPagoda(p: Partial<PagodaParams> = {}): THREE.Group {
     roofEdge.position.y = y + tierH + 0.26;
     g.add(roofEdge);
 
+    // Upturned corner eaves — the shared curve of kawara and Kerala clay roofs.
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const corner = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.13, 0.4), rim);
+        corner.position.set(sx * (roofW / 2 + 0.1), y + tierH + 0.34, sz * (roofW / 2 + 0.1));
+        corner.rotation.z = sx * 0.32;
+        corner.rotation.x = -sz * 0.32;
+        g.add(corner);
+      }
+    }
+
+    // Warm slit windows give the distant shrine a lived-in glow.
+    for (const sx of [-1, 1]) {
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.12, tierH * 0.34, 0.05), MAT.shojiGlow());
+      slit.position.set(sx * (w / 2 + 0.03), y + tierH * 0.6, 0);
+      g.add(slit);
+    }
+
     y += tierH + 0.42;
   }
 
@@ -212,6 +230,12 @@ export function createPagoda(p: Partial<PagodaParams> = {}): THREE.Group {
   const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.12, 1.6, 6), rim);
   spire.position.y = y + 0.8;
   g.add(spire);
+  for (let i = 0; i < 3; i++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16 + i * 0.07, 0.025, 4, 10), MAT.brass());
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = y + 0.5 + i * 0.3;
+    g.add(ring);
+  }
 
   return g;
 }

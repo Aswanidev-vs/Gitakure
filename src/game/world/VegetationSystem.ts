@@ -43,10 +43,10 @@ export class VegetationSystem {
     const rng = new Rng(this.terrain.opts.seed + 999);
 
     // 1. DENSE INSTANCED MEADOW GRASS (1 draw call)
-    this.buildInstancedGrass(rng, 6000);
+    this.buildInstancedGrass(rng, 3000);
 
     // 2. DENSE INSTANCED WILDFLOWERS (1 draw call)
-    this.buildInstancedFlowers(rng, 900);
+    this.buildInstancedFlowers(rng, 450);
 
     // 3. HERO SAKURA BLOSSOMS (Japanese village & riverside vista)
     // Iconic large riverside sakura framing the village street.
@@ -86,8 +86,6 @@ export class VegetationSystem {
       { x: 23, z: 5, s: 1.1 },
       { x: 14, z: 13, s: 0.9 },
       { x: 3, z: -16, s: 0.9 },
-      { x: -9, z: 6, s: 1.0 },
-      { x: 19, z: 2, s: 0.95 },
     ];
     for (const spot of villageSakuras) {
       const s = createSakura({ height: 5.4 * spot.s, seed: (spot.x * 19 + spot.z) | 0 });
@@ -104,8 +102,6 @@ export class VegetationSystem {
       { x: 28, z: -12, h: 4.8 },
       { x: 14, z: -26, h: 3.8 },
       { x: -16, z: -18, h: 4.5 },
-      { x: -22, z: -8, h: 4.0 },
-      { x: -12, z: 28, h: 3.6 },
     ];
     for (let i = 0; i < ghibliTreeSpots.length; i++) {
       const spot = ghibliTreeSpots[i]!;
@@ -117,7 +113,7 @@ export class VegetationSystem {
     }
 
     // 5. KERALA TROPICAL PALMS (along the winding riverbanks)
-    const palmPts = this.terrain.scatter(rng, 24, 10, 64);
+    const palmPts = this.terrain.scatter(rng, 12, 10, 64);
     for (const p of palmPts) {
       const curvature = rng.range(0.15, 0.45);
       const scale = 0.85 + rng.next() * 0.35;
@@ -135,21 +131,22 @@ export class VegetationSystem {
     const bambooClusterCenters = [
       { cx: -14, cz: -12 },
       { cx: 22, cz: 16 },
-      { cx: -8, cz: -24 },
     ];
     for (const cluster of bambooClusterCenters) {
       for (let i = 0; i < 4; i++) {
         const bx = cluster.cx + rng.range(-2.5, 2.5);
         const bz = cluster.cz + rng.range(-2.5, 2.5);
+        const by = this.terrain.heightAt(bx, bz);
         const b = createBamboo({ seed: (bx * 13 + bz) | 0 });
-        b.position.set(bx, this.terrain.heightAt(bx, bz), bz);
+        b.position.set(bx, by, bz);
         b.rotation.y = rng.range(0, Math.PI * 2);
         this.group.add(b);
+        this.trunks.push({ x: bx, z: bz, radius: 0.36, top: by + 4.8 });
       }
     }
 
     // 7. MOUNTAIN PINES (ridge elevations and valley fringes)
-    const pinePts = this.terrain.scatter(rng, 26, 20, 66);
+    const pinePts = this.terrain.scatter(rng, 13, 20, 66);
     for (const p of pinePts) {
       const pine = createPine({ seed: (p.x * 3 + p.z) | 0 });
       pine.position.set(p.x, p.y, p.z);
@@ -160,7 +157,7 @@ export class VegetationSystem {
     }
 
     // 8. ROCKS & RIVERBANK BOULDERS
-    const rockPts = this.terrain.scatter(rng, 36, 4, 64, false);
+    const rockPts = this.terrain.scatter(rng, 18, 4, 64, false);
     for (const p of rockPts) {
       // Keep the menu vista (bench + campfire clearing) free of large boulders
       // that would block the seated character and the view down the valley.
@@ -173,7 +170,7 @@ export class VegetationSystem {
     }
 
     // 9. LUSH FLOWERING BUSHES
-    const bushPts = this.terrain.scatter(rng, 55, 5, 60);
+    const bushPts = this.terrain.scatter(rng, 28, 5, 60);
     for (const p of bushPts) {
       const b = createBush({ seed: (p.z * 17 + p.x) | 0 });
       b.position.set(p.x, p.y, p.z);
@@ -271,13 +268,15 @@ export class VegetationSystem {
     const flowerGeo = mergeColored(parts);
     const mat = vertexColorMaterial();
 
-    // Scatter across the meadows, then reinforce the village clearings and
-    // doorstep borders so the streets feel planted rather than empty.
-    const points = this.terrain.scatter(rng, Math.round(count * 0.55), 4, 50, true);
+    // Scatter across the meadows (never on dirt roads, water beds, or bridges),
+    // then reinforce planted verge borders around village paths.
+    const rawScatter = this.terrain.scatter(rng, Math.round(count * 0.9), 4, 52, true);
+    const points = rawScatter
+      .filter((p) => p.y > 0.05 && this.terrain.roadWeightAt(p.x, p.z) > 0.65)
+      .slice(0, Math.round(count * 0.55));
     const patches = [
       { x: 8.5, z: -1 },
       { x: 13, z: -6 },
-      { x: 19, z: -1 },
       { x: 23.5, z: -10 },
       { x: 12, z: -16 },
       { x: 18, z: 6 },
@@ -286,9 +285,8 @@ export class VegetationSystem {
       { x: 6.5, z: 5.6 },
       { x: 9.5, z: 8.2 },
       { x: 13, z: 8.0 },
-      { x: 16, z: 4.4 },
-      { x: 16.5, z: -1 },
-      { x: 16, z: -6.5 },
+      { x: 14.5, z: 4.4 },
+      { x: 14.5, z: -6.5 },
       { x: 11.5, z: -12 },
       { x: 10.5, z: 2.5 },
       { x: 5.5, z: -4 },
@@ -297,10 +295,13 @@ export class VegetationSystem {
     for (const patch of patches) {
       for (let i = 0; i < perPatch; i++) {
         const a = rng.range(0, Math.PI * 2);
-        const r = rng.range(0.6, 2.6);
+        const r = rng.range(0.6, 2.4);
         const px = patch.x + Math.cos(a) * r;
         const pz = patch.z + Math.sin(a) * r;
-        points.push({ x: px, y: this.terrain.heightAt(px, pz), z: pz });
+        const py = this.terrain.heightAt(px, pz);
+        if (py > 0.05 && this.terrain.roadWeightAt(px, pz) > 0.48 && Math.hypot(px - 18, pz + 2) > 4.2) {
+          points.push({ x: px, y: py, z: pz });
+        }
       }
     }
 

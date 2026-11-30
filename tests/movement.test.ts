@@ -246,6 +246,26 @@ describe('coyote time and jump buffering', () => {
     expect(state.justLanded).toBe(false);
   });
 
+  it('walks onto bridge arches above the river channel instead of falling through', () => {
+    const terrain = new TerrainSystem({ segments: 64 });
+    const movement = new MovementSystem(terrain);
+    movement.addWalkableArch({
+      x: 18,
+      z: -2,
+      halfLen: 3.25,
+      halfWidth: 1.3,
+      rotY: 0,
+      baseY: 0.45,
+      arch: 0.85,
+    });
+    const centerDeckY = movement.surfaceHeightAt(18, -2);
+    const groundY = terrain.heightAt(18, -2);
+    expect(groundY).toBeLessThan(-0.3); // eastern creek carved cleanly below water
+    expect(centerDeckY).toBeGreaterThan(groundY + 1.5);
+    expect(centerDeckY).toBeCloseTo(0.45 + 0.85 + 0.16, 2);
+    terrain.dispose();
+  });
+
   it('resets every field so a paused loop cannot leak a stale jump', () => {
     const state = createJumpState();
     startJump(state);

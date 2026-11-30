@@ -68,4 +68,21 @@ describe('CameraController first-person', () => {
     // look dir = (-sin yaw, -cos yaw); with yaw>0 the x component is negative.
     expect(dir.x).toBeLessThan(0);
   });
+
+  it('tilts upward toward the sky when dragged up in first-person and third-person', () => {
+    const fp = new CameraController(1, { mode: 'firstPerson', followDistance: FOLLOW, fov: 50 });
+    fp.orbit(0, -180); // drag mouse up => negative pitchOffset => upward look
+    fp.snap(new THREE.Vector3(0, 0, 0));
+    fp.camera.updateMatrixWorld(true);
+    const fpDir = fp.camera.getWorldDirection(new THREE.Vector3());
+    expect(fpDir.y).toBeGreaterThan(0.5);
+
+    const tp = make();
+    tp.orbit(0, -240);
+    tp.snap(new THREE.Vector3(0, 0, 0));
+    tp.camera.updateMatrixWorld(true);
+    const tpDir = tp.camera.getWorldDirection(new THREE.Vector3());
+    expect(tpDir.y).toBeGreaterThan(0.3);
+    expect(tp.camera.position.y).toBeGreaterThanOrEqual(0.35);
+  });
 });

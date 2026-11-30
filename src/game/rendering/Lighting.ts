@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { sunDirection } from './sunMath';
 
 // One main directional (sun) light + hemisphere ambient, per spec §18.
@@ -56,7 +56,7 @@ export class Lighting {
       // bounce; at full strength it flattens the whole scene into pastel.
       scene.environmentIntensity = 0.28;
       pmrem.dispose();
-      envScene.clear?.();
+      envScene.dispose(); // frees the room's geometries and materials, not just its children
     }
   }
 

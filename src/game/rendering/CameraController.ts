@@ -23,8 +23,8 @@ const DEFAULT_CAMERA_YAW = 0;
 // Orbit input sensitivity (radians per pixel dragged).
 const ORBIT_SENSITIVITY = 0.005;
 // Vertical orbit clamp (radians added to the base elevation).
-const PITCH_MIN = -0.5;
-const PITCH_MAX = 0.65;
+const PITCH_MIN = -1.35;
+const PITCH_MAX = 1.35;
 
 export class CameraController {
   readonly camera: THREE.PerspectiveCamera;
@@ -162,11 +162,13 @@ export class CameraController {
         target.y + this.focusHeight + 0.4,
         target.z,
       );
-      // Look along the camera's yaw (into the screen), matching third-person.
+      // Full spherical pitch + yaw look direction so first-person looks skyward or groundward.
+      const lookPitch = clamp(-this.pitchOffset, PITCH_MIN, PITCH_MAX);
+      const cp = Math.cos(lookPitch);
       const ahead = new THREE.Vector3(
-        target.x - Math.sin(this.yaw) * 4,
-        target.y + this.focusHeight,
-        target.z - Math.cos(this.yaw) * 4,
+        target.x - Math.sin(this.yaw) * cp * 4,
+        target.y + this.focusHeight + Math.sin(lookPitch) * 4,
+        target.z - Math.cos(this.yaw) * cp * 4,
       );
       this.currentPos.x = damp(this.currentPos.x, eye.x, 18, dt);
       this.currentPos.y = damp(this.currentPos.y, eye.y, 18, dt);
@@ -176,9 +178,16 @@ export class CameraController {
       this.currentTarget.z = damp(this.currentTarget.z, ahead.z, 18, dt);
     } else {
       // Third-person: elevated follow the player can orbit (drag) and zoom
-      // (wheel). Defaults to a fixed behind-the-player view; movement stays
-      // screen-aligned because it is camera-relative.
+      // (wheel). When pitching upward (pitch < 0), clamp camera above ground
+      // and lift focus skyward so treetops, roofs, and sky frame cleanly.
+      const basePitch = Math.atan2(this.followDistance * 0.18 + 0.9, this.followDistance);
+      const effectivePitch = basePitch + this.pitchOffset;
+      const skyTilt = Math.max(0, -effectivePitch);
+      const lookFocus = focus.clone();
+      lookFocus.y += skyTilt * 3.8;
+
       const idealPos = new THREE.Vector3().copy(focus).add(this.thirdPersonOffset());
+      idealPos.y = Math.max(idealPos.y, target.y + 0.35);
 
       // Camera collision: pull in if something blocks the view.
       if (colliders && colliders.length > 0) {
@@ -197,9 +206,9 @@ export class CameraController {
       this.currentPos.x = damp(this.currentPos.x, idealPos.x, 6, dt);
       this.currentPos.y = damp(this.currentPos.y, idealPos.y, 6, dt);
       this.currentPos.z = damp(this.currentPos.z, idealPos.z, 6, dt);
-      this.currentTarget.x = damp(this.currentTarget.x, focus.x, 8, dt);
-      this.currentTarget.y = damp(this.currentTarget.y, focus.y, 8, dt);
-      this.currentTarget.z = damp(this.currentTarget.z, focus.z, 8, dt);
+      this.currentTarget.x = damp(this.currentTarget.x, lookFocus.x, 8, dt);
+      this.currentTarget.y = damp(this.currentTarget.y, lookFocus.y, 8, dt);
+      this.currentTarget.z = damp(this.currentTarget.z, lookFocus.z, 8, dt);
     }
 
     this.camera.position.copy(this.currentPos);
@@ -213,16 +222,20 @@ export class CameraController {
       this.currentPos.set(target.x + 0.6, target.y + 2.35, target.z + 6.4);
       this.currentTarget.set(target.x - 0.6, target.y + 0.6, target.z - 13.5);
     } else if (this.mode === 'firstPerson') {
+      const lookPitch = clamp(-this.pitchOffset, PITCH_MIN, PITCH_MAX);
+      const cp = Math.cos(lookPitch);
       this.currentPos.set(target.x, target.y + this.focusHeight + 0.4, target.z);
       this.currentTarget.set(
-        target.x - Math.sin(this.yaw) * 4,
-        target.y + this.focusHeight,
-        target.z - Math.cos(this.yaw) * 4,
+        target.x - Math.sin(this.yaw) * cp * 4,
+        target.y + this.focusHeight + Math.sin(lookPitch) * 4,
+        target.z - Math.cos(this.yaw) * cp * 4,
       );
     } else {
+      const basePitch = Math.atan2(this.followDistance * 0.18 + 0.9, this.followDistance);
+      const skyTilt = Math.max(0, -(basePitch + this.pitchOffset));
       const off = this.thirdPersonOffset();
-      this.currentPos.set(focus.x + off.x, focus.y + off.y, focus.z + off.z);
-      this.currentTarget.copy(focus);
+      this.currentPos.set(focus.x + off.x, Math.max(focus.y + off.y, target.y + 0.35), focus.z + off.z);
+      this.currentTarget.set(focus.x, focus.y + skyTilt * 3.8, focus.z);
     }
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentTarget);
