@@ -9,6 +9,7 @@ import { createGhibliTree } from '@/game/procedural/vegetation/ghibliTree';
 import { createGhibliCottage } from '@/game/procedural/buildings/ghibliCottage';
 import { MAT } from '@/game/procedural/materials';
 import { box } from '@/game/procedural/geometry';
+import type { WalkableArch } from '@/game/systems/MovementSystem';
 
 // Places a small handcrafted-feeling village on the plateau: a few houses,
 // a shrine gate, a bridge over the river, stone paths, and a campfire spot.
@@ -18,6 +19,8 @@ export interface VillageResult {
   campfirePosition: THREE.Vector3;
   benchPosition: THREE.Vector3;
   colliders: Array<{ min: THREE.Vector3; max: THREE.Vector3 }>;
+  walkableArches: WalkableArch[];
+  trunks: Array<{ x: number; z: number; radius: number; top: number }>;
 }
 
 export class VillageGenerator {
@@ -25,6 +28,8 @@ export class VillageGenerator {
   readonly campfirePosition = new THREE.Vector3();
   readonly benchPosition = new THREE.Vector3();
   readonly colliders: Array<{ min: THREE.Vector3; max: THREE.Vector3 }> = [];
+  readonly walkableArches: WalkableArch[] = [];
+  readonly trunks: Array<{ x: number; z: number; radius: number; top: number }> = [];
 
   constructor(private terrain: TerrainSystem) {
     this.group.name = 'village';
@@ -97,11 +102,13 @@ export class VillageGenerator {
     this.group.add(shrinePavilion);
     this.addBoxCollider(-1, shrineMainY, -48, 2.5, 2.8, 2.4);
 
-    // Taiko-bashi arch bridge spanning the stream toward the sakura grove.
+    // Taiko-bashi arch bridge spanning the eastern creek toward the sakura grove.
+    const bridgeBaseY = Math.max(0.2, this.terrain.heightAt(18 + 3.4, -2) - 0.1);
     const bridge = createBridge({ length: 6.5, width: 2.6, arch: 0.85, seed: 43 });
-    bridge.position.set(18, this.terrain.heightAt(18, -2) + 0.05, -2);
+    bridge.position.set(18, bridgeBaseY, -2);
     bridge.rotation.y = 0;
     this.group.add(bridge);
+    this.registerBridgePhysics(18, bridgeBaseY, -2, 6.5, 2.6, 0.85, 0);
 
     // Warm stone lanterns at the documented road positions (spec §7.3).
     const lanternSpots = [
@@ -180,12 +187,14 @@ export class VillageGenerator {
     this.addBoxCollider(cottageX, cottageY, cottageZ, 2.4, 3.2, 2.2);
 
     for (let i = 0; i < 3; i++) {
-      const t = createGhibliTree({ seed: 100 + i, height: 2.8 + i * 0.4 });
+      const h = 2.8 + i * 0.4;
+      const t = createGhibliTree({ seed: 100 + i, height: h });
       const tx = cottageX - 4 + i * 2.5;
       const tz = cottageZ + 3 + i * 1.5;
       const ty = this.terrain.heightAt(tx, tz);
       t.position.set(tx, ty, tz);
       this.group.add(t);
+      this.trunks.push({ x: tx, z: tz, radius: 0.25, top: ty + h });
     }
 
     // Rustic wooden fences along the village path (Images 1, 5, 6, 7)
@@ -226,20 +235,43 @@ export class VillageGenerator {
     shrineLantern.position.set(shrineX + 2.2, this.terrain.heightAt(shrineX + 2.2, shrineZ + 1), shrineZ + 1);
     this.group.add(shrineLantern);
 
-    // 3. South River Crossing (bridge over southern river bend)
+    // 3. South River Crossing (bridge oriented perpendicular across southern river bend)
     const southZ = 28;
     const southBridgeX = this.terrain.riverCenterAt(southZ);
-    const southBridge = createBridge({ length: 11, seed: 88 });
-    southBridge.position.set(southBridgeX, this.terrain.heightAt(southBridgeX, southZ) + 0.4, southZ);
-    southBridge.rotation.y = Math.PI / 2;
+    const southBaseY = Math.max(-0.05, this.terrain.heightAt(southBridgeX + 6, southZ) - 0.15);
+    const southBridge = createBridge({ length: 11, width: 2.6, arch: 1.2, seed: 88 });
+    southBridge.position.set(southBridgeX, southBaseY, southZ);
+    southBridge.rotation.y = 0;
     this.group.add(southBridge);
+    this.registerBridgePhysics(southBridgeX, southBaseY, southZ, 11, 2.6, 1.2, 0);
 
     return {
       group: this.group,
       campfirePosition: this.campfirePosition,
       benchPosition: this.benchPosition,
       colliders: this.colliders,
+      walkableArches: this.walkableArches,
+      trunks: this.trunks,
     };
+  }
+
+  private registerBridgePhysics(
+    bx: number,
+    by: number,
+    bz: number,
+    length: number,
+    width: number,
+    arch: number,
+    rotY: number,
+  ): void {
+    const halfLen = length / 2;
+    const halfWidth = width / 2;
+    this.walkableArches.push({ x: bx, z: bz, halfLen, halfWidth, rotY, baseY: by, arch });
+    // Handrail side colliders prevent walking sideways off the arch or clipping rails.
+    for (const sz of [-1, 1]) {
+      const rz = bz + sz * halfWidth;
+      this.addBoxCollider(bx, by, rz, halfLen, arch + 1.15, 0.18);
+    }
   }
 
   /** Irregular mossy river stones edging a raised house pad (spec §2.2). */

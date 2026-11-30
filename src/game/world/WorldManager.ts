@@ -8,6 +8,7 @@ import { SeasonalParticles } from './SeasonalParticles';
 import { FireflySystem } from '@/game/rendering/FireflySystem';
 import { SeasonalFoliage } from '@/game/systems/SeasonalFoliage';
 import type { SeasonSystem } from '@/game/systems/SeasonSystem';
+import type { WalkableArch } from '@/game/systems/MovementSystem';
 import { MAT } from '@/game/procedural/materials';
 import { WildernessSystem } from './WildernessSystem';
 
@@ -19,6 +20,7 @@ export class WorldManager {
   readonly group = new THREE.Group();
   readonly terrain: TerrainSystem;
   readonly water: WaterSystem;
+  readonly creekWater: WaterSystem;
   readonly vegetation: VegetationSystem;
   readonly props: InstancedProps;
   readonly village: VillageGenerator;
@@ -26,6 +28,7 @@ export class WorldManager {
   readonly campfirePosition: THREE.Vector3;
   readonly benchPosition: THREE.Vector3;
   readonly colliders: Array<{ min: THREE.Vector3; max: THREE.Vector3 }>;
+  readonly walkableArches: WalkableArch[];
 
   private seasons: SeasonSystem | null = null;
   private seasonal: SeasonalFoliage | null = null;
@@ -38,9 +41,14 @@ export class WorldManager {
     this.terrain = new TerrainSystem({ seed });
     this.group.add(this.terrain.mesh);
 
-    // River water follows the meandering channel carved by the terrain.
-    this.water = new WaterSystem(16, 520, -0.55);
+    // Main river water following terrain meander channel.
+    this.water = new WaterSystem(16, 520, -0.55, 0.045, 7.5);
     this.group.add(this.water.mesh);
+
+    // Eastern village creek water passing right beneath the village bridge (18, -2).
+    this.creekWater = new WaterSystem(6.8, 48, -0.22, 0.08, 1.6);
+    this.creekWater.mesh.position.set(18, -0.22, -2);
+    this.group.add(this.creekWater.mesh);
 
     this.vegetation = new VegetationSystem(this.terrain);
     this.props = new InstancedProps(this.terrain);
@@ -56,6 +64,7 @@ export class WorldManager {
     this.campfirePosition = village.campfirePosition;
     this.benchPosition = village.benchPosition;
     this.colliders = village.colliders;
+    this.walkableArches = village.walkableArches;
 
     this.fireflies = new FireflySystem(220, 96, seed + 404);
     this.group.add(this.fireflies.points);
@@ -130,6 +139,7 @@ export class WorldManager {
   update(elapsed: number, dt: number, playerX = 0, playerZ = 0): void {
     this.wilderness.update(playerX, playerZ, elapsed);
     this.water.update(elapsed);
+    this.creekWater.update(elapsed);
     this.vegetation.update(elapsed); // grass sway
     this.props.update(elapsed); // instanced plant sway
     this.fireflies.update(elapsed); // ambient golden fireflies
@@ -170,6 +180,7 @@ export class WorldManager {
     this.fireflies.dispose();
     this.terrain.dispose();
     this.water.dispose();
+    this.creekWater.dispose();
     this.vegetation.dispose();
     this.props.dispose();
     this.village.dispose();

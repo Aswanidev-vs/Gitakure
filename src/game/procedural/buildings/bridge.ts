@@ -136,9 +136,9 @@ export function createBridge(p: Partial<BridgeParams> = {}): THREE.Group {
         const midX = (pos.x + next.x) / 2;
         const midY = (pos.y + next.y) / 2;
         const swagCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(pos.x, pos.y + 0.65, railZ),
-          new THREE.Vector3(midX, midY + 0.48, railZ),
-          new THREE.Vector3(next.x, next.y + 0.65, railZ),
+          new THREE.Vector3(pos.x, pos.y + 0.46, railZ),
+          new THREE.Vector3(midX, midY + 0.26, railZ),
+          new THREE.Vector3(next.x, next.y + 0.46, railZ),
         ]);
         const swag = new THREE.Mesh(new THREE.TubeGeometry(swagCurve, 8, 0.024, 5, false), MAT.rope());
         g.add(swag);

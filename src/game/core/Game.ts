@@ -258,14 +258,23 @@ export class Game {
     this.syncPlayerVisibility();
     this.worldManager.update(0, 0, this.playerState.position[0], this.playerState.position[2]);
 
-    // Movement system (WASD + collision + terrain-aware).
+    // Movement system (WASD + collision + terrain/bridge-aware).
     this.movement = new MovementSystem(this.worldManager.terrain);
     this.movement.enable();
     this.movement.setDynamicCylinders(this.worldManager.wilderness.trunks);
     for (const c of this.worldManager.colliders) {
       this.movement.addCollider(c.min, c.max);
     }
+    for (const arch of this.worldManager.walkableArches) {
+      this.movement.addWalkableArch(arch);
+    }
     for (const t of this.worldManager.vegetation.trunks) {
+      this.movement.addCylinder(t.x, t.z, t.radius, t.top);
+    }
+    for (const t of this.worldManager.props.trunks) {
+      this.movement.addCylinder(t.x, t.z, t.radius, t.top);
+    }
+    for (const t of this.worldManager.village.trunks) {
       this.movement.addCylinder(t.x, t.z, t.radius, t.top);
     }
 

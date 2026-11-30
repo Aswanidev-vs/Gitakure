@@ -178,6 +178,19 @@ export class TerrainSystem {
       h = lerp(h, 0.45 + (z * 0.01), roadBlend * 0.25);
     }
 
+    // Eastern Village Creek: carved after plateau/road leveling so real water
+    // flows unobstructed beneath the village arch bridge at (18, -2).
+    if (z > -26 && z < 22) {
+      const creekCenter = this.creekCenterAt(z);
+      const dCreek = Math.abs(x - creekCenter);
+      const creekHalf = 3.8;
+      if (dCreek < creekHalf) {
+        const edge = clamp((creekHalf - dCreek) / 2.2, 0, 1);
+        const factor = edge * edge * (3 - 2 * edge);
+        h = lerp(h, -0.75, factor);
+      }
+    }
+
     return h;
   }
 
@@ -267,6 +280,11 @@ export class TerrainSystem {
   /** Centerline X of the carved river channel at a given Z (kept in sync with WaterSystem). */
   riverCenterAt(z: number): number {
     return Math.sin(z * 0.045) * 7.5;
+  }
+
+  /** Centerline X of the eastern village creek beneath the village bridge (18, -2). */
+  creekCenterAt(z: number): number {
+    return 18 + Math.sin(z * 0.08) * 1.6;
   }
 
   private paintVertexColors(geo: THREE.PlaneGeometry): void {
@@ -403,7 +421,9 @@ export class TerrainSystem {
   }
 
   private nearRiver(x: number, z: number, pad: number): boolean {
-    return Math.abs(x - this.riverCenterAt(z)) < this.opts.riverHalfWidth + pad;
+    if (Math.abs(x - this.riverCenterAt(z)) < this.opts.riverHalfWidth + pad) return true;
+    if (z > -26 && z < 22 && Math.abs(x - this.creekCenterAt(z)) < 2.8 + pad) return true;
+    return false;
   }
 
   slopeAt(x: number, z: number): number {

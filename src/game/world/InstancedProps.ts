@@ -111,6 +111,7 @@ function shuffle<T>(items: T[], rng: Rng): T[] {
 
 export class InstancedProps {
   readonly group = new THREE.Group();
+  readonly trunks: Array<{ x: number; z: number; radius: number; top: number }> = [];
 
   private readonly density: number;
   private readonly swayTime = { value: 0 };
@@ -158,6 +159,16 @@ export class InstancedProps {
       if (!model || plan.points.length === 0) continue;
 
       const matrices = this.instanceMatrices(model, plan.spec, plan.points, plan.rng);
+      if (plan.spec.zone === 'ring') {
+        for (const pt of plan.points) {
+          this.trunks.push({
+            x: pt.x,
+            z: pt.z,
+            radius: 0.42,
+            top: pt.y + plan.spec.height,
+          });
+        }
+      }
       const meshes: THREE.Mesh[] = [];
       model.scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) meshes.push(obj);
