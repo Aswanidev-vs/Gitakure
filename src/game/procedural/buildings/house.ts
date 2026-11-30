@@ -142,6 +142,57 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
     muntin(0.03, 0.035, 1.12, sx * (w / 2 + 0.09), 2.02, 0);
   }
 
+  // Fusion motif: carved eave brackets (Kerala madam + Japanese kusabi)
+  // repeat along both facades and tie the two traditions into one vocabulary.
+  const bracketMat = params.style === 'kerala' ? MAT.laterite() : MAT.woodDark();
+  for (const sz of [1, -1]) {
+    for (let i = 0; i < 7; i++) {
+      const bx = -w / 2 + (i / 6) * w;
+      const arm = new THREE.Mesh(box(0.16, 0.42, 0.16), bracketMat);
+      arm.position.set(bx, wh + 0.16, sz * (d / 2 + ov * 0.45));
+      arm.rotation.x = sz * 0.45;
+      g.add(arm);
+      const foot = new THREE.Mesh(box(0.34, 0.1, 0.34), MAT.woodDark());
+      foot.position.set(bx, wh + 0.02, sz * (d / 2 + ov * 0.3));
+      g.add(foot);
+    }
+  }
+
+  if (params.style === 'kerala') {
+    // Jali-style perforated side screen: a shallow teak lattice in the wall.
+    for (const sx of [1, -1]) {
+      const jali = new THREE.Mesh(box(0.05, 1.1, 1.5), MAT.woodDark());
+      jali.position.set(sx * (w / 2 + 0.06), 1.4, 0);
+      g.add(jali);
+      for (let i = -2; i <= 2; i++) {
+        const bar = new THREE.Mesh(box(0.07, 1.0, 0.05), MAT.woodPlank());
+        bar.position.set(sx * (w / 2 + 0.09), 1.4, i * 0.28);
+        g.add(bar);
+      }
+      const cross = new THREE.Mesh(box(0.07, 0.05, 1.4), MAT.woodPlank());
+      cross.position.set(sx * (w / 2 + 0.09), 1.4, 0);
+      g.add(cross);
+    }
+    // Veranda rail: simple teak posts and a handrail, shaded by the deep eaves.
+    const verandaY = 0.47;
+    for (let i = 0; i < 5; i++) {
+      const px = -w / 2 + (i / 4) * w;
+      const post = new THREE.Mesh(box(0.09, 0.7, 0.09), MAT.woodDark());
+      post.position.set(px, verandaY + 0.35, d / 2 + 1.25);
+      g.add(post);
+    }
+    const rail = new THREE.Mesh(box(w + 0.1, 0.09, 0.09), MAT.woodDark());
+    rail.position.set(0, verandaY + 0.72, d / 2 + 1.25);
+    g.add(rail);
+  } else {
+    // Indigo noren curtain at the entrance, slit down the middle.
+    for (const sx of [-1, 1]) {
+      const panel = new THREE.Mesh(box(0.46, 0.62, 0.04), MAT.noren());
+      panel.position.set(-0.6 + sx * 0.26, 2.05, d / 2 + 0.11);
+      g.add(panel);
+    }
+  }
+
   // Low-range warm interior light spilling onto the veranda (spec §4.1).
   const interiorLight = new THREE.PointLight(0xff8822, 8, 6, 2);
   interiorLight.position.set(0, 1.8, d / 2 + 0.8);
@@ -165,6 +216,24 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
   const ridge = new THREE.Mesh(box(w + ov * 2, 0.2, 0.35), MAT.woodDark());
   ridge.position.set(0, wh + 0.35 + rh, 0);
   g.add(ridge);
+
+  // Ridge crest: terracotta comb for Kerala, brass finials for Japan.
+  if (params.style === 'kerala') {
+    const comb = new THREE.Mesh(box(w + ov * 1.6, 0.18, 0.12), MAT.roofTerracotta());
+    comb.position.set(0, wh + 0.35 + rh + 0.2, 0);
+    g.add(comb);
+    for (const sx of [-1, 1]) {
+      const finial = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.4, 4), MAT.roofTerracotta());
+      finial.position.set(sx * (w / 2 + ov * 0.8), wh + 0.35 + rh + 0.28, 0);
+      g.add(finial);
+    }
+  } else {
+    for (const sx of [-1, 1]) {
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 6), MAT.brass());
+      finial.position.set(sx * (w / 2 + ov * 0.8), wh + 0.35 + rh + 0.18, 0);
+      g.add(finial);
+    }
+  }
 
   // Deep eaves: a dark fascia beam plus exposed rafter ends.
   const fasciaFront = new THREE.Mesh(box(w + ov * 2 + 0.1, 0.17, 0.14), MAT.woodDark());

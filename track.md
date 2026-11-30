@@ -519,3 +519,14 @@ The reported symptom was 60 fps in some areas and 17–18 fps in others. Measure
 - `[x]` **Brightness fix** — OutputPass now applies tone mapping/sRGB correctly, so exposure dropped 1.1 → 0.85 and bloom 0.3/0.85 → 0.18/0.95.
 - `[x]` **Point lights** — lantern 45 → 6 cd, house 50 → 8 cd, campfire 60 → 14 cd (flicker ±8), removing blown-out white stone lanterns.
 - `[x]` **Verification** — typecheck, build, 132/132 tests, browser run with zero JS errors.
+
+---
+
+## Phase 37: Kerala–Japanese Fusion Architecture `[x]`
+
+- **Design direction** — weathered, warm, layered; one river-valley culture where Japanese kawara/shoji/torii meet Kerala clay roofs, carved brackets, laterite stone and shaded verandas. Signature motif: an upturned eave with rope lashing, repeated on bridge, houses and shrine.
+- `[x]` **Bridge** — laterite stone abutments with stone copings, vermillion giboshi caps, rope lashings at every baluster joint, and amber rest lamps at both ends.
+- `[x]` **Houses** — shared carved eave brackets (madam + kusabi); Kerala gets jali side screens, teak veranda rail and a terracotta ridge comb; Japanese gets an indigo noren and brass ridge finials.
+- `[x]` **Shrine** — torii gains a shimenawa rope with shide and laterite oil lamps; pagoda gains upturned corner eaves, warm slit windows and brass finial rings.
+- `[x]` **Gameplay** — praying at the torii now restores 15 energy, tying the shrine into the daily stamina loop.
+- `[x]` **Verification** — typecheck, build, 136/136 tests (new fusion-architecture suite) and browser run with zero JS errors.

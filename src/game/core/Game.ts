@@ -362,7 +362,7 @@ export class Game {
 
     // Landmarks and nature become detectable interactables as the player roams.
     const interactions = this.interactions;
-    const addLandmark = (id: string, label: string, x: number, z: number, radius: number, text: string, item?: string) => {
+    const addLandmark = (id: string, label: string, x: number, z: number, radius: number, text: string, item?: string, effect?: () => void) => {
       interactions.add({
         id,
         label,
@@ -375,6 +375,7 @@ export class Game {
           }
           if (item) collect(item, text);
           else this.bridge.send({ type: 'dialogue', speaker: 'You', text });
+          effect?.();
         },
       });
     };
@@ -384,8 +385,13 @@ export class Game {
       'The blossoms hush the village noise. You stay a while.');
     addLandmark('sakura-grove', 'Walk through the blossoms', 16, -32, 2.6,
       'A soft pink canopy arches over the path.');
-    addLandmark('torii', 'Pause at the torii', -1, -38, 2.8,
-      'You bow lightly before passing beneath the old gate.');
+    addLandmark('torii', 'Offer a prayer at the shrine', -1, -38, 2.8,
+      'You bow beneath the old gate. The quiet restores you.',
+      undefined,
+      () => {
+        this.energy.restore(15);
+        this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+      });
     addLandmark('bridge', 'Cross the wooden bridge', 18, -2, 2.6,
       'The boards creak gently above the stream.');
     addLandmark('bamboo', 'Gather a bamboo stalk', -14, -12, 2.4,

@@ -74,6 +74,13 @@ export const MAT = {
   roofTile: () => mat(0x5a606e, { roughness: 0.75 }),
   roofTerracotta: () => mat(0xb5643f, { roughness: 0.85 }),
 
+  // Brass, rope and laterite tie the Japanese/Kerala fusion details together.
+  brass: () => mat(0xd8a94a, { emissive: 0x6b4712, emissiveIntensity: 0.18 }),
+  rope: () => mat(0xd9c49a, {}),
+  vermillion: () => mat(0xc83e2b, { roughness: 0.7 }),
+  laterite: () => mat(0x9c5f42, { roughness: 1 }),
+  noren: () => mat(0x344c66, { roughness: 1 }),
+
   // Cozy amber interior glow for shoji screens and stone lantern chambers.
   shojiGlow: () => mat(0xffaa44, { emissive: 0xffaa44, emissiveIntensity: 1.4, flat: false }),
 
