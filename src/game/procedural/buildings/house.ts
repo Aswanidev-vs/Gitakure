@@ -143,7 +143,7 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
   }
 
   // Low-range warm interior light spilling onto the veranda (spec §4.1).
-  const interiorLight = new THREE.PointLight(0xff8822, 1.8, 6, 2);
+  const interiorLight = new THREE.PointLight(0xff8822, 50, 6, 2);
   interiorLight.position.set(0, 1.8, d / 2 + 0.8);
   g.add(interiorLight);
 

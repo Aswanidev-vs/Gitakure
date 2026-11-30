@@ -502,3 +502,12 @@ The reported symptom was 60 fps in some areas and 17–18 fps in others. Measure
 - `[x]` **Removed removed API** — `PCFSoftShadowMap` → `PCFShadowMap` (removed in r182+, warned every shadow update on r187).
 - `[x]` **Modern addon imports** — `three/examples/jsm/*` → `three/addons/*` in Game/Lighting.
 - `[x]` **Verification** — typecheck, build, 132/132 tests; no remaining legacy specifiers.
+
+---
+
+## Phase 35: Full Three.js Skills Audit `[x]`
+
+- `[x]` **Post-processing correctness** — added `OutputPass` (tone mapping + sRGB once, composer buffers stay linear) and replaced hand-resolved `ShaderPass(FXAAShader)` with `FXAAPass` (pixel-ratio-aware resolution; FXAA follows OutputPass).
+- `[x]` **Physical light units** — retuned campfire (2.2→60 candela), house interior (1.8→50) and stone lantern (2.5→45) point lights; decay 2.
+- `[x]` **IBL cleanup** — `RoomEnvironment.dispose()` instead of `clear()` to free generated geometries/materials.
+- `[x]` **Verification** — typecheck, build, 132/132 tests, browser menu→New Journey→inventory with zero JS errors.

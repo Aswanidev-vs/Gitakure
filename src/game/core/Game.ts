@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { GameLoop } from './GameLoop';
 import { GameBridge, gameBridge, type GameCommand } from './GameBridge';
 import { resolveGraphics } from './GameConfig';
@@ -136,9 +136,10 @@ export class Game {
       0.85,
     );
     this.composer.addPass(bloom);
-    const fxaa = new ShaderPass(FXAAShader);
-    fxaa.uniforms['resolution'].value.set(1 / Math.max(1, container.clientWidth), 1 / Math.max(1, container.clientHeight));
-    this.composer.addPass(fxaa);
+    // Composer buffers are linear: OutputPass applies tone mapping + sRGB once,
+    // then FXAA (which needs sRGB input) runs last. FXAAPass owns its resolution.
+    this.composer.addPass(new OutputPass());
+    this.composer.addPass(new FXAAPass());
     this.lighting = new Lighting(this.sceneManager.scene, this.renderer.instance);
     this.sky = new SkySystem(this.sceneManager.scene, this.camera.camera);
     this.clouds = new CloudSystem(this.sceneManager.scene);

@@ -56,7 +56,7 @@ export class Lighting {
       // bounce; at full strength it flattens the whole scene into pastel.
       scene.environmentIntensity = 0.28;
       pmrem.dispose();
-      envScene.clear?.();
+      envScene.dispose(); // frees the room's geometries and materials, not just its children
     }
   }
 

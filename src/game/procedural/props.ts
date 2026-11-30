@@ -150,7 +150,7 @@ export function createStoneLantern(p: StoneLanternParams = {}): THREE.Group {
   g.add(finial);
 
   if (p.withLight !== false) {
-    const light = new THREE.PointLight(0xff8822, 2.5, 7, 2);
+    const light = new THREE.PointLight(0xff8822, 45, 7, 2);
     light.position.set(0, 1.13, 0);
     g.add(light);
   }

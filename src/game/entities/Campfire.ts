@@ -43,7 +43,7 @@ export class Campfire {
     }
 
     // Warm point light.
-    this.light = new THREE.PointLight(0xff8a3a, 2.2, 10, 1.6);
+    this.light = new THREE.PointLight(0xff8a3a, 60, 10, 2);
     this.light.position.y = 0.8;
     this.group.add(this.light);
 
@@ -96,7 +96,7 @@ export class Campfire {
 
   update(dt: number, elapsed: number): void {
     if (this.reducedMotion) {
-      this.light.intensity = 2.2;
+      this.light.intensity = 60;
       return;
     }
 
@@ -108,7 +108,7 @@ export class Campfire {
       flame.rotation.y += dt * (1.5 + i);
       flame.position.y = 0.2 + (flame.geometry as THREE.ConeGeometry).parameters.height / 2 + f * 0.1;
     });
-    this.light.intensity = 2.2 + f * 1.4;
+    this.light.intensity = 60 + f * 35;
 
     // Smoke rise.
     const pos = this.smoke.geometry.attributes.position as THREE.BufferAttribute;
