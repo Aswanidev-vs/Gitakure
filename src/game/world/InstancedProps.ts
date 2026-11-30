@@ -41,19 +41,19 @@ interface Candidate {
 }
 
 const SPECS: readonly PropSpec[] = [
-  { url: '/glb/Rock%20Path%20Round%20Small.glb', height: 0.18, maxSpan: 0.9, count: 90, zone: 'edge' },
-  { url: '/glb/Rock%20Path%20Round%20Wide.glb', height: 0.16, maxSpan: 1.1, count: 50, zone: 'edge' },
-  { url: '/glb/Rock%20Path%20Square%20Smal.glb', height: 0.18, maxSpan: 0.8, count: 50, zone: 'edge' },
-  { url: '/glb/Pebble%20Round.glb', height: 0.12, maxSpan: 0.28, count: 140, zone: 'margin' },
-  { url: '/glb/Pebble%20Square.glb', height: 0.12, maxSpan: 0.26, count: 60, zone: 'margin' },
-  { url: '/glb/Fern.glb', height: 0.5, maxSpan: 1.6, count: 120, zone: 'border', sway: true },
-  { url: '/glb/Plant.glb', height: 0.45, maxSpan: 0.7, count: 90, zone: 'border', sway: true },
-  { url: '/glb/Clover.glb', height: 0.18, maxSpan: 0.35, count: 100, zone: 'border', sway: true },
-  { url: '/glb/Tall%20Grass.glb', height: 0.6, maxSpan: 0.55, count: 110, zone: 'border', sway: true },
-  { url: '/glb/Bush.glb', height: 0.7, maxSpan: 1.0, count: 45, zone: 'pad', sway: true },
-  { url: '/glb/Tree.glb', height: 5.5, maxSpan: 7, count: 18, zone: 'ring', minRadius: 28, maxRadius: 55 },
-  { url: '/glb/Twisted%20Tree.glb', height: 5.0, maxSpan: 6, count: 14, zone: 'ring', minRadius: 28, maxRadius: 55 },
-  { url: '/glb/Pine.glb', height: 6.5, maxSpan: 7, count: 26, zone: 'ring', minRadius: 30, maxRadius: 55 },
+  { url: '/glb/Rock%20Path%20Round%20Small.glb', height: 0.18, maxSpan: 0.9, count: 45, zone: 'edge' },
+  { url: '/glb/Rock%20Path%20Round%20Wide.glb', height: 0.16, maxSpan: 1.1, count: 25, zone: 'edge' },
+  { url: '/glb/Rock%20Path%20Square%20Smal.glb', height: 0.18, maxSpan: 0.8, count: 25, zone: 'edge' },
+  { url: '/glb/Pebble%20Round.glb', height: 0.12, maxSpan: 0.28, count: 70, zone: 'margin' },
+  { url: '/glb/Pebble%20Square.glb', height: 0.12, maxSpan: 0.26, count: 30, zone: 'margin' },
+  { url: '/glb/Fern.glb', height: 0.5, maxSpan: 1.6, count: 60, zone: 'border', sway: true },
+  { url: '/glb/Plant.glb', height: 0.45, maxSpan: 0.7, count: 45, zone: 'border', sway: true },
+  { url: '/glb/Clover.glb', height: 0.18, maxSpan: 0.35, count: 50, zone: 'border', sway: true },
+  { url: '/glb/Tall%20Grass.glb', height: 0.6, maxSpan: 0.55, count: 55, zone: 'border', sway: true },
+  { url: '/glb/Bush.glb', height: 0.7, maxSpan: 1.0, count: 22, zone: 'pad', sway: true },
+  { url: '/glb/Tree.glb', height: 5.5, maxSpan: 7, count: 9, zone: 'ring', minRadius: 28, maxRadius: 55 },
+  { url: '/glb/Twisted%20Tree.glb', height: 5.0, maxSpan: 6, count: 7, zone: 'ring', minRadius: 28, maxRadius: 55 },
+  { url: '/glb/Pine.glb', height: 6.5, maxSpan: 7, count: 13, zone: 'ring', minRadius: 30, maxRadius: 55 },
 ];
 
 // House footprints from the village layout; bushes ring these pads.
@@ -186,7 +186,9 @@ export class InstancedProps {
         instanced.instanceMatrix.needsUpdate = true;
         instanced.boundingSphere = null;
         instanced.computeBoundingSphere();
-        instanced.frustumCulled = false;
+        // Culled per instance-bounds: an instanced mesh that never leaves the
+        // frustum pays for every off-screen instance every frame.
+        instanced.frustumCulled = true;
         this.instancedMeshes.push(instanced);
         this.group.add(instanced);
         drawCalls++;

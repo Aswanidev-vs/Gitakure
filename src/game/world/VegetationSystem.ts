@@ -43,10 +43,10 @@ export class VegetationSystem {
     const rng = new Rng(this.terrain.opts.seed + 999);
 
     // 1. DENSE INSTANCED MEADOW GRASS (1 draw call)
-    this.buildInstancedGrass(rng, 6000);
+    this.buildInstancedGrass(rng, 3000);
 
     // 2. DENSE INSTANCED WILDFLOWERS (1 draw call)
-    this.buildInstancedFlowers(rng, 900);
+    this.buildInstancedFlowers(rng, 450);
 
     // 3. HERO SAKURA BLOSSOMS (Japanese village & riverside vista)
     // Iconic large riverside sakura framing the village street.
@@ -86,8 +86,6 @@ export class VegetationSystem {
       { x: 23, z: 5, s: 1.1 },
       { x: 14, z: 13, s: 0.9 },
       { x: 3, z: -16, s: 0.9 },
-      { x: -9, z: 6, s: 1.0 },
-      { x: 19, z: 2, s: 0.95 },
     ];
     for (const spot of villageSakuras) {
       const s = createSakura({ height: 5.4 * spot.s, seed: (spot.x * 19 + spot.z) | 0 });
@@ -104,8 +102,6 @@ export class VegetationSystem {
       { x: 28, z: -12, h: 4.8 },
       { x: 14, z: -26, h: 3.8 },
       { x: -16, z: -18, h: 4.5 },
-      { x: -22, z: -8, h: 4.0 },
-      { x: -12, z: 28, h: 3.6 },
     ];
     for (let i = 0; i < ghibliTreeSpots.length; i++) {
       const spot = ghibliTreeSpots[i]!;
@@ -117,7 +113,7 @@ export class VegetationSystem {
     }
 
     // 5. KERALA TROPICAL PALMS (along the winding riverbanks)
-    const palmPts = this.terrain.scatter(rng, 24, 10, 64);
+    const palmPts = this.terrain.scatter(rng, 12, 10, 64);
     for (const p of palmPts) {
       const curvature = rng.range(0.15, 0.45);
       const scale = 0.85 + rng.next() * 0.35;
@@ -135,7 +131,6 @@ export class VegetationSystem {
     const bambooClusterCenters = [
       { cx: -14, cz: -12 },
       { cx: 22, cz: 16 },
-      { cx: -8, cz: -24 },
     ];
     for (const cluster of bambooClusterCenters) {
       for (let i = 0; i < 4; i++) {
@@ -151,7 +146,7 @@ export class VegetationSystem {
     }
 
     // 7. MOUNTAIN PINES (ridge elevations and valley fringes)
-    const pinePts = this.terrain.scatter(rng, 26, 20, 66);
+    const pinePts = this.terrain.scatter(rng, 13, 20, 66);
     for (const p of pinePts) {
       const pine = createPine({ seed: (p.x * 3 + p.z) | 0 });
       pine.position.set(p.x, p.y, p.z);
@@ -162,7 +157,7 @@ export class VegetationSystem {
     }
 
     // 8. ROCKS & RIVERBANK BOULDERS
-    const rockPts = this.terrain.scatter(rng, 36, 4, 64, false);
+    const rockPts = this.terrain.scatter(rng, 18, 4, 64, false);
     for (const p of rockPts) {
       // Keep the menu vista (bench + campfire clearing) free of large boulders
       // that would block the seated character and the view down the valley.
@@ -175,7 +170,7 @@ export class VegetationSystem {
     }
 
     // 9. LUSH FLOWERING BUSHES
-    const bushPts = this.terrain.scatter(rng, 55, 5, 60);
+    const bushPts = this.terrain.scatter(rng, 28, 5, 60);
     for (const p of bushPts) {
       const b = createBush({ seed: (p.z * 17 + p.x) | 0 });
       b.position.set(p.x, p.y, p.z);

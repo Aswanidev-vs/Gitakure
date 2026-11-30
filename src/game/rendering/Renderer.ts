@@ -16,7 +16,9 @@ export class Renderer {
     this.maxPixelCount = settings.maxPixelCount;
 
     this.instance = new THREE.WebGLRenderer({
-      antialias: settings.antialias,
+      // MSAA is the single most expensive default on integrated GPUs; honour
+      // the user's toggle, but never turn it on for the 'low' quality preset.
+      antialias: settings.antialias && settings.quality !== 'low',
       powerPreference: 'high-performance',
     });
     this.instance.setPixelRatio(Math.min(window.devicePixelRatio, settings.pixelRatioCap));

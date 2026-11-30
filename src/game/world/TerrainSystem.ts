@@ -34,7 +34,7 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
   // The village stays inside a generous home region. The wilderness streamer
   // takes over beyond this square so the player never reaches a visible seam.
   size: 256,
-  segments: 192,
+  segments: 96, // 192 is ~74k triangles for a 140m world; 96 is ~18k and is plenty for countryside + a 4.5m river
   seed: 1,
   riverHalfWidth: 7,
   riverDepth: 2.8,

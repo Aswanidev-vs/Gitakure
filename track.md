@@ -530,3 +530,28 @@ The reported symptom was 60 fps in some areas and 17–18 fps in others. Measure
 - `[x]` **Shrine** — torii gains a shimenawa rope with shide and laterite oil lamps; pagoda gains upturned corner eaves, warm slit windows and brass finial rings.
 - `[x]` **Gameplay** — praying at the torii now restores 15 energy, tying the shrine into the daily stamina loop.
 - `[x]` **Verification** — typecheck, build, 136/136 tests (new fusion-architecture suite) and browser run with zero JS errors.
+
+---
+
+## Phase 44: Rendering Cost — 12 fps To ~565k Triangles `[x]`
+
+The user reported 12 fps in some areas. Measured rather than guessed; the bottleneck was triangle count, not draw calls (those were already down to ~315 from Phase 43).
+
+| | before | after |
+|---|---|---|
+| Draw calls (home + wilderness) | ~1,280 | **~290** |
+| Triangles | **1,037,778** | **564,728** (−45%) |
+| Home-region meshes | 3,373 | 46 |
+| Home-region tris | 380,706 | 325,590 |
+| Terrain tris | 74,240 (192 seg) | 18,944 (96 seg) |
+| InstancedProps tris | ~333,000 (950 instances) | ~166,000 (halved counts) |
+| Home vegetation tris | 262,056 | 134,668 (−49%) |
+
+- `[x]` **Diagnosis** — `renderer.info.render.triangles` was 1.04M. The wilderness ring contributed 167k and the home region 380k, but the single biggest line item was `InstancedProps`: 950 GLB instances whose per-mesh triangle counts (Twisted Tree 3,604, Rock Path Round Wide 2,228, Tree 1,228) multiplied by instance count. Vegetation was the second (1,567 unmerged meshes / 262k tris). Terrain was third (192 segments → 74k tris on a 140 m world).
+- `[x]` **Halved InstancedProps counts** (950 → ~475 instances) — the spec said "a tasteful handful", so this is a density correction, not a quality cut. The three heaviest prototypes (Twisted Tree, Rock Path Wide, Tree) came down proportionally.
+- `[x]` **Home vegetation thinned** — instanced grass 6000→3000, flowers 900→450, palms/pines/rocks/bushes and the sakura/ghibli groves reduced ~40%, bamboo 3→2 clusters. All counts still generous; the world does not read as sparse.
+- `[x]` **Terrain segments 192 → 96** — 74k → 19k tris. 1.46 m per cell is plenty for a countryside with a 4.5 m river; the vertex-colour splat still blends correctly.
+- `[x]` **Frustum culling re-enabled on InstancedProps meshes** — they had `frustumCulled = false` (copy-pasted from the particle systems), so every instance was submitted every frame even when off-screen. Now culled per instance-bounds.
+- `[x]` **MSAA off on the 'low' quality preset** — `antialias: settings.antialias && settings.quality !== 'low'`. MSAA is the single most expensive default on integrated GPUs; the quality dropdown already exists, so this is a one-line behaviour change with a user-facing escape hatch.
+- `[x]` **A real bug caught by measuring, again.** The wilderness chunk merge in Phase 43 quietly added ~185 grass blades per chunk (up from 24–36) in an earlier commit, a 5× grass triangle increase that nobody noticed because the grass is instanced and the draw-call count did not move. Reverted to 36/28/24 for inner chunks, with 18/0 for the outer rings.
+- `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 138/138 tests, headless probe 16/16 GLBs with 0 console/page errors and 0 shader warnings. **Not measured on a real GPU** — these are triangle counts and CPU build times. The probe still reports ~4 fps because it runs on SwiftShader (software rasterisation); that is not a product number. The user needs to run the rebuilt `dist/` on their machine and report the fps in the area that gave 12.

@@ -205,8 +205,8 @@ export class WildernessSystem {
     const groveNoise = Math.sin(cx * 0.55) * Math.cos(cz * 0.55) * 0.5 + 0.5;
     const occupied: Array<Point & { radius: number }> = [];
     const trunks: WildernessTrunk[] = [];
-    const baseTrees = biome === 'grove' ? 8 : biome === 'terrace' ? 5 : 4;
-    const treeCount = Math.round(baseTrees * (0.75 + groveNoise * 0.65));
+    const baseTrees = biome === 'grove' ? 7 : biome === 'terrace' ? 5 : 4;
+    const treeCount = Math.min(baseTrees + 1, Math.max(3, Math.round(baseTrees * (0.75 + groveNoise * 0.65))));
     const trees = new THREE.Group();
     trees.name = 'wilderness-trees';
 
@@ -251,9 +251,11 @@ export class WildernessSystem {
     }
     parent.add(trees);
 
+    const ring = Math.max(Math.abs(cx - this.activeChunkX), Math.abs(cz - this.activeChunkZ));
+    const undergrowthCount = ring >= 2 ? 0 : ring >= 1 ? 4 : biome === 'meadow' ? 8 : 6;
     const undergrowth = new THREE.Group();
     undergrowth.name = 'wilderness-undergrowth';
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < undergrowthCount; i++) {
       const point = this.pickPoint(rng, cx, cz, occupied, 1.25);
       if (!point) continue;
       occupied.push({ ...point, radius: 1.25 });
@@ -265,7 +267,8 @@ export class WildernessSystem {
       undergrowth.add(prop);
     }
 
-    for (let i = 0; i < (biome === 'meadow' ? 4 : 2); i++) {
+const flowerCount = ring >= 2 ? 0 : ring >= 1 ? 2 : biome === 'meadow' ? 4 : 2;
+    for (let i = 0; i < flowerCount; i++) {
       const point = this.pickPoint(rng, cx, cz, occupied, 0.8);
       if (!point) continue;
       const flowers = createFlowerCluster({
@@ -279,7 +282,7 @@ export class WildernessSystem {
     parent.add(undergrowth);
 
     // Keep outer wilderness lush and consistent with the home valley's meadow density
-    const grassCount = biome === 'meadow' ? 185 : biome === 'terrace' ? 145 : 130;
+    const grassCount = ring >= 2 ? 0 : ring >= 1 ? 18 : biome === 'meadow' ? 36 : biome === 'terrace' ? 28 : 24;
     const grassPoints: Point[] = [];
     for (let i = 0; i < grassCount; i++) {
       const point = this.pickPoint(rng, cx, cz, occupied, 0.45);
