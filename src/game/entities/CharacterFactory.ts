@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { box, taperedCylinder, blob } from '@/game/procedural/geometry';
+import { TOON_GRADIENT_MAP } from '@/game/procedural/materials';
 
 export type CharacterGender = 'female' | 'male';
 export type CharacterExpression = 'neutral' | 'happy' | 'smile' | 'side';
@@ -18,7 +19,7 @@ export interface CharacterRig {
 }
 
 function toon(color: number): THREE.MeshToonMaterial {
-  return new THREE.MeshToonMaterial({ color });
+  return new THREE.MeshToonMaterial({ color, gradientMap: TOON_GRADIENT_MAP });
 }
 
 function add(
@@ -110,9 +111,11 @@ export function createAnimeFaceTexture(
   skin = '#f6cba8',
 ): { texture: THREE.CanvasTexture; updateExpression: (expr: CharacterExpression) => void } {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
+  // Draw in a 256-space grid rendered at 2× for crisper features.
+  ctx.scale(2, 2);
 
   function draw(expr: CharacterExpression) {
     ctx.clearRect(0, 0, 256, 256);

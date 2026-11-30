@@ -3,9 +3,10 @@ import { box, taperedCylinder, blob, cone } from '@/game/procedural/geometry';
 import { Rng } from '@/utils/rng';
 import { createAnimeFaceTexture, createFaceCap } from './CharacterFactory';
 import { createContactShadow } from './contactShadow';
+import { TOON_GRADIENT_MAP } from '@/game/procedural/materials';
 import type { CollisionResolver, CylinderCollider } from '@/game/systems/MovementSystem';
 
-const toon = (color: number) => new THREE.MeshToonMaterial({ color });
+const toon = (color: number) => new THREE.MeshToonMaterial({ color, gradientMap: TOON_GRADIENT_MAP });
 
 function part(
   parent: THREE.Object3D,

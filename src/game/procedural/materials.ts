@@ -17,6 +17,10 @@ const gradientMap = (() => {
   return tex;
 })();
 
+// Shared toon ramp, also used by character materials (kept a NearestFilter
+// DataTexture per three.js guidance; colour space is non-color data).
+export const TOON_GRADIENT_MAP = gradientMap;
+
 const palette: Record<string, THREE.MeshToonMaterial> = {};
 
 function mat(color: number, opts: { roughness?: number; flat?: boolean; emissive?: number; emissiveIntensity?: number } = {}): THREE.MeshToonMaterial {

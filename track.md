@@ -486,3 +486,11 @@ The reported symptom was 60 fps in some areas and 17–18 fps in others. Measure
 - `[x]` **A real bug caught by measuring**: the first merge pass *added* the merged meshes but failed to remove the originals — `parent.remove(source)` is a no-op when the source lives inside a nested subgroup — so draw calls briefly went **up** to 2,450 and triangles to 128k. `removeFromParent()` fixed it. Worth recording: the measurement caught a regression that reading the code did not.
 - `[x]` **Regression guard** — `tests/wilderness-perf.test.ts` asserts worst-case meshes per chunk < 24, total draw calls < 600, that trunk colliders survive the merge, that the home region still loads no wilderness, and that walking far away retires chunks instead of accumulating them.
 - `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 132/132 tests, headless probe 16/16 GLBs with 0 console/page errors and 0 shader warnings. **Not measured on a real GPU** — the numbers above are draw-call counts and CPU build time, not frame rate. `tests/terrain-biome.test.ts` was adapted (not weakened) to drain the now-deferred build queue before asserting counts.
+
+---
+
+## Phase 33: Higher-Quality Procedural Shading `[x]`
+
+- `[x]` **Shared toon ramp** — export `TOON_GRADIENT_MAP`; apply a soft 4-band lifted-shadow ramp to every character material (Mika, Traveler, all villagers).
+- `[x]` **Crisper faces** — face texture rendered at 512² with a 2× draw grid for sharper eyes/brows/detail.
+- `[x]` **Verification** — typecheck, build, 132/132 tests.
