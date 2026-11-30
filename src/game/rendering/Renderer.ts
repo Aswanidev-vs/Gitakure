@@ -25,7 +25,7 @@ export class Renderer {
     // Explicit sRGB output keeps the warm golden-hour palette from shifting (§1.2).
     this.instance.outputColorSpace = THREE.SRGBColorSpace;
     this.instance.shadowMap.enabled = settings.shadows;
-    this.instance.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.instance.shadowMap.type = THREE.PCFShadowMap;
 
     const { clientWidth, clientHeight } = container;
     // updateStyle must stay true: with `false` the canvas never gets a CSS size

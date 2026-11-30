@@ -494,3 +494,11 @@ The reported symptom was 60 fps in some areas and 17–18 fps in others. Measure
 - `[x]` **Shared toon ramp** — export `TOON_GRADIENT_MAP`; apply a soft 4-band lifted-shadow ramp to every character material (Mika, Traveler, all villagers).
 - `[x]` **Crisper faces** — face texture rendered at 512² with a 2× draw grid for sharper eyes/brows/detail.
 - `[x]` **Verification** — typecheck, build, 132/132 tests.
+
+---
+
+## Phase 34: Three.js r187 Modernization (skills guidance) `[x]`
+
+- `[x]` **Removed removed API** — `PCFSoftShadowMap` → `PCFShadowMap` (removed in r182+, warned every shadow update on r187).
+- `[x]` **Modern addon imports** — `three/examples/jsm/*` → `three/addons/*` in Game/Lighting.
+- `[x]` **Verification** — typecheck, build, 132/132 tests; no remaining legacy specifiers.
