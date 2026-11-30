@@ -18,10 +18,7 @@ export const DEFAULT_BRIDGE: BridgeParams = {
 
 /**
  * "Kavu-bashi" Sacred Monsoon Arch Bridge:
- * Integrates a smooth Japanese Taiko-bashi cambered wooden arch, swept tubular
- * kōran handrails, brass giboshi finials, and catenary shimenawa/coir rope
- * swags with stepped Kerala laterite masonry abutments and hanging Nilavilakku-
- * style bridge oil lanterns.
+ * Note: geometry.box() has its pivot at bottom y=0 (height 0..h).
  */
 export function createBridge(p: Partial<BridgeParams> = {}): THREE.Group {
   const params = { ...DEFAULT_BRIDGE, ...p };
@@ -32,20 +29,19 @@ export function createBridge(p: Partial<BridgeParams> = {}): THREE.Group {
   const arch = params.arch;
   const segments = 16;
 
-  // 1. Kerala laterite masonry abutments + granite coping + approach steps
+  // 1. Kerala laterite masonry abutments (-0.9 .. 0.35) + granite coping (0.35 .. 0.49)
   for (const sx of [-1, 1]) {
     const abutment = new THREE.Mesh(box(1.15, 1.25, w + 0.65), MAT.laterite());
-    abutment.position.set(sx * (len / 2 + 0.3), -0.35, 0);
+    abutment.position.set(sx * (len / 2 + 0.3), -0.9, 0);
     g.add(abutment);
 
     const coping = new THREE.Mesh(box(1.3, 0.14, w + 0.8), MAT.stone());
-    coping.position.set(sx * (len / 2 + 0.3), 0.34, 0);
+    coping.position.set(sx * (len / 2 + 0.3), 0.35, 0);
     g.add(coping);
 
-    // Stepped stone approach ramp so players walk cleanly onto the bridge
     for (let s = 1; s <= 2; s++) {
       const step = new THREE.Mesh(box(0.55, 0.14, w + 0.1), MAT.stone());
-      step.position.set(sx * (len / 2 + 0.85 + s * 0.42), 0.22 - s * 0.11, 0);
+      step.position.set(sx * (len / 2 + 0.85 + s * 0.42), 0.25 - s * 0.12, 0);
       g.add(step);
     }
   }
@@ -60,8 +56,8 @@ export function createBridge(p: Partial<BridgeParams> = {}): THREE.Group {
     const t = (i / segments) * 2 - 1;
     const x = t * (len / 2);
     const y = Math.cos(t * Math.PI * 0.45) * arch;
-    railCurvesL.push(new THREE.Vector3(x, y + 0.72, -(w - 0.16) / 2));
-    railCurvesR.push(new THREE.Vector3(x, y + 0.72, (w - 0.16) / 2));
+    railCurvesL.push(new THREE.Vector3(x, y + 0.82, -(w - 0.16) / 2));
+    railCurvesR.push(new THREE.Vector3(x, y + 0.82, (w - 0.16) / 2));
   }
 
   for (let i = 0; i < segments; i++) {
@@ -76,16 +72,14 @@ export function createBridge(p: Partial<BridgeParams> = {}): THREE.Group {
     const midY = (y0 + y1) / 2;
     const angle = Math.atan2(y1 - y0, x1 - x0);
 
-    // Slightly spaced planks give visible rhythm along the deck
     const plankMesh = new THREE.Mesh(box(segLen * 0.94, 0.15, w - 0.06), MAT.woodPlank());
     plankMesh.position.set(midX, midY, 0);
     plankMesh.rotation.z = angle;
     g.add(plankMesh);
 
-    // Curved teak side girder / skirt beam along both edges
     for (const sz of [-1, 1]) {
       const girder = new THREE.Mesh(box(segLen * 1.04, 0.24, 0.14), MAT.woodDark());
-      girder.position.set(midX, midY - 0.06, (sz * w) / 2);
+      girder.position.set(midX, midY - 0.1, (sz * w) / 2);
       girder.rotation.z = angle;
       g.add(girder);
     }
@@ -102,52 +96,49 @@ export function createBridge(p: Partial<BridgeParams> = {}): THREE.Group {
     const railGeo = new THREE.TubeGeometry(curve, 24, 0.055, 7, false);
     g.add(new THREE.Mesh(railGeo, MAT.woodDark()));
 
-    // Lower mid-rail
     const midPts = pts.map((pt) => new THREE.Vector3(pt.x, pt.y - 0.34, pt.z));
     const midCurve = new THREE.CatmullRomCurve3(midPts);
     g.add(new THREE.Mesh(new THREE.TubeGeometry(midCurve, 24, 0.032, 6, false), MAT.woodPlank()));
   }
 
-  // 4. Balusters, vermilion/brass giboshi finials, and catenary coir/shimenawa rope swags
+  // 4. Balusters rooted cleanly on deck surface (pos.y), giboshi finials, rope swags
   for (let idx = 0; idx < postPositions.length; idx++) {
     const pos = postPositions[idx]!;
     const isEnd = idx === 0 || idx === postPositions.length - 1;
-    const postH = isEnd ? 0.95 : 0.78;
+    const postH = isEnd ? 1.02 : 0.85;
     const postW = isEnd ? 0.15 : 0.11;
 
     for (const sz of [-1, 1]) {
       const railZ = (sz * (w - 0.16)) / 2;
       const postMesh = new THREE.Mesh(box(postW, postH, postW), MAT.woodDark());
-      postMesh.position.set(pos.x, pos.y + postH / 2 - 0.05, railZ);
+      postMesh.position.set(pos.x, pos.y, railZ);
       g.add(postMesh);
 
-      // Stepped brass & vermilion giboshi finial cap
       const collar = new THREE.Mesh(new THREE.CylinderGeometry(postW * 0.65, postW * 0.75, 0.06, 8), MAT.brass());
-      collar.position.set(pos.x, pos.y + postH - 0.02, railZ);
+      collar.position.set(pos.x, pos.y + postH + 0.03, railZ);
       g.add(collar);
 
       const cap = new THREE.Mesh(
         new THREE.SphereGeometry(isEnd ? 0.1 : 0.075, 8, 8),
         isEnd ? MAT.brass() : MAT.vermillion(),
       );
-      cap.position.set(pos.x, pos.y + postH + (isEnd ? 0.07 : 0.04), railZ);
+      cap.position.set(pos.x, pos.y + postH + (isEnd ? 0.12 : 0.09), railZ);
       g.add(cap);
 
       if (isEnd) {
         const tip = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.1, 6), MAT.brass());
-        tip.position.set(pos.x, pos.y + postH + 0.18, railZ);
+        tip.position.set(pos.x, pos.y + postH + 0.24, railZ);
         g.add(tip);
       }
 
-      // Catenary braided coir/shimenawa rope swag to next baluster post
       if (idx < postPositions.length - 1) {
         const next = postPositions[idx + 1]!;
         const midX = (pos.x + next.x) / 2;
         const midY = (pos.y + next.y) / 2;
         const swagCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(pos.x, pos.y + 0.56, railZ),
-          new THREE.Vector3(midX, midY + 0.42, railZ),
-          new THREE.Vector3(next.x, next.y + 0.56, railZ),
+          new THREE.Vector3(pos.x, pos.y + 0.65, railZ),
+          new THREE.Vector3(midX, midY + 0.48, railZ),
+          new THREE.Vector3(next.x, next.y + 0.65, railZ),
         ]);
         const swag = new THREE.Mesh(new THREE.TubeGeometry(swagCurve, 8, 0.024, 5, false), MAT.rope());
         g.add(swag);
@@ -155,7 +146,7 @@ export function createBridge(p: Partial<BridgeParams> = {}): THREE.Group {
     }
   }
 
-  // 5. Timber river pilings and submerged cross-beams anchored in the channel
+  // 5. Timber river pilings and submerged cross-beams
   for (const frac of [-0.28, 0.28]) {
     const px = frac * len;
     const py = Math.cos(frac * 2 * Math.PI * 0.45) * arch;
@@ -169,30 +160,30 @@ export function createBridge(p: Partial<BridgeParams> = {}): THREE.Group {
     g.add(beamMesh);
   }
 
-  // 6. Hanging Nilavilakku-inspired amber brass lamps at bridge entrances
+  // 6. Hanging Nilavilakku-inspired amber brass lamps rooted on deck ends
   for (const sx of [-1, 1]) {
     const bx = sx * (len / 2 - 0.35);
     const by = Math.cos(sx * Math.PI * 0.45) * arch;
     const lz = w / 2 + 0.34;
 
-    const lampPost = new THREE.Mesh(box(0.14, 1.35, 0.14), MAT.woodDark());
-    lampPost.position.set(bx, by + 0.65, lz);
+    const lampPost = new THREE.Mesh(box(0.14, 1.4, 0.14), MAT.woodDark());
+    lampPost.position.set(bx, by, lz);
     g.add(lampPost);
 
     const arm = new THREE.Mesh(box(0.26, 0.08, 0.08), MAT.brass());
-    arm.position.set(bx - sx * 0.06, by + 1.34, lz);
+    arm.position.set(bx - sx * 0.06, by + 1.32, lz);
     g.add(arm);
 
     const lampBox = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.12, 0.32, 6), MAT.shojiGlow());
-    lampBox.position.set(bx - sx * 0.14, by + 1.14, lz);
+    lampBox.position.set(bx - sx * 0.14, by + 1.12, lz);
     g.add(lampBox);
 
     const lampCap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.18, 6), MAT.roofDark());
-    lampCap.position.set(bx - sx * 0.14, by + 1.36, lz);
+    lampCap.position.set(bx - sx * 0.14, by + 1.35, lz);
     g.add(lampCap);
 
     const lampLight = new THREE.PointLight(0xff9a38, 4.5, 6.5, 2);
-    lampLight.position.set(bx - sx * 0.14, by + 1.14, lz);
+    lampLight.position.set(bx - sx * 0.14, by + 1.12, lz);
     g.add(lampLight);
   }
 

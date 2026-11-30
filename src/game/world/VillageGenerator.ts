@@ -268,7 +268,7 @@ export class VillageGenerator {
     for (const sx of [-1.4, 1.4]) {
       for (const sz of [-0.7, 0.7]) {
         const post = new THREE.Mesh(box(0.12, 1.6, 0.12), MAT.woodDark());
-        post.position.set(sx, -0.4, sz);
+        post.position.set(sx, -0.95, sz);
         dock.add(post);
       }
     }
@@ -301,11 +301,11 @@ export class VillageGenerator {
       railBot.position.set(0, 0.35, 0);
       fGroup.add(railBot);
 
-      // Posts
+      // Posts rooted cleanly in ground (0..0.85)
       const postsCount = Math.max(2, Math.round(len / 1.5));
       for (let i = 0; i <= postsCount; i++) {
         const post = new THREE.Mesh(box(0.1, 0.85, 0.1), MAT.woodDark());
-        post.position.set(-len / 2 + (i / postsCount) * len, 0.4, 0);
+        post.position.set(-len / 2 + (i / postsCount) * len, 0, 0);
         fGroup.add(post);
       }
 
