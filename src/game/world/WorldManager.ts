@@ -31,6 +31,7 @@ export class WorldManager {
   private seasonal: SeasonalFoliage | null = null;
   private particles: SeasonalParticles | null = null;
   private fireflies: FireflySystem;
+  private riverLanterns: Array<{ group: THREE.Group; phase: number; age: number }> = [];
 
   constructor(seed = 1) {
     this.group.name = 'world';
@@ -97,12 +98,58 @@ export class WorldManager {
     return this.terrain.heightAt(x, z);
   }
 
+  /** Spawn a glowing floating lotus paper lantern (Tōrō Nagashi / Deepam) on the stream. */
+  spawnRiverLantern(x: number, z: number): void {
+    const lantern = new THREE.Group();
+    lantern.name = 'floating-river-lantern';
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.07, 8), MAT.woodPlank());
+    lantern.add(base);
+    const shade = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.3, 0.26), MAT.shojiGlow());
+    shade.position.y = 0.18;
+    lantern.add(shade);
+    const light = new THREE.PointLight(0xff9b35, 3.8, 6.5, 2);
+    light.position.y = 0.22;
+    lantern.add(light);
+
+    const startX = this.terrain.riverCenterAt(z);
+    lantern.position.set(Math.abs(x - startX) < 5 ? x : startX, -0.52, z);
+    this.group.add(lantern);
+    this.riverLanterns.push({ group: lantern, phase: Math.random() * Math.PI * 2, age: 0 });
+    // Cap active floating lanterns at 16 so PointLights stay within frame budget
+    if (this.riverLanterns.length > 16) {
+      const oldest = this.riverLanterns.shift();
+      if (oldest) {
+        oldest.group.traverse((o) => {
+          if (o instanceof THREE.Mesh) o.geometry?.dispose();
+        });
+        oldest.group.removeFromParent();
+      }
+    }
+  }
+
   update(elapsed: number, dt: number, playerX = 0, playerZ = 0): void {
     this.wilderness.update(playerX, playerZ, elapsed);
     this.water.update(elapsed);
     this.vegetation.update(elapsed); // grass sway
     this.props.update(elapsed); // instanced plant sway
     this.fireflies.update(elapsed); // ambient golden fireflies
+    for (let i = this.riverLanterns.length - 1; i >= 0; i--) {
+      const l = this.riverLanterns[i]!;
+      l.age += dt;
+      const nz = l.group.position.z + dt * 0.55;
+      const targetX = this.terrain.riverCenterAt(nz);
+      l.group.position.z = nz;
+      l.group.position.x += (targetX - l.group.position.x) * Math.min(1, dt * 0.4);
+      l.group.position.y = -0.51 + Math.sin(elapsed * 2 + l.phase) * 0.03;
+      l.group.rotation.y += dt * 0.15;
+      if (l.age > 90 || Math.abs(nz) > 75) {
+        l.group.traverse((o) => {
+          if (o instanceof THREE.Mesh) o.geometry?.dispose();
+        });
+        l.group.removeFromParent();
+        this.riverLanterns.splice(i, 1);
+      }
+    }
     this.particles?.update(elapsed); // season-driven blossom/leaf/snow drift
     this.seasonal?.update(dt); // foliage colour easing
   }
@@ -114,6 +161,12 @@ export class WorldManager {
     this.seasonal = null;
     this.seasons = null;
 
+    for (const l of this.riverLanterns) {
+      l.group.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.geometry?.dispose();
+      });
+    }
+    this.riverLanterns = [];
     this.fireflies.dispose();
     this.terrain.dispose();
     this.water.dispose();

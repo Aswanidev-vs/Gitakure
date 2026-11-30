@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getSurfaceTextures, disposeSurfaceTextures, type SurfaceTextureKind } from './textures';
 
 // Reusable stylized Ghibli-ish toon material palette. Shared across procedural
 // assets to keep draw calls down and the look cohesive (spec §8, §18).
@@ -23,14 +24,32 @@ export const TOON_GRADIENT_MAP = gradientMap;
 
 const palette: Record<string, THREE.MeshToonMaterial> = {};
 
-function mat(color: number, opts: { roughness?: number; flat?: boolean; emissive?: number; emissiveIntensity?: number } = {}): THREE.MeshToonMaterial {
-  const key = `${color}-${opts.roughness ?? 0.9}-${opts.flat ?? true}-${opts.emissive ?? 0}-${opts.emissiveIntensity ?? 0}`;
+function mat(
+  color: number,
+  opts: {
+    roughness?: number;
+    flat?: boolean;
+    emissive?: number;
+    emissiveIntensity?: number;
+    texture?: SurfaceTextureKind;
+    bumpScale?: number;
+  } = {},
+): THREE.MeshToonMaterial {
+  const key = `${color}-${opts.roughness ?? 0.9}-${opts.flat ?? true}-${opts.emissive ?? 0}-${opts.emissiveIntensity ?? 0}-${opts.texture ?? 'none'}`;
   const existing = palette[key];
   if (existing) return existing;
   const m = new THREE.MeshToonMaterial({
     color,
     gradientMap,
   });
+  if (opts.texture) {
+    const pair = getSurfaceTextures(opts.texture);
+    if (pair) {
+      m.map = pair.map;
+      m.bumpMap = pair.bumpMap;
+      m.bumpScale = opts.bumpScale ?? 0.04;
+    }
+  }
   if (opts.emissive !== undefined) {
     m.emissive = new THREE.Color(opts.emissive);
     m.emissiveIntensity = opts.emissiveIntensity ?? 1;
@@ -53,36 +72,36 @@ export const MAT = {
   bambooNode: () => mat(0x6b8f3a),
 
   // Wood / bark
-  bark: () => mat(0x7a5236, { roughness: 1 }),
-  barkDark: () => mat(0x4a352a, { roughness: 1 }),
-  woodPlank: () => mat(0x7a5236, { roughness: 0.85 }),
-  woodDark: () => mat(0x4e3524, { roughness: 0.9 }),
+  bark: () => mat(0x7a5236, { roughness: 1, texture: 'woodPlank', bumpScale: 0.05 }),
+  barkDark: () => mat(0x4a352a, { roughness: 1, texture: 'woodPlank', bumpScale: 0.05 }),
+  woodPlank: () => mat(0x9a6d48, { roughness: 0.85, texture: 'woodPlank', bumpScale: 0.045 }),
+  woodDark: () => mat(0x5a3d29, { roughness: 0.9, texture: 'woodPlank', bumpScale: 0.035 }),
 
   // Stone / ground
-  stone: () => mat(0x7a766e, { roughness: 1 }),
-  stoneDark: () => mat(0x4e4a45, { roughness: 1 }),
+  stone: () => mat(0x8c887e, { roughness: 1, texture: 'stone', bumpScale: 0.05 }),
+  stoneDark: () => mat(0x59554f, { roughness: 1, texture: 'stone', bumpScale: 0.05 }),
   groundGrass: () => mat(0x6b8e3d, { roughness: 1 }),
   dirt: () => mat(0x9e7850, { roughness: 1 }),
   sand: () => mat(0xd9c79a, { roughness: 1 }),
 
   // Plaster / walls
-  plaster: () => mat(0xf2e8d5, { roughness: 0.95 }),
-  plasterWarm: () => mat(0xe9dcc0, { roughness: 0.95 }),
+  plaster: () => mat(0xf2e8d5, { roughness: 0.95, texture: 'plaster', bumpScale: 0.02 }),
+  plasterWarm: () => mat(0xe9dcc0, { roughness: 0.95, texture: 'plaster', bumpScale: 0.025 }),
 
-  // Roof tiles (spec §1.1: dark slate kawara with a cool slate rim).
-  roofDark: () => mat(0x3a3d45, { roughness: 0.8 }),
-  roofTile: () => mat(0x5a606e, { roughness: 0.75 }),
-  roofTerracotta: () => mat(0xb5643f, { roughness: 0.85 }),
+  // Roof tiles (spec §1.1: dark slate kawara & Kerala Mangalore terracotta).
+  roofDark: () => mat(0x3a3d45, { roughness: 0.8, texture: 'roofDark', bumpScale: 0.06 }),
+  roofTile: () => mat(0x5a606e, { roughness: 0.75, texture: 'roofDark', bumpScale: 0.05 }),
+  roofTerracotta: () => mat(0xb5643f, { roughness: 0.85, texture: 'roofTerracotta', bumpScale: 0.065 }),
 
   // Brass, rope and laterite tie the Japanese/Kerala fusion details together.
   brass: () => mat(0xd8a94a, { emissive: 0x6b4712, emissiveIntensity: 0.18 }),
   rope: () => mat(0xd9c49a, {}),
   vermillion: () => mat(0xc83e2b, { roughness: 0.7 }),
-  laterite: () => mat(0x9c5f42, { roughness: 1 }),
+  laterite: () => mat(0x9c5f42, { roughness: 1, texture: 'laterite', bumpScale: 0.07 }),
   noren: () => mat(0x344c66, { roughness: 1 }),
 
   // Cozy amber interior glow for shoji screens and stone lantern chambers.
-  shojiGlow: () => mat(0xffaa44, { emissive: 0xffaa44, emissiveIntensity: 1.4, flat: false }),
+  shojiGlow: () => mat(0xffaa44, { emissive: 0xffaa44, emissiveIntensity: 1.4, flat: false, texture: 'shojiGlow' }),
 
   // Water
   water: () => mat(0x3a7fb5, { roughness: 0.15, flat: false }),
@@ -99,4 +118,5 @@ export const MAT = {
 export function disposePalette(): void {
   for (const m of Object.values(palette)) m.dispose();
   for (const k of Object.keys(palette)) delete palette[k];
+  disposeSurfaceTextures();
 }

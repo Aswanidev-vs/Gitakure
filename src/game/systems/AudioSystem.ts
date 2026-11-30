@@ -167,6 +167,51 @@ export class AudioSystem {
     if (this.sfx) this.sfx.gain.value = settings.sfx;
   }
 
+  /** Resonant brass Suzu temple bell chime with shimmer overtones. */
+  playBell(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const partials = [
+      { freq: 528, gain: 0.22, dur: 2.2 },
+      { freq: 1056, gain: 0.11, dur: 1.6 },
+      { freq: 1588, gain: 0.06, dur: 1.1 },
+    ];
+    for (const p of partials) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(p.freq, t);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(p.gain, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + p.dur);
+      osc.connect(gain);
+      gain.connect(this.sfx);
+      osc.start(t);
+      osc.stop(t + p.dur);
+    }
+  }
+
+  /** Soft pentatonic water chime for Tsukubai purification & floating river lanterns. */
+  playWaterChime(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const notes = [659.25, 783.99, 1046.5];
+    notes.forEach((freq, idx) => {
+      if (!this.ctx || !this.sfx) return;
+      const t = this.ctx.currentTime + idx * 0.09;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.14, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.65);
+      osc.connect(gain);
+      gain.connect(this.sfx);
+      osc.start(t);
+      osc.stop(t + 0.7);
+    });
+  }
+
   /** Resume the AudioContext after a user gesture. */
   resume(): void {
     void this.ctx?.resume();

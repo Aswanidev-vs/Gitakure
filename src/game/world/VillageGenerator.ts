@@ -3,6 +3,7 @@ import { TerrainSystem } from './TerrainSystem';
 import { createHouse } from '@/game/procedural/buildings/house';
 import { createTorii } from '@/game/procedural/buildings/torii';
 import { createBridge } from '@/game/procedural/buildings/bridge';
+import { createShrineSanctuary } from '@/game/procedural/buildings/shrine';
 import { createRock, createStoneLantern, createPaddyPlot, createRiverBoat, createPagoda } from '@/game/procedural/props';
 import { createGhibliTree } from '@/game/procedural/vegetation/ghibliTree';
 import { createGhibliCottage } from '@/game/procedural/buildings/ghibliCottage';
@@ -88,6 +89,13 @@ export class VillageGenerator {
     const pagoda = createPagoda({ tiers: 4, height: 14 });
     pagoda.position.set(0, 2.5, -72);
     this.group.add(pagoda);
+
+    // Kavu-Jinja Sacred Sanctuary Pavilion directly behind the main Torii (-1, -48)
+    const shrinePavilion = createShrineSanctuary({ scale: 1.05 });
+    const shrineMainY = Math.max(0.2, this.terrain.heightAt(-1, -48));
+    shrinePavilion.position.set(-1, shrineMainY, -48);
+    this.group.add(shrinePavilion);
+    this.addBoxCollider(-1, shrineMainY, -48, 2.5, 2.8, 2.4);
 
     // Taiko-bashi arch bridge spanning the stream toward the sakura grove.
     const bridge = createBridge({ length: 6.5, width: 2.6, arch: 0.85, seed: 43 });
@@ -198,7 +206,7 @@ export class VillageGenerator {
     westPaddy.position.set(farmX + 6, this.terrain.heightAt(farmX + 6, farmZ - 2), farmZ - 2);
     this.group.add(westPaddy);
 
-    // 2. North Hilltop Shrine (-14, -32)
+    // 2. North Hilltop Shrine (-14, -32) + Sanctuary Pavilion (-14, -38)
     const shrineX = -14;
     const shrineZ = -32;
     const shrineY = this.terrain.heightAt(shrineX, shrineZ);
@@ -207,13 +215,20 @@ export class VillageGenerator {
     shrineTorii.rotation.y = 0.3;
     this.group.add(shrineTorii);
 
+    const northPavilion = createShrineSanctuary({ scale: 0.78 });
+    const northPavY = this.terrain.heightAt(shrineX - 1.5, shrineZ - 6);
+    northPavilion.position.set(shrineX - 1.5, northPavY, shrineZ - 6);
+    northPavilion.rotation.y = 0.3;
+    this.group.add(northPavilion);
+    this.addBoxCollider(shrineX - 1.5, northPavY, shrineZ - 6, 1.9, 3.8, 1.8);
+
     const shrineLantern = createStoneLantern({ withLight: true });
     shrineLantern.position.set(shrineX + 2.2, this.terrain.heightAt(shrineX + 2.2, shrineZ + 1), shrineZ + 1);
     this.group.add(shrineLantern);
 
     // 3. South River Crossing (bridge over southern river bend)
     const southZ = 28;
-    const southBridgeX = Math.sin(southZ * 0.045) * 7.5;
+    const southBridgeX = this.terrain.riverCenterAt(southZ);
     const southBridge = createBridge({ length: 11, seed: 88 });
     southBridge.position.set(southBridgeX, this.terrain.heightAt(southBridgeX, southZ) + 0.4, southZ);
     southBridge.rotation.y = Math.PI / 2;

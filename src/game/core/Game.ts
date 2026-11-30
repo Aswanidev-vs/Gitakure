@@ -392,8 +392,79 @@ export class Game {
         this.energy.restore(15);
         this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
       });
-    addLandmark('bridge', 'Cross the wooden bridge', 18, -2, 2.6,
-      'The boards creak gently above the stream.');
+    addLandmark('bridge', 'Float a glowing lantern from the bridge', 18, -2, 2.6,
+      'You set a warm lotus lantern adrift upon the stream.',
+      undefined,
+      () => {
+        this.worldManager.spawnRiverLantern(18, -2);
+        this.audioSystem.playWaterChime();
+      });
+    const southBridgeX = this.worldManager.terrain.riverCenterAt(28);
+    addLandmark('south-bridge', 'Float a river Deepam', southBridgeX, 28, 2.8,
+      'A glowing paper lantern drifts softly toward the southern bend.',
+      undefined,
+      () => {
+        this.worldManager.spawnRiverLantern(southBridgeX, 28);
+        this.audioSystem.playWaterChime();
+      });
+
+    // Kavu-Jinja Shrine Bell & Omikuji Fortune Ritual
+    const ringShrineBell = (id: string, x: number, z: number) => {
+      addLandmark(id, 'Ring the Suzu bell & pray', x, z, 2.8,
+        'The brass bell echoes across the valley. Peace settles over your shoulders.',
+        undefined,
+        () => {
+          this.audioSystem.playBell();
+          const fortunes = [
+            'Omikuji — Great Blessing: The monsoon breeze favors your travels (+20 Energy).',
+            'Omikuji — River’s Favor: Calm waters shimmer beneath your feet (+20 Energy, +5 coins).',
+            'Omikuji — Sunlit Harvest: Warm earth blesses every seed you sow (+20 Energy).',
+            'Omikuji — Artisan’s Spark: Timber and stone yield willingly today (+20 Energy).',
+          ];
+          const text = fortunes[Math.floor(Math.random() * fortunes.length)]!;
+          this.energy.restore(20);
+          if (text.includes('+5 coins')) {
+            this.economy.coins += 5;
+            this.bridge.send({ type: 'shop', coins: this.economy.coins, items: this.inventory.list() });
+          }
+          this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+          this.bridge.send({ type: 'dialogue', speaker: 'Shrine', text });
+        });
+    };
+    ringShrineBell('shrine-bell-main', -1, -46.8);
+    ringShrineBell('shrine-bell-north', -15.5, -36.8);
+
+    // Tsukubai Bamboo Purification Basin
+    addLandmark('shrine-tsukubai', 'Purify hands at the bamboo basin', 1.65, -46.4, 2.2,
+      'Cool spring water trickles from the bamboo spout, washing away fatigue.',
+      undefined,
+      () => {
+        this.audioSystem.playWaterChime();
+        this.energy.restore(15);
+        this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+      });
+
+    // Kerala Charupadi Veranda Bench & Tea Brewing at the Main Manor (-13, -10.2)
+    this.interactions.add({
+      id: 'manor-charupadi',
+      label: 'Rest on the veranda charupadi & sip tea',
+      position: new THREE.Vector3(-12, this.worldManager.heightAt(-12, -10) + 0.5, -10),
+      radius: 2.6,
+      sit: true,
+      onInteract: () => {
+        if (this.inventory.count('tea') > 0 && this.inventory.remove('tea', 1)) {
+          this.energy.restore(40);
+          this.audioSystem.playWaterChime();
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You brew spiced cardamom matcha on the veranda and rest (+40 Energy).' });
+        } else {
+          this.energy.restore(10);
+          this.bridge.send({ type: 'energy', current: this.energy.current, max: MAX_ENERGY });
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You lean back on the cool teak charupadi beneath the eaves (+10 Energy).' });
+        }
+      },
+    });
     addLandmark('bamboo', 'Gather a bamboo stalk', -14, -12, 2.4,
       'You cut a slender stalk and tuck it into your pack.', 'bamboo');
     addLandmark('lantern-west', 'Steady the stone lantern', -3.5, 6, 2,
