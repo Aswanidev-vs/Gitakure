@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 
-// Owns the scene graph lifecycle, background, and fog.
+// Owns the scene graph lifecycle, background, and fog. The sky dome itself
+// lives in SkySystem, which owns the shader that includes three's tone-mapping
+// and colour-space chunks; a second dome here drew raw gl_FragColor and
+// overwrote it with an untone-mapped, wrong-gamma gradient.
 
 export class SceneManager {
   readonly scene: THREE.Scene;
-  readonly skyDome: THREE.Mesh;
   private fog: THREE.FogExp2;
 
   constructor() {
@@ -13,47 +15,6 @@ export class SceneManager {
     // Gentle atmospheric haze so distant valleys, hills, and mountains render clearly
     this.fog = new THREE.FogExp2(0xdce8e4, 0.0038);
     this.scene.fog = this.fog;
-
-    this.skyDome = this.createSkyDome();
-    this.scene.add(this.skyDome);
-  }
-
-  private createSkyDome(): THREE.Mesh {
-    const geo = new THREE.SphereGeometry(280, 24, 16);
-    const mat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        uTopColor: { value: new THREE.Color(0x7ab8d9) },
-        uHorizonColor: { value: new THREE.Color(0xf7dec2) },
-        uBottomColor: { value: new THREE.Color(0xc8dcd8) },
-      },
-      vertexShader: /* glsl */ `
-        varying vec3 vWorldPos;
-        void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldPos = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        varying vec3 vWorldPos;
-        uniform vec3 uTopColor;
-        uniform vec3 uHorizonColor;
-        uniform vec3 uBottomColor;
-        void main() {
-          float h = normalize(vWorldPos).y;
-          vec3 col = h >= 0.0
-            ? mix(uHorizonColor, uTopColor, pow(h, 0.55))
-            : mix(uHorizonColor, uBottomColor, clamp(-h * 3.0, 0.0, 1.0));
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.name = 'sky-dome';
-    return mesh;
   }
 
   setBackground(color: number): void {

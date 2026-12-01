@@ -13,13 +13,35 @@ import { TerrainSystem } from './TerrainSystem';
  * allocating an unbounded scene graph as the player walks. */
 export const WILDERNESS_CHUNK_SIZE = 32;
 export const WILDERNESS_STREAM_RADIUS = 2;
+/** Retiring two rings past the load radius means pacing over a chunk boundary
+ * reuses the live chunk instead of regenerating it every crossing. */
+export const WILDERNESS_UNLOAD_RADIUS = WILDERNESS_STREAM_RADIUS + 2;
+/** Retired chunks are kept warm so walking back does not rebuild them. */
+export const WILDERNESS_RETIRED_CACHE_SIZE = 64;
+const DETAIL_SALT = 5171;
 const CHUNK_SEGMENTS = 10;
 const WATER_LINE = -0.35;
 
 interface StreamedChunk {
   key: string;
+  cx: number;
+  cz: number;
   group: THREE.Group;
+  detail: THREE.Group;
   trunks: WildernessTrunk[];
+  /** Tree footprints, so the detail layer can be rebuilt without colliding. */
+  occupied: ReadonlyArray<Point & { radius: number }>;
+  /** Ring the detail layer was actually built at. */
+  detailRing: number;
+  /** Best ring already queued for a rebuild, so one upgrade is queued once. */
+  queuedRing: number;
+}
+
+interface PendingChunk {
+  cx: number;
+  cz: number;
+  key: string;
+  ring: number;
 }
 
 export interface WildernessTrunk {
@@ -39,6 +61,7 @@ export class WildernessSystem {
   readonly trunks: WildernessTrunk[] = [];
 
   private readonly chunks = new Map<string, StreamedChunk>();
+  private readonly retired = new Map<string, StreamedChunk>();
   private readonly groundMaterial = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.98,
@@ -47,7 +70,8 @@ export class WildernessSystem {
   private readonly grassGeometry: THREE.BufferGeometry;
   private readonly grassMaterial: THREE.MeshStandardMaterial;
   private readonly grassTime = { value: 0 };
-  private pending: Array<{ cx: number; cz: number; key: string }> = [];
+  private pending: PendingChunk[] = [];
+  private pendingDetail: Array<{ chunk: StreamedChunk; ring: number }> = [];
   private activeChunkX = Number.NaN;
   private activeChunkZ = Number.NaN;
   private playerX = Number.NaN;
@@ -90,7 +114,8 @@ export class WildernessSystem {
     this.grassMaterial.customProgramCacheKey = () => 'wilderness-grass-wind';
   }
 
-  /** Keep a 5×5 ring of deterministic countryside around the player. */
+  /** Keep a 5×5 ring of deterministic countryside around the player, retiring
+   * chunks only once they fall two rings further out. */
   update(playerX: number, playerZ: number, elapsed = 0): void {
     this.playerX = playerX;
     this.playerZ = playerZ;
@@ -108,14 +133,21 @@ export class WildernessSystem {
     // frame, and merging makes each build heavier, not lighter, so the work is
     // spread instead of landing as a hitch.
     const next = this.pending.shift();
-    if (!next) return;
-    this.addChunk(next.cx, next.cz, next.key);
-    this.refreshTrunks();
+    if (next) {
+      this.addChunk(next.cx, next.cz, next.key);
+      this.refreshTrunks();
+      return;
+    }
+
+    // Detail upgrades follow the same pacing and never share a frame with a
+    // fresh build, so walking into a bald chunk does not stack two builds.
+    const upgrade = this.pendingDetail.shift();
+    if (upgrade) this.upgradeDetail(upgrade);
   }
 
   private retarget(chunkX: number, chunkZ: number): void {
     const wanted = new Set<string>();
-    this.pending.length = 0;
+    const queued: PendingChunk[] = [];
 
     for (let dz = -WILDERNESS_STREAM_RADIUS; dz <= WILDERNESS_STREAM_RADIUS; dz++) {
       for (let dx = -WILDERNESS_STREAM_RADIUS; dx <= WILDERNESS_STREAM_RADIUS; dx++) {
@@ -124,16 +156,37 @@ export class WildernessSystem {
         if (this.isInsideHomeRegion(cx, cz)) continue;
         const key = this.key(cx, cz);
         wanted.add(key);
-        if (!this.chunks.has(key)) this.pending.push({ cx, cz, key });
+        if (this.chunks.has(key)) continue;
+        const cached = this.retired.get(key);
+        if (cached) {
+          this.restore(cached);
+          continue;
+        }
+        queued.push({ cx, cz, key, ring: Math.max(Math.abs(dx), Math.abs(dz)) });
       }
     }
 
+    // Nearest first, and keyed so the queue order never depends on Map order.
+    queued.sort((a, b) => a.ring - b.ring || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    this.pending = queued;
+
     for (const [key, chunk] of this.chunks) {
       if (wanted.has(key)) continue;
-      this.disposeChunk(chunk);
-      this.chunks.delete(key);
+      if (this.ringOf(chunk) <= WILDERNESS_UNLOAD_RADIUS) continue;
+      this.retire(chunk);
+    }
+
+    for (const chunk of this.chunks.values()) {
+      const ring = this.ringOf(chunk);
+      if (ring >= chunk.detailRing || ring >= chunk.queuedRing) continue;
+      chunk.queuedRing = ring;
+      this.pendingDetail.push({ chunk, ring });
     }
     this.refreshTrunks();
+  }
+
+  private ringOf(chunk: { cx: number; cz: number }): number {
+    return Math.max(Math.abs(chunk.cx - this.activeChunkX), Math.abs(chunk.cz - this.activeChunkZ));
   }
 
   get loadedChunkCount(): number {
@@ -143,7 +196,10 @@ export class WildernessSystem {
   dispose(): void {
     for (const chunk of this.chunks.values()) this.disposeChunk(chunk);
     this.chunks.clear();
+    for (const chunk of this.retired.values()) this.disposeChunk(chunk);
+    this.retired.clear();
     this.pending.length = 0;
+    this.pendingDetail.length = 0;
     this.trunks.length = 0;
     this.grassGeometry.dispose();
     this.grassMaterial.dispose();
@@ -155,10 +211,23 @@ export class WildernessSystem {
     const chunk = new THREE.Group();
     chunk.name = `wilderness-chunk:${key}`;
     this.addGround(chunk, cx, cz);
-    const trunks = this.addVegetation(chunk, cx, cz);
-    this.mergeChunkVegetation(chunk);
+    const occupied: Array<Point & { radius: number }> = [];
+    const trunks = this.addTrees(chunk, cx, cz, occupied);
+    const ring = this.ringOf({ cx, cz });
+    const detail = this.buildDetail(cx, cz, ring, occupied);
+    chunk.add(detail);
     this.group.add(chunk);
-    this.chunks.set(key, { key, group: chunk, trunks });
+    this.chunks.set(key, {
+      key,
+      cx,
+      cz,
+      group: chunk,
+      detail,
+      trunks,
+      occupied,
+      detailRing: ring,
+      queuedRing: Number.POSITIVE_INFINITY,
+    });
   }
 
   private addGround(parent: THREE.Group, cx: number, cz: number): void {
@@ -196,14 +265,18 @@ export class WildernessSystem {
     parent.add(mesh);
   }
 
-  private addVegetation(parent: THREE.Group, cx: number, cz: number): WildernessTrunk[] {
+  private addTrees(
+    parent: THREE.Group,
+    cx: number,
+    cz: number,
+    occupied: Array<Point & { radius: number }>,
+  ): WildernessTrunk[] {
     const rng = new Rng(this.terrain.opts.seed + cx * 92821 + cz * 68917);
     const centerX = cx * WILDERNESS_CHUNK_SIZE + WILDERNESS_CHUNK_SIZE / 2;
     const centerZ = cz * WILDERNESS_CHUNK_SIZE + WILDERNESS_CHUNK_SIZE / 2;
     const biome = this.terrain.biomeAt(centerX, centerZ);
     // Coherent macro forest density factor so trees form natural groves and glades
     const groveNoise = Math.sin(cx * 0.55) * Math.cos(cz * 0.55) * 0.5 + 0.5;
-    const occupied: Array<Point & { radius: number }> = [];
     const trunks: WildernessTrunk[] = [];
     const baseTrees = biome === 'grove' ? 7 : biome === 'terrace' ? 5 : 4;
     const treeCount = Math.min(baseTrees + 1, Math.max(3, Math.round(baseTrees * (0.75 + groveNoise * 0.65))));
@@ -250,8 +323,32 @@ export class WildernessSystem {
       trees.add(tree);
     }
     parent.add(trees);
+    this.mergeInto(trees);
+    return trunks;
+  }
 
-    const ring = Math.max(Math.abs(cx - this.activeChunkX), Math.abs(cz - this.activeChunkZ));
+  /**
+   * The ring-scaled detail layer (undergrowth, flowers, grass). It is kept apart
+   * from the trees and ground so a chunk that the player walks into can have its
+   * detail rebuilt without regenerating the ground it stands on.
+   */
+  private buildDetail(
+    cx: number,
+    cz: number,
+    ring: number,
+    treeOccupied: ReadonlyArray<Point & { radius: number }>,
+  ): THREE.Group {
+    const detail = new THREE.Group();
+    detail.name = 'wilderness-detail';
+    // Detail draws from its own stream so rebuilding it never depends on how
+    // many random values the tree pass happened to consume.
+    const rng = new Rng(this.terrain.opts.seed + cx * 92821 + cz * 68917 + DETAIL_SALT);
+    const occupied: Array<Point & { radius: number }> = treeOccupied.map((point) => ({ ...point }));
+    const biome = this.terrain.biomeAt(
+      cx * WILDERNESS_CHUNK_SIZE + WILDERNESS_CHUNK_SIZE / 2,
+      cz * WILDERNESS_CHUNK_SIZE + WILDERNESS_CHUNK_SIZE / 2,
+    );
+
     const undergrowthCount = ring >= 2 ? 0 : ring >= 1 ? 4 : biome === 'meadow' ? 8 : 6;
     const undergrowth = new THREE.Group();
     undergrowth.name = 'wilderness-undergrowth';
@@ -267,7 +364,7 @@ export class WildernessSystem {
       undergrowth.add(prop);
     }
 
-const flowerCount = ring >= 2 ? 0 : ring >= 1 ? 2 : biome === 'meadow' ? 4 : 2;
+    const flowerCount = ring >= 2 ? 0 : ring >= 1 ? 2 : biome === 'meadow' ? 4 : 2;
     for (let i = 0; i < flowerCount; i++) {
       const point = this.pickPoint(rng, cx, cz, occupied, 0.8);
       if (!point) continue;
@@ -279,7 +376,7 @@ const flowerCount = ring >= 2 ? 0 : ring >= 1 ? 2 : biome === 'meadow' ? 4 : 2;
       flowers.position.set(point.x, this.terrain.heightAt(point.x, point.z), point.z);
       undergrowth.add(flowers);
     }
-    parent.add(undergrowth);
+    detail.add(undergrowth);
 
     // Keep outer wilderness lush and consistent with the home valley's meadow density
     const grassCount = ring >= 2 ? 0 : ring >= 1 ? 18 : biome === 'meadow' ? 36 : biome === 'terrace' ? 28 : 24;
@@ -305,18 +402,19 @@ const flowerCount = ring >= 2 ? 0 : ring >= 1 ? 2 : biome === 'meadow' ? 4 : 2;
       }
       grass.instanceMatrix.needsUpdate = true;
       grass.computeBoundingSphere();
-      parent.add(grass);
+      detail.add(grass);
     }
-    return trunks;
+    this.mergeInto(detail);
+    return detail;
   }
 
   /**
-   * Collapse the chunk's foliage into one mesh per (material, attribute layout).
+   * Collapse a chunk sub-group into one mesh per (material, attribute layout).
    * A measured 25-chunk ring was 2,250 draw calls for 77k triangles, so the cost
    * was submission rather than geometry; merging removes it without changing
    * what the chunk contains.
    */
-  private mergeChunkVegetation(parent: THREE.Group): void {
+  private mergeInto(parent: THREE.Group): void {
     parent.updateMatrixWorld(true);
 
     interface Bucket {
@@ -331,13 +429,11 @@ const flowerCount = ring >= 2 ? 0 : ring >= 1 ? 2 : biome === 'meadow' ? 4 : 2;
     });
 
     for (const mesh of meshes) {
-      if (mesh.name === 'wilderness-ground') continue;
       const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
       if (!material) continue;
-      // These geometries are built fresh per prop and never shared, so the
-      // world matrix is baked straight in rather than into a clone.
-      mesh.geometry.applyMatrix4(mesh.matrixWorld);
-      const baked = mesh.geometry;
+      // Baking into the source instead of a clone would accumulate every
+      // transform onto a geometry that another prop may share.
+      const baked = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
       // mergeGeometries requires matching attribute names and index presence,
       // so geometry that cannot merge stays in its own bucket rather than
       // failing the whole chunk.
@@ -352,11 +448,16 @@ const flowerCount = ring >= 2 ? 0 : ring >= 1 ? 2 : biome === 'meadow' ? 4 : 2;
     }
 
     for (const bucket of buckets.values()) {
-      if (bucket.baked.length < 2) continue;
+      if (bucket.baked.length < 2) {
+        for (const geometry of bucket.baked) geometry.dispose();
+        continue;
+      }
 
       const merged = BufferGeometryUtils.mergeGeometries(bucket.baked, false);
       for (const geometry of bucket.baked) geometry.dispose();
       if (!merged) continue;
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
 
       for (const source of bucket.sources) {
         // Sources sit inside the trees/undergrowth subgroups, so removing them
@@ -419,11 +520,48 @@ const flowerCount = ring >= 2 ? 0 : ring >= 1 ? 2 : biome === 'meadow' ? 4 : 2;
     for (const chunk of this.chunks.values()) this.trunks.push(...chunk.trunks);
   }
 
-  private disposeChunk(chunk: StreamedChunk): void {
-    chunk.group.traverse((object) => {
+  private restore(chunk: StreamedChunk): void {
+    this.retired.delete(chunk.key);
+    this.chunks.set(chunk.key, chunk);
+    this.group.add(chunk.group);
+  }
+
+  private retire(chunk: StreamedChunk): void {
+    this.chunks.delete(chunk.key);
+    chunk.group.removeFromParent();
+    // A rebuild queued for this chunk dies with it; the claim is dropped so a
+    // later restore can queue the upgrade again.
+    chunk.queuedRing = Number.POSITIVE_INFINITY;
+    this.retired.set(chunk.key, chunk);
+    while (this.retired.size > WILDERNESS_RETIRED_CACHE_SIZE) {
+      const oldestKey = this.retired.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this.retired.get(oldestKey);
+      this.retired.delete(oldestKey);
+      if (oldest) this.disposeChunk(oldest);
+    }
+  }
+
+  private upgradeDetail(entry: { chunk: StreamedChunk; ring: number }): void {
+    const { chunk, ring } = entry;
+    if (this.chunks.get(chunk.key) !== chunk) return;
+    chunk.detail.removeFromParent();
+    this.disposeGeometry(chunk.detail);
+    chunk.detail = this.buildDetail(chunk.cx, chunk.cz, ring, chunk.occupied);
+    chunk.detailRing = ring;
+    chunk.queuedRing = Number.POSITIVE_INFINITY;
+    chunk.group.add(chunk.detail);
+  }
+
+  private disposeGeometry(root: THREE.Object3D): void {
+    root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       if (object.geometry !== this.grassGeometry) object.geometry.dispose();
     });
+  }
+
+  private disposeChunk(chunk: StreamedChunk): void {
+    this.disposeGeometry(chunk.group);
     this.group.remove(chunk.group);
   }
 }

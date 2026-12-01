@@ -10,3 +10,7 @@ coverage
 !.env.example
 .mimocode/
 *.zip
+# perf harness output
+tools/perf/*.json
+shot-*.png
+old-*.png

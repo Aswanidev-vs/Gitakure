@@ -5,6 +5,10 @@ export type UpdateFn = (dt: number, elapsed: number) => void;
 export class GameLoop {
   private readonly fixedStep = 1 / 60;
   private readonly maxFrameTime = 0.25; // clamp to avoid spiral of death
+  // Replaying a long backlog makes one rendered frame cost dozens of full sim
+  // ticks, which lengthens the very stall that caused it. Keep the fixed step,
+  // but drop the surplus instead of chasing it.
+  private readonly maxCatchUpTicks = 2;
   private accumulator = 0;
   private lastTime = 0;
   private running = false;
@@ -47,10 +51,16 @@ export class GameLoop {
     if (dt > this.maxFrameTime) dt = this.maxFrameTime;
     this.accumulator += dt;
 
+    let ticks = 0;
     while (this.accumulator >= this.fixedStep) {
+      if (ticks === this.maxCatchUpTicks) {
+        this.accumulator = 0;
+        break;
+      }
       this.elapsed += this.fixedStep;
       for (const fn of this.tickHandlers) fn(this.fixedStep, this.elapsed);
       this.accumulator -= this.fixedStep;
+      ticks++;
     }
 
     for (const fn of this.renderHandlers) fn();

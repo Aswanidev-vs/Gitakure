@@ -20,9 +20,30 @@ interface TexturePair {
   bumpMap: THREE.CanvasTexture;
 }
 
-const cache = new Map<SurfaceTextureKind, TexturePair>();
+// 128 px repeated two or three times per wall was visibly soft at the grazing
+// angles the third-person camera uses; 256 quadruples the texel density.
+const TEXTURE_SIZE = 256;
+const MAX_ANISOTROPY = 8;
 
-function createCanvas(size = 128): [HTMLCanvasElement, CanvasRenderingContext2D] | null {
+const cache = new Map<SurfaceTextureKind, TexturePair>();
+let anisotropy = 1;
+
+/**
+ * Set the anisotropy applied to procedural surface textures. Called once the
+ * renderer exists; textures already baked are updated in place, so this may be
+ * called before or after the first material is built.
+ */
+export function setSurfaceAnisotropy(value: number): void {
+  anisotropy = Math.max(1, Math.min(MAX_ANISOTROPY, Math.floor(value)));
+  for (const pair of cache.values()) {
+    pair.map.anisotropy = anisotropy;
+    pair.bumpMap.anisotropy = anisotropy;
+    pair.map.needsUpdate = true;
+    pair.bumpMap.needsUpdate = true;
+  }
+}
+
+function createCanvas(size = TEXTURE_SIZE): [HTMLCanvasElement, CanvasRenderingContext2D] | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -37,6 +58,7 @@ function finalizeTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1, sr
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = anisotropy;
   if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
@@ -47,7 +69,7 @@ function hash(n: number): number {
   return x - Math.floor(x);
 }
 
-function buildLaterite(size = 128): TexturePair | null {
+function buildLaterite(size = TEXTURE_SIZE): TexturePair | null {
   const col = createCanvas(size);
   const bmp = createCanvas(size);
   if (!col || !bmp) return null;
@@ -101,7 +123,7 @@ function buildLaterite(size = 128): TexturePair | null {
   };
 }
 
-function buildWoodPlank(size = 128): TexturePair | null {
+function buildWoodPlank(size = TEXTURE_SIZE): TexturePair | null {
   const col = createCanvas(size);
   const bmp = createCanvas(size);
   if (!col || !bmp) return null;
@@ -141,7 +163,7 @@ function buildWoodPlank(size = 128): TexturePair | null {
   };
 }
 
-function buildRoofTiles(isTerracotta: boolean, size = 128): TexturePair | null {
+function buildRoofTiles(isTerracotta: boolean, size = TEXTURE_SIZE): TexturePair | null {
   const col = createCanvas(size);
   const bmp = createCanvas(size);
   if (!col || !bmp) return null;
@@ -190,7 +212,7 @@ function buildRoofTiles(isTerracotta: boolean, size = 128): TexturePair | null {
   };
 }
 
-function buildPlaster(size = 128): TexturePair | null {
+function buildPlaster(size = TEXTURE_SIZE): TexturePair | null {
   const col = createCanvas(size);
   const bmp = createCanvas(size);
   if (!col || !bmp) return null;
@@ -223,7 +245,7 @@ function buildPlaster(size = 128): TexturePair | null {
   };
 }
 
-function buildStone(size = 128): TexturePair | null {
+function buildStone(size = TEXTURE_SIZE): TexturePair | null {
   const col = createCanvas(size);
   const bmp = createCanvas(size);
   if (!col || !bmp) return null;
@@ -261,7 +283,7 @@ function buildStone(size = 128): TexturePair | null {
   };
 }
 
-function buildShojiGlow(size = 128): TexturePair | null {
+function buildShojiGlow(size = TEXTURE_SIZE): TexturePair | null {
   const col = createCanvas(size);
   const bmp = createCanvas(size);
   if (!col || !bmp) return null;

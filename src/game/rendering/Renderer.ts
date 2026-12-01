@@ -16,9 +16,11 @@ export class Renderer {
     this.maxPixelCount = settings.maxPixelCount;
 
     this.instance = new THREE.WebGLRenderer({
-      // MSAA is the single most expensive default on integrated GPUs; honour
-      // the user's toggle, but never turn it on for the 'low' quality preset.
-      antialias: settings.antialias && settings.quality !== 'low',
+      // The default framebuffer is never the one sampled: every frame goes
+      // through the composer, so MSAA lives on the composer's render targets
+      // instead (see `msaaSamples`). Antialiasing the unused back buffer would
+      // only cost memory.
+      antialias: false,
       powerPreference: 'high-performance',
     });
     this.instance.setPixelRatio(Math.min(window.devicePixelRatio, settings.pixelRatioCap));
@@ -30,6 +32,10 @@ export class Renderer {
     this.instance.outputColorSpace = THREE.SRGBColorSpace;
     this.instance.shadowMap.enabled = settings.shadows;
     this.instance.shadowMap.type = THREE.PCFShadowMap;
+    // The sun shadow camera is re-fitted to the player, so an unconditional
+    // re-render would redo the whole depth pass every frame. Lighting requests
+    // an update explicitly when the anchor or the sun direction actually moves.
+    this.instance.shadowMap.autoUpdate = false;
 
     const { clientWidth, clientHeight } = container;
     // updateStyle must stay true: with `false` the canvas never gets a CSS size
@@ -45,6 +51,23 @@ export class Renderer {
 
   get renderer(): THREE.WebGLRenderer {
     return this.instance;
+  }
+
+  /**
+   * MSAA sample count the composer render targets should request.
+   *
+   * Multisampled half-float targets need `EXT_color_buffer_float`; without it
+   * the framebuffer would come back incomplete, so fall back to FXAA.
+   */
+  get msaaSamples(): number {
+    if (!this.settings.antialias || this.settings.quality === 'low') return 0;
+    if (!this.instance.extensions.has('EXT_color_buffer_float')) return 0;
+    return 4;
+  }
+
+  /** Anisotropic filtering limit for procedurally generated surface textures. */
+  get maxAnisotropy(): number {
+    return this.instance.capabilities.getMaxAnisotropy();
   }
 
   setSize(width: number, height: number): void {

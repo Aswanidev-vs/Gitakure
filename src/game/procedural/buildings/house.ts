@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { MAT } from '../materials';
 import { box, taperedCylinder } from '../geometry';
+import { Rng } from '@/utils/rng';
+import { mergeParts, type Part } from './mergeParts';
+import { curvedRoof, gablePanel } from './roofSurface';
 
 export interface HouseParams {
   width: number;
@@ -25,364 +28,274 @@ export const DEFAULT_HOUSE: HouseParams = {
 };
 
 /**
- * Countryside house generator ("Nalukettu-Machiya" Fusion Residence):
- * Authentic Japanese-Kerala architecture featuring swept curved tiled roofs,
- * glowing shoji paper lattice windows, teak engawa verandas with Kerala
- * charupadi bench, laterite stone masonry plinth, and stepping stones.
- * Note: geometry.box() has its pivot at bottom y=0 (height 0..h).
+ * Countryside house generator ("Nalukettu-Machiya" fusion residence): swept
+ * tiled roof, glowing shoji lattice, teak engawa, laterite plinth.
+ *
+ * Authored as a flat list of parts and merged per material at the end. Adding
+ * pieces one mesh at a time cost ~200 draw calls per house, which was the
+ * dominant cost in the village.
  */
 export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
   const params = { ...DEFAULT_HOUSE, ...p };
   const g = new THREE.Group();
-  const w = params.width;
-  const d = params.depth;
-  const wh = params.wallHeight;
-  const ov = params.roofOverhang;
+  const { width: w, depth: d, wallHeight: wh, roofOverhang: ov } = params;
+  const rng = new Rng(params.seed);
+
   const baseTop = 0.36;
-
-  // 1. Kerala laterite stone masonry plinth (y = 0 .. 0.36)
-  const foundation = new THREE.Mesh(box(w + 0.65, baseTop, d + 0.65), MAT.laterite());
-  foundation.position.y = 0;
-  g.add(foundation);
-
-  // 2. Wooden Engawa (raised veranda on front, y = 0.30 .. 0.48)
+  const wallTop = baseTop + wh;
+  const verandaDepth = 1.38 * rng.range(0.92, 1.14);
   const verandaTop = 0.48;
-  const veranda = new THREE.Mesh(box(w + 0.85, 0.18, 1.38), MAT.woodPlank());
-  veranda.position.set(0, 0.3, d / 2 + 0.68);
-  g.add(veranda);
 
-  // Veranda steps + tobi-ishi garden stepping stones leading up to entrance
-  const stepLow = new THREE.Mesh(box(1.9, 0.15, 0.55), MAT.stone());
-  stepLow.position.set(-0.4, 0, d / 2 + 1.56);
-  g.add(stepLow);
-  const stepHigh = new THREE.Mesh(box(1.7, 0.15, 0.4), MAT.stone());
-  stepHigh.position.set(-0.4, 0.15, d / 2 + 1.38);
-  g.add(stepHigh);
-  for (let s = 0; s < 3; s++) {
-    const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.35, 0.09, 7), MAT.stone());
-    stone.position.set(-0.4 + (s % 2 === 0 ? -0.15 : 0.15), 0.045, d / 2 + 2.15 + s * 0.65);
-    g.add(stone);
-  }
+  const kerala = params.style === 'kerala';
+  const plinthMat = kerala ? MAT.laterite() : MAT.stoneDark();
+  const wallMat = kerala ? MAT.plasterWarm() : MAT.plaster();
+  const roofMat = kerala ? MAT.roofTerracotta() : MAT.roofDark();
+  const timber = MAT.woodDark();
+  const plank = MAT.woodPlank();
+  const glow = MAT.shojiGlow();
+  const brass = MAT.brass();
 
-  // 3. Kerala Charupadi (slatted built-in leaning porch bench) along the right veranda
-  const benchW = Math.min(2.1, w * 0.38);
-  const benchX = w * 0.25;
+  const parts: Part[] = [];
+  const add = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    position?: readonly [number, number, number],
+    rotation?: readonly [number, number, number],
+  ) => {
+    parts.push({ geometry, material, position, rotation });
+  };
+  const slab = (
+    bw: number,
+    bh: number,
+    bd: number,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    rotation?: readonly [number, number, number],
+  ) => add(box(bw, bh, bd), material, [x, y, z], rotation);
+
+  const frontZ = d / 2;
+  const backZ = -d / 2;
+  const sideX = w / 2;
+
+  // Plinth and foundation
+  slab(w + 0.65, baseTop, d + 0.65, plinthMat, 0, 0, 0);
+  slab(w + 0.3, 0.12, d + 0.3, plinthMat, 0, baseTop - 0.02, 0);
+
+  // Engawa veranda, edge beam and steps
+  const verandaZ = frontZ + verandaDepth / 2;
+  slab(w + 0.85, 0.16, verandaDepth, plank, 0, 0.32, verandaZ);
+  slab(w + 0.85, 0.18, 0.1, timber, 0, 0.14, verandaZ + verandaDepth / 2);
+  const stepX = -0.4;
+  slab(1.9, 0.15, 0.55, plinthMat, stepX, 0, frontZ + verandaDepth + 0.19);
+  slab(1.7, 0.15, 0.4, plinthMat, stepX, 0.15, frontZ + verandaDepth - 0.02);
   for (const sx of [-1, 1]) {
-    const leg = new THREE.Mesh(box(0.09, 0.32, 0.42), MAT.woodDark());
-    leg.position.set(benchX + sx * (benchW / 2 - 0.12), verandaTop, d / 2 + 1.0);
-    g.add(leg);
+    add(taperedCylinder(0.07, 0.06, 0.32, 6), timber, [sx * 1.0, verandaTop, verandaZ + verandaDepth / 2 - 0.12]);
   }
-  const benchSeat = new THREE.Mesh(box(benchW, 0.08, 0.44), MAT.woodPlank());
-  benchSeat.position.set(benchX, verandaTop + 0.3, d / 2 + 0.98);
-  g.add(benchSeat);
-  const benchBack = new THREE.Mesh(box(benchW, 0.48, 0.07), MAT.woodDark());
-  benchBack.position.set(benchX, verandaTop + 0.36, d / 2 + 1.2);
-  benchBack.rotation.x = 0.22; // characteristic outward Kerala charupadi slant
-  g.add(benchBack);
+  for (let s = 0; s < 3; s++) {
+    add(
+      new THREE.CylinderGeometry(0.32, 0.35, 0.09, 7),
+      plinthMat,
+      [stepX + (s % 2 === 0 ? -0.15 : 0.15), 0.045, frontZ + verandaDepth + 0.85 + s * 0.65],
+    );
+  }
 
-  // 4. Sacred Thulasi Thara / Courtyard Planter Pedestal beside the veranda steps
+  // Kerala charupadi bench; the Japanese side gets the indigo noren instead
+  if (kerala) {
+    const benchW = Math.min(2.1, w * 0.38);
+    const benchX = w * 0.25;
+    for (const sx of [-1, 1]) {
+      slab(0.09, 0.32, 0.42, timber, benchX + sx * (benchW / 2 - 0.12), verandaTop, frontZ + verandaDepth - 0.38);
+    }
+    slab(benchW, 0.08, 0.44, plank, benchX, verandaTop + 0.3, frontZ + verandaDepth - 0.4);
+    add(box(benchW, 0.48, 0.07), timber, [benchX, verandaTop + 0.36, frontZ + verandaDepth - 0.18], [0.22, 0, 0]);
+
+    // Jali screens and veranda railing
+    for (const sx of [1, -1]) {
+      slab(0.05, 1.1, 1.5, timber, sx * (sideX + 0.06), baseTop + 1.0, 0);
+      for (let i = -2; i <= 2; i++) {
+        slab(0.07, 1.0, 0.05, plank, sx * (sideX + 0.09), baseTop + 1.05, i * 0.28);
+      }
+      slab(0.07, 0.05, 1.4, plank, sx * (sideX + 0.09), baseTop + 1.52, 0);
+    }
+    for (let i = 0; i < 5; i++) {
+      slab(0.09, 0.72, 0.09, timber, -w / 2 + (i / 4) * w, verandaTop, frontZ + verandaDepth - 0.1);
+    }
+    slab(w + 0.1, 0.09, 0.09, timber, 0, verandaTop + 0.7, frontZ + verandaDepth - 0.1);
+  }
+
+  // Sacred thulasi planter pedestal beside the steps
   const planterX = -w / 2 - 0.42;
-  const planterZ = d / 2 + 1.35;
-  const tharaBase = new THREE.Mesh(box(0.55, 0.42, 0.55), MAT.laterite());
-  tharaBase.position.set(planterX, 0, planterZ);
-  g.add(tharaBase);
-  const tharaPlant = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.38, 6), MAT.leafLight());
-  tharaPlant.position.set(planterX, 0.61, planterZ);
-  g.add(tharaPlant);
+  const planterZ = frontZ + verandaDepth * 0.5;
+  slab(0.55, 0.42, 0.55, plinthMat, planterX, 0, planterZ);
+  add(new THREE.ConeGeometry(0.24, 0.38, 6), MAT.leafLight(), [planterX, 0.42, planterZ]);
 
-  // 5. Main ground walls sitting squarely on baseTop (y = 0.36 .. 0.36 + wh)
-  const wallMat = params.style === 'japanese' ? MAT.plaster() : MAT.plasterWarm();
-  const walls = new THREE.Mesh(box(w, wh, d), wallMat);
-  walls.position.y = baseTop;
-  g.add(walls);
-
-  // Corner timber pillars
+  // Ground walls with a real post-and-beam frame rather than a single box
+  slab(w, wh, d, wallMat, 0, baseTop, 0);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const pillar = new THREE.Mesh(taperedCylinder(0.12, 0.12, wh + baseTop, 6), MAT.woodDark());
-      pillar.position.set((sx * w) / 2, 0, (sz * d) / 2);
-      g.add(pillar);
+      add(taperedCylinder(0.12, 0.12, wh + baseTop, 6), timber, [(sx * w) / 2, 0, (sz * d) / 2]);
     }
   }
-
-  // Timber framing: sill beams, top plates and studs on every facade.
-  const timber = MAT.woodDark();
-  const frontZ = d / 2 + 0.045;
-  const backZ = -d / 2 - 0.045;
-  const sideX = w / 2 + 0.045;
-
-  const beam = (bw: number, bh: number, bd: number, x: number, y: number, z: number) => {
-    const m = new THREE.Mesh(box(bw, bh, bd), timber);
-    m.position.set(x, y, z);
-    g.add(m);
-  };
-
-  for (const z of [frontZ, backZ]) {
-    beam(w + 0.3, 0.13, 0.09, 0, baseTop + 0.05, z);
-    beam(w + 0.3, 0.15, 0.09, 0, baseTop + wh - 0.15, z);
+  for (const z of [frontZ + 0.045, backZ - 0.045]) {
+    slab(w + 0.3, 0.13, 0.09, timber, 0, baseTop + 0.05, z);
+    slab(w + 0.3, 0.15, 0.09, timber, 0, wallTop - 0.15, z);
     for (const x of [-w / 2 + 0.12, -w / 4, w / 4, w / 2 - 0.12]) {
-      beam(0.12, wh - 0.15, 0.075, x, baseTop + 0.08, z);
+      slab(0.12, wh - 0.15, 0.075, timber, x, baseTop + 0.08, z);
     }
   }
-  for (const x of [sideX, -sideX]) {
-    beam(0.075, 0.13, d + 0.3, x, baseTop + 0.05, 0);
-    beam(0.075, 0.15, d + 0.3, x, baseTop + wh - 0.15, 0);
+  for (const x of [sideX + 0.045, -sideX - 0.045]) {
+    slab(0.075, 0.13, d + 0.3, timber, x, baseTop + 0.05, 0);
+    slab(0.075, 0.15, d + 0.3, timber, x, wallTop - 0.15, 0);
     for (const z of [-d / 2 + 0.12, 0, d / 2 - 0.12]) {
-      beam(0.075, wh - 0.15, 0.12, x, baseTop + 0.08, z);
+      slab(0.075, wh - 0.15, 0.12, timber, x, baseTop + 0.08, z);
     }
   }
 
-  // 6. Sliding Shoji doors & warm glowing lattice windows
-  const shojiGlowMat = MAT.shojiGlow();
-
-  const doorFrame = new THREE.Mesh(box(1.2, 2.0, 0.08), MAT.woodDark());
-  doorFrame.position.set(-0.6, verandaTop, d / 2 + 0.04);
-  g.add(doorFrame);
-
-  const doorGlow = new THREE.Mesh(box(1.0, 1.82, 0.06), shojiGlowMat);
-  doorGlow.position.set(-0.6, verandaTop + 0.08, d / 2 + 0.055);
-  g.add(doorGlow);
-
-  const winFrame = new THREE.Mesh(box(1.4, 1.0, 0.08), MAT.woodDark());
-  winFrame.position.set(1.4, baseTop + 1.05, d / 2 + 0.04);
-  g.add(winFrame);
-
-  const winGlow = new THREE.Mesh(box(1.2, 0.82, 0.06), shojiGlowMat);
-  winGlow.position.set(1.4, baseTop + 1.14, d / 2 + 0.055);
-  g.add(winGlow);
-
-  const sideWin = new THREE.Mesh(box(0.08, 0.9, 1.2), shojiGlowMat);
-  sideWin.position.set(w / 2 + 0.04, baseTop + 1.1, 0);
-  g.add(sideWin);
-
-  const farSideWin = new THREE.Mesh(box(0.08, 0.9, 1.2), shojiGlowMat);
-  farSideWin.position.set(-(w / 2 + 0.04), baseTop + 1.1, 0);
-  g.add(farSideWin);
-
-  // Shoji lattice muntins
-  const muntin = (bw: number, bh: number, bd: number, x: number, y: number, z: number) => {
-    const m = new THREE.Mesh(box(bw, bh, bd), MAT.woodDark());
-    m.position.set(x, y, z);
-    g.add(m);
-  };
-  for (const bx of [-1.05, -0.6, -0.15]) muntin(0.035, 1.78, 0.03, bx, verandaTop + 0.1, d / 2 + 0.095);
+  // Openings: shoji door, window, side windows, all with kumiko lattices
+  const doorX = -0.6;
+  const doorZ = frontZ + 0.04;
+  slab(1.2, 2.0, 0.08, timber, doorX, verandaTop, doorZ);
+  slab(1.0, 1.82, 0.06, glow, doorX, verandaTop + 0.08, doorZ + 0.015);
+  for (const bx of [-1.05, -0.6, -0.15]) {
+    slab(0.035, 1.78, 0.03, timber, bx, verandaTop + 0.1, doorZ + 0.06);
+  }
   for (const by of [verandaTop + 0.55, verandaTop + 1.0, verandaTop + 1.45]) {
-    muntin(1.0, 0.035, 0.03, -0.6, by, d / 2 + 0.095);
+    slab(1.0, 0.035, 0.03, timber, doorX, by, doorZ + 0.06);
   }
-  for (const bx of [1.05, 1.4, 1.75]) muntin(0.03, 0.82, 0.03, bx, baseTop + 1.14, d / 2 + 0.095);
-  muntin(1.18, 0.035, 0.03, 1.4, baseTop + 1.54, d / 2 + 0.095);
+
+  const winX = 1.4;
+  slab(1.4, 1.0, 0.08, timber, winX, baseTop + 1.05, doorZ);
+  slab(1.2, 0.82, 0.06, glow, winX, baseTop + 1.14, doorZ + 0.015);
+  for (const bx of [1.05, 1.4, 1.75]) {
+    slab(0.03, 0.82, 0.03, timber, bx, baseTop + 1.14, doorZ + 0.06);
+  }
+  slab(1.18, 0.035, 0.03, timber, winX, baseTop + 1.54, doorZ + 0.06);
+
   for (const sx of [1, -1]) {
-    for (const bz of [-0.4, 0, 0.4]) muntin(0.03, 0.85, 0.03, sx * (w / 2 + 0.09), baseTop + 1.12, bz);
-    muntin(0.03, 0.035, 1.14, sx * (w / 2 + 0.09), baseTop + 1.54, 0);
+    slab(0.08, 0.9, 1.2, glow, sx * (sideX + 0.04), baseTop + 1.1, 0);
+    for (const bz of [-0.4, 0, 0.4]) {
+      slab(0.03, 0.85, 0.03, timber, sx * (sideX + 0.09), baseTop + 1.12, bz);
+    }
+    slab(0.03, 0.035, 1.14, timber, sx * (sideX + 0.09), baseTop + 1.54, 0);
   }
 
-  // 7. Fusion motif: carved eave brackets (Kerala madam + Japanese kusabi)
-  const bracketMat = params.style === 'kerala' ? MAT.laterite() : MAT.woodDark();
-  const wallTop = baseTop + wh;
-  for (const sz of [1, -1]) {
-    for (let i = 0; i < 7; i++) {
-      const bx = -w / 2 + (i / 6) * w;
-      const arm = new THREE.Mesh(box(0.16, 0.42, 0.16), bracketMat);
-      arm.position.set(bx, wallTop - 0.25, sz * (d / 2 + ov * 0.35));
-      arm.rotation.x = sz * 0.45;
-      g.add(arm);
-      const foot = new THREE.Mesh(box(0.34, 0.1, 0.34), MAT.woodDark());
-      foot.position.set(bx, wallTop - 0.3, sz * (d / 2 + ov * 0.22));
-      g.add(foot);
-    }
-  }
-
-  if (params.style === 'kerala') {
-    // Jali-style perforated side screen
-    for (const sx of [1, -1]) {
-      const jali = new THREE.Mesh(box(0.05, 1.1, 1.5), MAT.woodDark());
-      jali.position.set(sx * (w / 2 + 0.06), baseTop + 1.0, 0);
-      g.add(jali);
-      for (let i = -2; i <= 2; i++) {
-        const bar = new THREE.Mesh(box(0.07, 1.0, 0.05), MAT.woodPlank());
-        bar.position.set(sx * (w / 2 + 0.09), baseTop + 1.05, i * 0.28);
-        g.add(bar);
-      }
-      const cross = new THREE.Mesh(box(0.07, 0.05, 1.4), MAT.woodPlank());
-      cross.position.set(sx * (w / 2 + 0.09), baseTop + 1.52, 0);
-      g.add(cross);
-    }
-    // Veranda rail posts
-    for (let i = 0; i < 5; i++) {
-      const px = -w / 2 + (i / 4) * w;
-      const post = new THREE.Mesh(box(0.09, 0.72, 0.09), MAT.woodDark());
-      post.position.set(px, verandaTop, d / 2 + 1.28);
-      g.add(post);
-    }
-    const rail = new THREE.Mesh(box(w + 0.1, 0.09, 0.09), MAT.woodDark());
-    rail.position.set(0, verandaTop + 0.7, d / 2 + 1.28);
-    g.add(rail);
-  } else {
-    // Indigo noren curtain at the entrance
+  if (!kerala) {
     for (const sx of [-1, 1]) {
-      const panel = new THREE.Mesh(box(0.46, 0.62, 0.04), MAT.noren());
-      panel.position.set(-0.6 + sx * 0.26, verandaTop + 1.4, d / 2 + 0.12);
-      g.add(panel);
+      slab(0.46, 0.62, 0.04, MAT.noren(), doorX + sx * 0.26, verandaTop + 1.4, doorZ + 0.08);
     }
   }
 
   // Warm interior spill light onto the veranda
   const interiorLight = new THREE.PointLight(0xff8822, 8, 6, 2);
-  interiorLight.position.set(0, 1.8, d / 2 + 0.8);
+  interiorLight.position.set(0, 1.8, frontZ + 0.8);
   g.add(interiorLight);
 
-  // 8. Roof construction: Swept Curved Roofs (Irimoya + Kerala Padippura eave flare)
-  const roofMat = params.style === 'japanese' ? MAT.roofDark() : MAT.roofTerracotta();
-  const rh = params.roofHeight;
+  // Carved eave brackets
+  const bracketMat = kerala ? MAT.laterite() : timber;
+  for (const sz of [1, -1]) {
+    for (let i = 0; i < 7; i++) {
+      const bx = -w / 2 + (i / 6) * w;
+      add(box(0.16, 0.42, 0.16), bracketMat, [bx, wallTop - 0.25, sz * (frontZ + ov * 0.35)], [sz * 0.45, 0, 0]);
+      slab(0.34, 0.1, 0.34, timber, bx, wallTop - 0.3, sz * (frontZ + ov * 0.22));
+    }
+  }
+
+  // Roof: one curved slab plus one merged course layer
   const run = d / 2 + ov;
-  const roofCurveSegs = 4;
+  const flare = kerala ? rng.range(0.3, 0.42) : rng.range(0.18, 0.29);
+  const segments = rng.int(7, 9);
+  const courses = rng.int(5, 7);
 
-  const addCurvedRoof = (roofW: number, roofRun: number, roofH: number, baseY: number) => {
-    for (const sign of [1, -1] as const) {
-      for (let s = 0; s < roofCurveSegs; s++) {
-        const t0 = s / roofCurveSegs;
-        const t1 = (s + 1) / roofCurveSegs;
-        const z0 = sign * t0 * roofRun;
-        const z1 = sign * t1 * roofRun;
-        const y0 = baseY + roofH * Math.pow(1 - t0, 1.35);
-        const y1 = baseY + roofH * Math.pow(1 - t1, 1.35);
-
-        const midZ = (z0 + z1) / 2;
-        const midY = (y0 + y1) / 2;
-        const dz = z1 - z0;
-        const dy = y1 - y0;
-        const segLen = Math.hypot(dz, dy) * 1.06;
-        const tiltX = Math.atan2(-dy * sign, dz * sign);
-
-        const segMesh = new THREE.Mesh(box(roofW, 0.15, segLen), roofMat);
-        segMesh.position.set(0, midY - 0.07, midZ);
-        segMesh.rotation.x = sign === 1 ? tiltX : -tiltX;
-        g.add(segMesh);
-
-        for (let i = 0; i < 8; i++) {
-          const sx = -roofW / 2 + 0.35 + (i / 7) * (roofW - 0.7);
-          const rib = new THREE.Mesh(box(0.055, 0.18, segLen), MAT.roofTile());
-          rib.position.set(sx, midY - 0.04, midZ);
-          rib.rotation.x = sign === 1 ? tiltX : -tiltX;
-          g.add(rib);
-        }
+  const roof = (roofWidth: number, roofRun: number, rise: number, baseY: number, ridgeLength: number) => {
+    const built = curvedRoof({
+      width: roofWidth,
+      run: roofRun,
+      rise,
+      flare,
+      thickness: 0.16,
+      segments,
+      courses,
+    });
+    add(built.deck, roofMat, [0, baseY, 0]);
+    for (const course of built.courses) add(course, MAT.roofTile(), [0, baseY, 0]);
+    slab(ridgeLength, 0.22, 0.36, timber, 0, baseY + rise - 0.06, 0);
+    slab(roofWidth + 0.1, 0.16, 0.14, timber, 0, baseY - 0.06, roofRun);
+    slab(roofWidth + 0.1, 0.16, 0.14, timber, 0, baseY - 0.06, -roofRun);
+    for (let i = 0; i < 7; i++) {
+      const rx = -roofWidth / 2 + 0.3 + (i / 6) * (roofWidth - 0.6);
+      for (const sz of [1, -1]) {
+        slab(0.1, 0.1, 0.7, timber, rx, baseY - 0.1, sz * roofRun * 0.62);
       }
     }
   };
 
-  addCurvedRoof(w + ov * 2, run, rh, wallTop - 0.05);
+  const roofBaseY = wallTop - 0.05;
+  roof(w + ov * 2, run, params.roofHeight, roofBaseY, w + ov * 2.1);
 
-  // Hanging Brass Furin Wind-Chime under front eave
-  const furinX = -w / 2 - ov * 0.4;
-  const furinZ = d / 2 + ov * 0.75;
-  const furinBell = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), MAT.brass());
-  furinBell.position.set(furinX, wallTop - 0.16, furinZ);
-  g.add(furinBell);
-  const furinStrip = new THREE.Mesh(box(0.05, 0.24, 0.015), MAT.vermillion());
-  furinStrip.position.set(furinX, wallTop - 0.5, furinZ);
-  g.add(furinStrip);
-
-  const ridge = new THREE.Mesh(box(w + ov * 2.1, 0.22, 0.36), MAT.woodDark());
-  ridge.position.set(0, wallTop - 0.08 + rh, 0);
-  g.add(ridge);
-
-  // Side Gable Triangles + Carved Kerala Mukhappu / Japanese Gegyo Pendant Ornament
+  // Gable ends with a carved pendant
   for (const sx of [-1, 1]) {
-    const gablePanel = new THREE.Mesh(new THREE.ConeGeometry(d * 0.5, rh * 0.9, 4), MAT.woodPlank());
-    gablePanel.rotation.y = Math.PI / 4;
-    gablePanel.scale.set(0.08, 1, 1.35);
-    gablePanel.position.set(sx * (w / 2 - 0.02), wallTop + rh * 0.42, 0);
-    g.add(gablePanel);
-
-    const gegyo = new THREE.Mesh(box(0.12, 0.36, 0.22), MAT.brass());
-    gegyo.position.set(sx * (w / 2 + ov * 0.75), wallTop + rh - 0.38, 0);
-    g.add(gegyo);
+    add(gablePanel(run, params.roofHeight, 0.16), plank, [sx * (w / 2 + 0.02), wallTop, 0]);
+    if (rng.chance(0.75)) {
+      slab(0.12, 0.36, 0.22, brass, sx * (w / 2 + ov * 0.75), wallTop + params.roofHeight - 0.38, 0);
+    }
   }
 
-  // Ridge crest: terracotta comb for Kerala, brass finials for Japan.
-  if (params.style === 'kerala') {
-    const comb = new THREE.Mesh(box(w + ov * 1.6, 0.18, 0.12), MAT.roofTerracotta());
-    comb.position.set(0, wallTop + rh + 0.12, 0);
-    g.add(comb);
+  // Ridge crest: terracotta comb for Kerala, brass finials for Japan
+  if (kerala) {
+    slab(w + ov * 1.6, 0.18, 0.12, roofMat, 0, wallTop + params.roofHeight + 0.12, 0);
     for (const sx of [-1, 1]) {
-      const finial = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.4, 4), MAT.roofTerracotta());
-      finial.position.set(sx * (w / 2 + ov * 0.8), wallTop + rh + 0.28, 0);
-      g.add(finial);
+      add(new THREE.ConeGeometry(0.16, 0.4, 4), roofMat, [sx * (w / 2 + ov * 0.8), wallTop + params.roofHeight + 0.2, 0]);
     }
   } else {
     for (const sx of [-1, 1]) {
-      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 6), MAT.brass());
-      finial.position.set(sx * (w / 2 + ov * 0.8), wallTop + rh + 0.18, 0);
-      g.add(finial);
+      add(new THREE.SphereGeometry(0.13, 6, 6), brass, [sx * (w / 2 + ov * 0.8), wallTop + params.roofHeight + 0.14, 0]);
     }
   }
 
-  // Deep eaves fascia + exposed rafter ends
-  const fasciaFront = new THREE.Mesh(box(w + ov * 2 + 0.1, 0.16, 0.14), MAT.woodDark());
-  fasciaFront.position.set(0, wallTop - 0.12, d / 2 + ov * 0.75);
-  g.add(fasciaFront);
-  const fasciaBack = new THREE.Mesh(box(w + ov * 2 + 0.1, 0.16, 0.14), MAT.woodDark());
-  fasciaBack.position.set(0, wallTop - 0.12, -(d / 2 + ov * 0.75));
-  g.add(fasciaBack);
-  for (let i = 0; i < 7; i++) {
-    const rx = -w / 2 + (i / 6) * w;
-    for (const sz of [1, -1]) {
-      const rafter = new THREE.Mesh(box(0.1, 0.1, 0.7), MAT.woodDark());
-      rafter.position.set(rx, wallTop - 0.12, sz * (d / 2 + 0.3));
-      g.add(rafter);
-    }
-  }
+  // Furin wind-chime under the front eave
+  const furinX = -w / 2 - ov * 0.4;
+  const furinZ = frontZ + ov * 0.75;
+  add(new THREE.SphereGeometry(0.11, 8, 8), brass, [furinX, wallTop - 0.16, furinZ]);
+  slab(0.05, 0.24, 0.015, brass, furinX, wallTop - 0.5, furinZ);
 
-  // 9. Optional Second-Story Gable (Manor House) sitting flush on balcony
   if (params.hasSecondFloor) {
     const sW = w * 0.65;
     const sD = d * 0.65;
     const sH = 1.8;
-    const balconyY = wallTop + rh * 0.52;
+    const balconyY = wallTop + params.roofHeight * 0.52;
 
-    const upperWall = new THREE.Mesh(box(sW, sH, sD), MAT.woodPlank());
-    upperWall.position.set(0, balconyY, 0);
-    g.add(upperWall);
-
-    const upperWin = new THREE.Mesh(box(1.0, 0.7, 0.08), shojiGlowMat);
-    upperWin.position.set(0, balconyY + 0.55, sD / 2 + 0.04);
-    g.add(upperWin);
-
-    const deck = new THREE.Mesh(box(sW + 1.0, 0.14, 0.8), MAT.woodPlank());
-    deck.position.set(0, balconyY, sD / 2 + 0.42);
-    g.add(deck);
-    for (let i = 0; i < 6; i++) {
-      const px = -(sW + 0.8) / 2 + (i / 5) * (sW + 0.8);
-      const post = new THREE.Mesh(box(0.08, 0.72, 0.08), MAT.woodDark());
-      post.position.set(px, balconyY + 0.14, sD / 2 + 0.78);
-      g.add(post);
-    }
-    const rail = new THREE.Mesh(box(sW + 1.0, 0.09, 0.1), MAT.woodDark());
-    rail.position.set(0, balconyY + 0.82, sD / 2 + 0.78);
-    g.add(rail);
-
+    slab(sW, sH, sD, plank, 0, balconyY, 0);
+    slab(1.0, 0.7, 0.08, glow, 0, balconyY + 0.55, sD / 2 + 0.04);
     for (const sx of [1, -1]) {
-      const upperSide = new THREE.Mesh(box(0.06, 0.6, 0.9), shojiGlowMat);
-      upperSide.position.set(sx * (sW / 2 + 0.03), balconyY + 0.55, 0);
-      g.add(upperSide);
+      slab(0.06, 0.6, 0.9, glow, sx * (sW / 2 + 0.03), balconyY + 0.55, 0);
     }
+
+    slab(sW + 1.0, 0.14, 0.8, plank, 0, balconyY, sD / 2 + 0.42);
+    for (let i = 0; i < 6; i++) {
+      slab(0.08, 0.72, 0.08, timber, -(sW + 0.8) / 2 + (i / 5) * (sW + 0.8), balconyY + 0.14, sD / 2 + 0.78);
+    }
+    slab(sW + 1.0, 0.09, 0.1, timber, 0, balconyY + 0.86, sD / 2 + 0.78);
 
     const uRh = 1.5;
     const uOv = 0.5;
     const upperTop = balconyY + sH;
-    addCurvedRoof(sW + uOv * 2, sD / 2 + uOv, uRh, upperTop - 0.05);
-
-    const uRidge = new THREE.Mesh(box(sW + uOv * 2.1, 0.16, 0.28), MAT.woodDark());
-    uRidge.position.set(0, upperTop - 0.08 + uRh, 0);
-    g.add(uRidge);
+    const upper = curvedRoof({
+      width: sW + uOv * 2,
+      run: sD / 2 + uOv,
+      rise: uRh,
+      flare,
+      thickness: 0.14,
+      segments,
+      courses: Math.max(3, courses - 2),
+    });
+    add(upper.deck, roofMat, [0, upperTop - 0.05, 0]);
+    for (const course of upper.courses) add(course, MAT.roofTile(), [0, upperTop - 0.05, 0]);
+    slab(sW + uOv * 2.1, 0.16, 0.28, timber, 0, upperTop - 0.08 + uRh, 0);
   }
 
-  g.traverse((o) => {
-    if (o instanceof THREE.Mesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-    }
-  });
-
+  for (const mesh of mergeParts(parts, 'house')) g.add(mesh);
+  for (const part of parts) part.geometry.dispose();
   return g;
 }
