@@ -19,7 +19,13 @@ function prepare(part: Part): THREE.BufferGeometry {
   // would silently corrupt the other user.
   const clone = part.geometry.clone();
   const flat = clone.index ? clone.toNonIndexed() : clone;
-  if (!flat.getAttribute('normal')) flat.computeVertexNormals();
+  // Re-derive normals from the de-indexed triangles: with no shared vertices
+  // left, computeVertexNormals writes the face normal to all three of them, so
+  // the facets become normals rather than a per-fragment derivative. Costs
+  // nothing at runtime and keeps the cheap MeshToonMaterial (which has no
+  // flatShading option).
+  if (flat.getAttribute('normal')) flat.deleteAttribute('normal');
+  flat.computeVertexNormals();
   for (const attribute of Object.keys(flat.attributes)) {
     if (attribute !== 'position' && attribute !== 'normal' && attribute !== 'uv') flat.deleteAttribute(attribute);
   }

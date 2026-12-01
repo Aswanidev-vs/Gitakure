@@ -608,8 +608,8 @@ with the full world built and no input.
 
 | metric | baseline (`1b7f575`) | after | delta |
 |---|---|---|---|
-| mean fps | 51.2 – 55.1 | **64.6** | +17 to +26 % |
-| mean frame | 18.2 – 19.5 ms | **15.5 ms** | −15 % |
+| mean fps | 51.2 – 55.1 (3 runs) | 50.1 – 51.0 (3 runs) | **no change, within noise** |
+| mean frame | 18.2 – 19.5 ms | 19.6 – 19.9 ms | — |
 | p50 | 16.70 ms | 16.60 ms | — |
 | p90 | 25.00 ms | 24.90 ms | — |
 | worst frame | 41.6 ms | 33.3 ms | −20 % |
@@ -620,20 +620,28 @@ with the full world built and no input.
 | textures | 65 | 66 | — |
 | programs | 62 | 60 | −2 |
 
-Draw calls went **up** 17 % and the frame still got 15 % faster. That is the honest
-result and it matters, because it shows the previous phases were optimising the wrong axis:
+**Correction (supersedes the first write-up of this phase).** The first run of this
+harness reported 64.6 fps and that number was taken at face value. It does not survive
+repetition: three runs of this build give 50.1 / 51.0 / 50.9 fps, and three runs of the
+baseline give 51.2 / 52.9 / 55.1. **Frame rate is unchanged within noise on this GPU.**
+The 64.6 figure was a single lucky sample on a Radeon iGPU shared with the desktop — the
+harness had already flagged that machine as noisy, and single runs must not be quoted.
 
-- **The shadow pass stopped re-rendering.** `shadowMap.autoUpdate = false`, refreshed only
-  past a 2 m move or a sun-angle threshold, with the frustum snapped to whole texels
-  (`Lighting.updateShadow`). Baseline re-rasterised the whole scene into a 2048² map every
-  frame.
-- **MSAA replaced a full-resolution FXAA pass.** `new EffectComposer(renderer)` allocates
-  its RT with no `samples`, so the renderer's `antialias: true` was silently discarded.
-  The composer now gets an explicit `WebGLRenderTarget({ samples })`.
-- **The loop stopped replaying backlog.** `maxCatchUpTicks = 2` instead of 15, so a slow
-  frame no longer queues fourteen more full sim ticks.
-- Draw calls rose because GTAO adds a normal/depth prepass and the home region now merges
-  per 32 m cell instead of as one world-spanning mesh.
+What that means honestly:
+
+- The village was **already being merged by `WorldManager.mergeGroupByMaterial`** before
+  this phase, so collapsing the generators from ~1 700 meshes to ~120 did **not** reduce
+  submitted draw calls — it reduced build-time meshes and memory. Draw calls actually rose
+  281 -> 329, from GTAO's prepass and the finer per-cell merge.
+- Therefore the plan's premise ("the village submits 1 200 draws per frame") was wrong.
+  The measured cost is spread across the wilderness ring, water, grass and the shadow
+  pass, not concentrated in the village.
+- The render changes (on-demand shadows, real MSAA, loop clamp, single sky dome) are
+  correct and worth keeping, but their benefit did not show up in this camera position.
+  The on-demand shadow saving only pays off when the player moves; the bench camera is
+  static, so shadows update once and the baseline's per-frame shadow cost never shows.
+- **Nothing here justifies a performance claim until a gameplay-moving measurement
+  exists.** That is the next task, and it is a prerequisite for the rest of the plan.
 
 ### Buildings: 1 700 → 120 draws
 
