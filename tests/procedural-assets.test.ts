@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import { createPaddyPlot, createRiverBoat } from '@/game/procedural/props';
 import { TerrainSystem } from '@/game/world/TerrainSystem';
 import { VillageGenerator } from '@/game/world/VillageGenerator';
+
+const positions = (group: THREE.Group): number[][] =>
+  group.children.map((child) =>
+    Array.from((child as THREE.Mesh).geometry.getAttribute('position').array as Float32Array),
+  );
 
 describe('reference-signature procedural assets', () => {
   it('creates seeded paddy plots with water cells and seedlings', () => {
@@ -9,10 +15,11 @@ describe('reference-signature procedural assets', () => {
     const second = createPaddyPlot({ columns: 2, rows: 2, seed: 7 });
 
     expect(first.name).toBe('paddy-plot');
-    expect(first.children.length).toBe(26);
-    expect(first.children.map((child) => child.position.toArray())).toEqual(
-      second.children.map((child) => child.position.toArray()),
-    );
+    // Merged to one draw call per material: water, seedlings, posts, markers.
+    expect(first.children.length).toBe(4);
+    expect(new Set(first.children.map((child) => ((child as THREE.Mesh).material as THREE.Material).uuid)).size).toBe(4);
+    expect(positions(first)).toEqual(positions(second));
+    expect(positions(first).every((vertices) => vertices.length > 0)).toBe(true);
   });
 
   it('normalizes empty dimensions instead of creating invalid geometry', () => {
@@ -24,7 +31,16 @@ describe('reference-signature procedural assets', () => {
     const boat = createRiverBoat({ seed: 3 });
 
     expect(boat.name).toBe('river-boat');
-    expect(boat.children).toHaveLength(4);
+    // Hull, timber (cabin + mast) and sail share three materials, so three draws.
+    expect(boat.children).toHaveLength(3);
+  });
+
+  it('keeps merged props standing on the local origin so callers only set .position', () => {
+    for (const prop of [createPaddyPlot({ columns: 2, rows: 2, seed: 7 }), createRiverBoat({ seed: 3 })]) {
+      const bounds = new THREE.Box3().setFromObject(prop);
+      expect(bounds.min.y).toBeCloseTo(0, 6);
+      expect(bounds.max.y).toBeGreaterThan(0);
+    }
   });
 
   it('places both reference-signature props in the village build', () => {

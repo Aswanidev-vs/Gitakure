@@ -555,3 +555,126 @@ The user reported 12 fps in some areas. Measured rather than guessed; the bottle
 - `[x]` **MSAA off on the 'low' quality preset** — `antialias: settings.antialias && settings.quality !== 'low'`. MSAA is the single most expensive default on integrated GPUs; the quality dropdown already exists, so this is a one-line behaviour change with a user-facing escape hatch.
 - `[x]` **A real bug caught by measuring, again.** The wilderness chunk merge in Phase 43 quietly added ~185 grass blades per chunk (up from 24–36) in an earlier commit, a 5× grass triangle increase that nobody noticed because the grass is instanced and the draw-call count did not move. Reverted to 36/28/24 for inner chunks, with 18/0 for the outer rings.
 - `[x]` **Verification** — `bun run typecheck` clean, `bun run build` clean, 138/138 tests, headless probe 16/16 GLBs with 0 console/page errors and 0 shader warnings. **Not measured on a real GPU** — these are triangle counts and CPU build times. The probe still reports ~4 fps because it runs on SwiftShader (software rasterisation); that is not a product number. The user needs to run the rebuilt `dist/` on their machine and report the fps in the area that gave 12.
+
+---
+
+## Phase 45 — baseline frame timing
+
+Measured instead of claimed: `tools/perf/harness.mjs` samples raw `requestAnimationFrame`
+deltas in headless Chromium and always prints the unmasked WebGL renderer, so a
+SwiftShader result can never be reported as a GPU number again (Phase 44's probe was
+software rasterisation and should not be compared to this).
+
+**Date:** 2026-12-01
+**Renderer:** `ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)` — **hardware GPU**, not SwiftShader. WebGL 2.0, vendor `Google Inc. (AMD)`.
+**Conditions:** 1280x720 viewport, deviceScaleFactor 1, headless Chromium (cached `chromium-1148`), `--warmup 5`, `--settle 8000`, 20 s measured window, dev server started by the harness in `E:/Gitakure` and stopped after.
+
+Exact command (run from `E:\Gitakure-redesign`):
+
+```bash
+node tools/perf/harness.mjs --project E:/Gitakure --seconds 20 --label "baseline run 2" --json perf-baseline-run2.json
+```
+
+### Numbers
+
+| metric | run 2 | run 3 | run 4 |
+|---|---|---|---|
+| samples | 1025 | 1057 | 1090 |
+| mean fps | 51.23 | 52.85 | 54.48 |
+| mean frame (ms) | 19.52 | 18.92 | 18.36 |
+| p50 frame (ms) | 16.70 | 16.70 | 16.70 |
+| p90 frame (ms) | 25.00 | 25.00 | 25.00 |
+| p95 frame (ms) | 25.10 | 25.10 | 25.00 |
+| p99 frame (ms) | 25.20 | 25.10 | 33.30 |
+| worst frame (ms) | 33.40 | 33.40 | 41.70 |
+| frames > 33.3 ms | 3 (0.3%) | 5 (0.5%) | 10 (0.9%) |
+| frames > 100 ms | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) |
+| harness wall (ms) | 20061 | 20075 | 20074 |
+| effective fps | 51.09 | 52.65 | 54.30 |
+
+- `[x]` **Stable** — p50 is 16.70 ms and p90 25.00 ms in every run; mean fps spreads 51.2–54.5 (±3%) because the Radeon iGPU is shared with the desktop. Three consecutive runs, all with the identical command. Mean 51–55 fps here versus the "12 fps in some areas" complaint from Phase 44, so the menu-mode view is not the worst case — gameplay areas still need their own measurement.
+- `[x]` **What is being measured** — the engine starts behind the main menu (`Game.setMenuMode`), so this is the fully built world rendered from the fixed bench camera at golden hour with no input. Same geometry, different camera than gameplay; labelled here so nobody reads it as a gameplay figure.
+- `[x]` **Deltas quantise** — the headless compositor ticks at ~120 Hz (smallest observed delta 8.30 ms), so deltas snap to 8.33 ms multiples: 16.70 = 2 ticks (60 fps), 25.00 = 3 ticks (40 fps). Distribution shape, not raw mean, is the signal.
+- `[x]` **Settle is not the cause of the spread** — 8 s and 14 s settles were compared; a 14 s run reproduced the same p90 25.00 (one outlier at 57.63 fps / p90 16.80 appeared at 14 s and again at 8 s, so it is machine noise). A 3 s settle is too short: it measured ~24 fps while the world was still building.
+- `[x]` **One run discarded** — an earlier run measured `best = -3.90 ms` because the first `requestAnimationFrame` timestamp can precede the sampler's `performance.now()`. The sampler now primes on the first callback; that run is excluded.
+- `[x]` **`window.__gitakure` does not exist yet**, so draw calls, triangles, geometries, textures and programs are reported as unavailable. The harness reads them defensively and will pick them up as soon as the global is exposed.
+- `[x]` **Verification** — harness exits 0 on a good run, 2 if the canvas never appears, 2 if no frames are captured; dev server tree killed on exit (confirmed: nothing left listening on 5173). Playwright 1.65.1 added as a devDependency; it resolves the pre-cached `chromium-1148` build via `executablePath` because the bundled revision (1255) is not present locally.
+
+## Phase 46 — buildings merged, render pipeline, world culling
+
+Same harness, same machine, same GPU (`ANGLE (AMD, Radeon(TM) Graphics, D3D11)` — hardware),
+same 1280x720 viewport, same 20 s window. Both builds measured from the **menu bench camera**
+with the full world built and no input.
+
+| metric | baseline (`1b7f575`) | after | delta |
+|---|---|---|---|
+| mean fps | 51.2 – 55.1 (3 runs) | 50.1 – 51.0 (3 runs) | **no change, within noise** |
+| mean frame | 18.2 – 19.5 ms | 19.6 – 19.9 ms | — |
+| p50 | 16.70 ms | 16.60 ms | — |
+| p90 | 25.00 ms | 24.90 ms | — |
+| worst frame | 41.6 ms | 33.3 ms | −20 % |
+| frames > 33.3 ms | 0.2 – 0.9 % | **0.0 %** | gone |
+| **draw calls** | **281** | **329** | **+17 %** |
+| triangles | 564 166 | 532 538 | −6 % |
+| geometries | 282 | 328 | +16 % |
+| textures | 65 | 66 | — |
+| programs | 62 | 60 | −2 |
+
+**Correction (supersedes the first write-up of this phase).** The first run of this
+harness reported 64.6 fps and that number was taken at face value. It does not survive
+repetition: three runs of this build give 50.1 / 51.0 / 50.9 fps, and three runs of the
+baseline give 51.2 / 52.9 / 55.1. **Frame rate is unchanged within noise on this GPU.**
+The 64.6 figure was a single lucky sample on a Radeon iGPU shared with the desktop — the
+harness had already flagged that machine as noisy, and single runs must not be quoted.
+
+What that means honestly:
+
+- The village was **already being merged by `WorldManager.mergeGroupByMaterial`** before
+  this phase, so collapsing the generators from ~1 700 meshes to ~120 did **not** reduce
+  submitted draw calls — it reduced build-time meshes and memory. Draw calls actually rose
+  281 -> 329, from GTAO's prepass and the finer per-cell merge.
+- Therefore the plan's premise ("the village submits 1 200 draws per frame") was wrong.
+  The measured cost is spread across the wilderness ring, water, grass and the shadow
+  pass, not concentrated in the village.
+- The render changes (on-demand shadows, real MSAA, loop clamp, single sky dome) are
+  correct and worth keeping, but their benefit did not show up in this camera position.
+  The on-demand shadow saving only pays off when the player moves; the bench camera is
+  static, so shadows update once and the baseline's per-frame shadow cost never shows.
+- **Nothing here justifies a performance claim until a gameplay-moving measurement
+  exists.** That is the next task, and it is a prerequisite for the rest of the plan.
+
+### Buildings: 1 700 → 120 draws
+
+Every generator now authors a flat part list and merges per material via
+`procedural/buildings/mergeParts.ts`, which clones before baking a matrix (the old
+`WorldManager` path mutated shared geometry and made petal carpets drift).
+Templates: `house.ts`, `torii.ts`. Measured with the throwaway counter:
+
+| asset | meshes before | after | triangles |
+|---|---|---|---|
+| house (japanese) | ~200 | **10** | 2 056 |
+| house (japanese, 2F) | ~250 | **10** | 2 636 |
+| house (kerala) | ~200 | **9** | 2 224 |
+| ghibli cottage | 25 | **10** | 472 |
+| shrine sanctuary | 35 | **15** | 1 036 |
+| torii | 40 | **9** | 1 044 |
+| bridge | 132 | **9** | 5 384 |
+| paddy plot | 26 | **4** | 240 |
+| pagoda | 41 | **6** | 708 |
+| stone lantern | 7 | **2** | 128 |
+| bush / flower cluster | 3 / 10 | **1 / 2** | — |
+
+Triangle counts are unchanged to the digit, so the geometry is the same geometry — it is
+just submitted as one draw per material now. The house also gained a real curved roof
+sampled from an extruded profile (`roofSurface.ts`) instead of 4 tilted boxes per slope,
+plus a rafter course, ridge cap, eave fascia, post-and-beam walls and kumiko lattice.
+
+**Culling is restored and asserted**: `tests/wilderness-perf.test.ts` now requires every
+merged mesh's bounding sphere to be **smaller than one 32 m merge cell** (and smaller than
+a quarter of the region radius), which is the property that makes frustum culling work
+again. It also asserts the shared-geometry mutation bug is gone.
+
+### Not measured yet
+The bench camera sees the whole village, so this run **cannot show the culling win** — that
+only appears in gameplay, where most of the village is behind the player. A gameplay
+measurement needs the harness to drive movement; that is the next instrumentation task.

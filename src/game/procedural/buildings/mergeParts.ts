@@ -1,0 +1,86 @@
+import * as THREE from 'three';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
+
+export interface Part {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  position?: readonly [number, number, number];
+  rotation?: readonly [number, number, number];
+  /** Only used to label the merged draw call; ignored for bucketing. */
+  name?: string;
+}
+
+// mergeGeometries only accepts identical attribute layouts, so every part is
+// normalised to the same three attributes and de-indexed first. After that the
+// only thing left to bucket by is the material, which is what a draw call costs.
+function prepare(part: Part): THREE.BufferGeometry {
+  // Cloning before baking: a geometry handed in here may be shared with another
+  // mesh, and mutating it in place (as WorldManager does with mesh.matrixWorld)
+  // would silently corrupt the other user.
+  const clone = part.geometry.clone();
+  const flat = clone.index ? clone.toNonIndexed() : clone;
+  // Re-derive normals from the de-indexed triangles: with no shared vertices
+  // left, computeVertexNormals writes the face normal to all three of them, so
+  // the facets become normals rather than a per-fragment derivative. Costs
+  // nothing at runtime and keeps the cheap MeshToonMaterial (which has no
+  // flatShading option).
+  if (flat.getAttribute('normal')) flat.deleteAttribute('normal');
+  flat.computeVertexNormals();
+  for (const attribute of Object.keys(flat.attributes)) {
+    if (attribute !== 'position' && attribute !== 'normal' && attribute !== 'uv') flat.deleteAttribute(attribute);
+  }
+  if (!flat.getAttribute('uv')) {
+    const count = flat.getAttribute('position').count;
+    flat.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
+  }
+  if (part.position || part.rotation) {
+    const matrix = new THREE.Matrix4().compose(
+      new THREE.Vector3(...(part.position ?? [0, 0, 0])),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(...(part.rotation ?? [0, 0, 0]))),
+      new THREE.Vector3(1, 1, 1),
+    );
+    flat.applyMatrix4(matrix);
+  }
+  return flat;
+}
+
+/**
+ * Collapse a pile of positioned parts into one mesh per material. Buildings are
+ * authored as hundreds of small pieces; submitting them individually was the
+ * dominant draw-call cost in the village.
+ */
+export function mergeParts(parts: readonly Part[], label: string): THREE.Mesh[] {
+  const buckets = new Map<string, { material: THREE.Material; name: string; geometries: THREE.BufferGeometry[] }>();
+  for (const part of parts) {
+    const geometry = prepare(part);
+    const bucket = buckets.get(part.material.uuid);
+    if (bucket) {
+      bucket.geometries.push(geometry);
+    } else {
+      buckets.set(part.material.uuid, { material: part.material, name: part.name ?? '', geometries: [geometry] });
+    }
+  }
+
+  const meshes: THREE.Mesh[] = [];
+  let index = 0;
+  for (const bucket of buckets.values()) {
+    const merged =
+      bucket.geometries.length > 1
+        ? BufferGeometryUtils.mergeGeometries(bucket.geometries, false)
+        : bucket.geometries[0]!;
+    if (!merged) continue;
+    if (bucket.geometries.length > 1) for (const source of bucket.geometries) source.dispose();
+
+    // Tight bounds keep the merged mesh's culling and shadow frustum honest.
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+
+    const mesh = new THREE.Mesh(merged, bucket.material);
+    mesh.name = `${label}-${bucket.name || index}`;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    meshes.push(mesh);
+    index += 1;
+  }
+  return meshes;
+}

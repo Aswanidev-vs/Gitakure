@@ -7,11 +7,21 @@ import { getSurfaceTextures, disposeSurfaceTextures, type SurfaceTextureKind } f
 // bands consistent across all materials.
 
 const gradientMap = (() => {
-  // Soft three-step toon ramp. The lowest band is lifted well above black so
-  // shadowed sides keep their local color — matching the airy reference art
-  // rather than reading as silhouettes at golden hour.
-  const data = new Uint8Array([80, 80, 80, 255, 144, 144, 144, 255, 202, 202, 202, 255, 242, 242, 242, 255]);
-  const tex = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
+  // Eight-band toon ramp. The old three-band ramp jumped from 80/255 straight
+  // to full sun, so a shadowed wall had one flat value to model with. The extra
+  // bands plus a darker floor (40/255) let form read on the shadow side while
+  // still keeping local colour — the bands only shape the terminator.
+  const data = new Uint8Array([
+    40, 40, 40, 255,
+    76, 76, 76, 255,
+    110, 110, 110, 255,
+    142, 142, 142, 255,
+    172, 172, 172, 255,
+    202, 202, 202, 255,
+    230, 230, 230, 255,
+    255, 255, 255, 255,
+  ]);
+  const tex = new THREE.DataTexture(data, 8, 1, THREE.RGBAFormat);
   tex.needsUpdate = true;
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;

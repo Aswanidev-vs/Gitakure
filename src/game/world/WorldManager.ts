@@ -11,11 +11,15 @@ import type { SeasonSystem } from '@/game/systems/SeasonSystem';
 import type { WalkableArch } from '@/game/systems/MovementSystem';
 import { MAT } from '@/game/procedural/materials';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
-import { WildernessSystem } from './WildernessSystem';
+import { WildernessSystem, WILDERNESS_CHUNK_SIZE } from './WildernessSystem';
 
 // Coordinates the procedural world: terrain, river water, vegetation, the
 // instanced GLB prop layer, and the village. Owns the height sampler used by
 // the player and camera.
+
+/** Cell size of the home-region merge, matched to the streamed wilderness tile
+ * so a merged mesh never spans more ground than one streamed chunk. */
+export const MERGE_CELL_SIZE = WILDERNESS_CHUNK_SIZE;
 
 export class WorldManager {
   readonly group = new THREE.Group();
@@ -77,9 +81,10 @@ export class WorldManager {
     await this.props.build();
     this.registerGrassTint();
     // The home region never streams, so its foliage and buildings can be merged
-    // by material: ~3,000 draw calls collapse to ~30 without changing a pixel.
-    this.mergeGroupByMaterial(this.village.group);
-    this.mergeGroupByMaterial(this.vegetation.group);
+    // once at load: ~3,000 draw calls collapse to a few hundred, and the merge
+    // is bucketed per cell so the results stay frustum- and shadow-cullable.
+    mergeGroupByCell(this.village.group);
+    mergeGroupByCell(this.vegetation.group);
   }
 
   /**
@@ -169,58 +174,6 @@ export class WorldManager {
     this.seasonal?.update(dt); // foliage colour easing
   }
 
-  /**
-   * Collapse every non-instanced mesh in a group into one mesh per (material,
-   * attribute layout). The home region never streams, so this is a pure
-   * submission win with no downside. InstancedMeshes are left alone (they are
-   * already one draw call per prototype).
-   */
-  private mergeGroupByMaterial(group: THREE.Group): void {
-    group.updateMatrixWorld(true);
-
-    interface Bucket {
-      material: THREE.Material;
-      sources: THREE.Mesh[];
-      baked: THREE.BufferGeometry[];
-    }
-    const buckets = new Map<string, Bucket>();
-    const meshes: THREE.Mesh[] = [];
-    group.traverse((object) => {
-      if (object instanceof THREE.Mesh && !(object instanceof THREE.InstancedMesh)) meshes.push(object);
-    });
-
-    for (const mesh of meshes) {
-      const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-      if (!material) continue;
-      // Per-mesh geometries are built fresh and never shared, so the matrix is
-      // baked straight in rather than into a clone.
-      mesh.geometry.applyMatrix4(mesh.matrixWorld);
-      const baked = mesh.geometry;
-      const signature = `${material.uuid}|${baked.index ? 'i' : 'n'}|${Object.keys(baked.attributes).sort().join(',')}`;
-      const bucket = buckets.get(signature);
-      if (bucket) {
-        bucket.sources.push(mesh);
-        bucket.baked.push(baked);
-      } else {
-        buckets.set(signature, { material, sources: [mesh], baked: [baked] });
-      }
-    }
-
-    for (const bucket of buckets.values()) {
-      if (bucket.baked.length < 2) continue;
-      const merged = BufferGeometryUtils.mergeGeometries(bucket.baked, false);
-      for (const geometry of bucket.baked) geometry.dispose();
-      if (!merged) continue;
-
-      for (const source of bucket.sources) source.removeFromParent();
-      const mergedMesh = new THREE.Mesh(merged, bucket.material);
-      mergedMesh.name = 'merged';
-      mergedMesh.castShadow = true;
-      mergedMesh.receiveShadow = true;
-      group.add(mergedMesh);
-    }
-  }
-
   dispose(): void {
     this.particles?.dispose();
     this.particles = null;
@@ -252,4 +205,74 @@ export class WorldManager {
     const grass = this.vegetation.grassMaterial;
     if (grass) this.seasonal.register(grass, 'grass');
   }
+}
+
+interface CellBucket {
+  material: THREE.Material;
+  sources: THREE.Mesh[];
+}
+
+/**
+ * Collapse every non-instanced mesh in a group into one mesh per
+ * (cell, material, attribute layout). Bucketing per cell instead of per
+ * material keeps each merged bounding sphere inside one cell, so the frustum
+ * and the shadow pass can still reject the parts of the region they do not see.
+ * A mesh joins the cell containing its world centroid, so a building that
+ * straddles a boundary is never split. InstancedMeshes are left alone (they are
+ * already one draw call per prototype).
+ *
+ * @returns how many merged meshes were produced.
+ */
+export function mergeGroupByCell(group: THREE.Group, cellSize = MERGE_CELL_SIZE): number {
+  group.updateMatrixWorld(true);
+
+  const meshes: THREE.Mesh[] = [];
+  group.traverse((object) => {
+    if (object instanceof THREE.Mesh && !(object instanceof THREE.InstancedMesh)) meshes.push(object);
+  });
+
+  const buckets = new Map<string, CellBucket>();
+  const centroid = new THREE.Vector3();
+  for (const mesh of meshes) {
+    const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    if (!material) continue;
+    const geometry = mesh.geometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const box = geometry.boundingBox;
+    if (!box) continue;
+    centroid.copy(box.getCenter(new THREE.Vector3())).applyMatrix4(mesh.matrixWorld);
+    const cellX = Math.floor(centroid.x / cellSize);
+    const cellZ = Math.floor(centroid.z / cellSize);
+    // mergeGeometries requires matching attribute names and index presence, so
+    // geometry that cannot merge stays in its own bucket rather than failing
+    // the whole cell.
+    const signature = `${cellX}:${cellZ}|${material.uuid}|${geometry.index ? 'i' : 'n'}|${Object.keys(geometry.attributes).sort().join(',')}`;
+    const bucket = buckets.get(signature);
+    if (bucket) bucket.sources.push(mesh);
+    else buckets.set(signature, { material, sources: [mesh] });
+  }
+
+  let merged = 0;
+  for (const bucket of buckets.values()) {
+    if (bucket.sources.length < 2) continue;
+
+    // Vegetation and GLB scatter reuse one geometry across many meshes, so the
+    // world matrix is baked into a clone: baking in place accumulates every
+    // transform onto the shared buffer and drags the props with it.
+    const baked = bucket.sources.map((source) => source.geometry.clone().applyMatrix4(source.matrixWorld));
+    const geometry = BufferGeometryUtils.mergeGeometries(baked, false);
+    for (const part of baked) part.dispose();
+    if (!geometry) continue;
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+
+    for (const source of bucket.sources) source.removeFromParent();
+    const mesh = new THREE.Mesh(geometry, bucket.material);
+    mesh.name = 'merged';
+    mesh.castShadow = bucket.sources.some((source) => source.castShadow);
+    mesh.receiveShadow = bucket.sources.some((source) => source.receiveShadow);
+    group.add(mesh);
+    merged++;
+  }
+  return merged;
 }

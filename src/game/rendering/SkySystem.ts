@@ -121,8 +121,9 @@ export class SkySystem {
     this.mesh.renderOrder = -1000
     scene.add(this.mesh)
 
-    // The mountain backdrop would otherwise hide a low sun. These billboards
-    // draw above it so the golden-hour disc stays visible on the horizon.
+    // The mountain backdrop must occlude a low sun, so these depth-test against
+    // the scene like any other transparent billboard; only their own depth
+    // writes stay off so they never mask each other.
     const sunTex = createSunTexture()
     this.sunHalo = new THREE.Mesh(
       new THREE.PlaneGeometry(46, 46),
@@ -132,7 +133,7 @@ export class SkySystem {
         transparent: true,
         opacity: 0.22,
         blending: THREE.AdditiveBlending,
-        depthTest: false,
+        depthTest: true,
         depthWrite: false,
         fog: false,
       }),
@@ -147,7 +148,7 @@ export class SkySystem {
         color: 0xffe3ad,
         transparent: true,
         opacity: 0.96,
-        depthTest: false,
+        depthTest: true,
         depthWrite: false,
         fog: false,
       }),

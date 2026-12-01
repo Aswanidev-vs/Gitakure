@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Rng } from '@/utils/rng';
 import { MAT } from './materials';
 import { icoRock, blob, transform, cone, mergeColored, vertexColorMaterial } from './geometry';
+import { mergeParts, type Part } from './buildings/mergeParts';
 
 export interface RockParams {
   radius: number;
@@ -64,17 +65,27 @@ export function createFlowerCluster(p: Partial<FlowerClusterParams> = {}): THREE
   const params: FlowerClusterParams = { count: 5, color: 'flowerPink', seed: 7, ...p };
   const rng = new Rng(params.seed);
   const g = new THREE.Group();
+  const stemMat = MAT.leafMid();
+  const headMat = MAT[params.color]();
+  const parts: Part[] = [];
   for (let i = 0; i < params.count; i++) {
     const a = rng.range(0, Math.PI * 2);
     const r = rng.range(0, 0.3);
     const h = rng.range(0.2, 0.5);
     const stem = cone(0.02, h, 3);
     transform(stem, { x: Math.cos(a) * r, z: Math.sin(a) * r });
-    g.add(new THREE.Mesh(stem, MAT.leafMid()));
+    parts.push({ geometry: stem, material: stemMat });
     const head = blob(0.07, 0.6, 5);
     transform(head, { x: Math.cos(a) * r, y: h, z: Math.sin(a) * r });
-    g.add(new THREE.Mesh(head, MAT[params.color]()));
+    parts.push({ geometry: head, material: headMat });
   }
+  for (const mesh of mergeParts(parts, 'flower-cluster')) {
+    // Flowers were never in the shadow pass; merged buckets must not start casting.
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    g.add(mesh);
+  }
+  for (const part of parts) part.geometry.dispose();
   return g;
 }
 
@@ -88,14 +99,23 @@ export function createBush(p: Partial<BushParams> = {}): THREE.Group {
   const params: BushParams = { radius: 0.7, color: 'leafMid', seed: 8, ...p };
   const rng = new Rng(params.seed);
   const g = new THREE.Group();
+  const leaf = MAT[params.color]();
+  const parts: Part[] = [];
   const lobes = 3;
   for (let i = 0; i < lobes; i++) {
     const a = rng.range(0, Math.PI * 2);
     const r = rng.range(0, params.radius * 0.5);
     const b = blob(params.radius * rng.range(0.6, 1.0), 0.8, 6);
     transform(b, { x: Math.cos(a) * r, y: rng.range(0.1, 0.3), z: Math.sin(a) * r });
-    g.add(new THREE.Mesh(b, MAT[params.color]()));
+    parts.push({ geometry: b, material: leaf });
   }
+  for (const mesh of mergeParts(parts, 'bush')) {
+    // Bushes were never in the shadow pass; merged buckets must not start casting.
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    g.add(mesh);
+  }
+  for (const part of parts) part.geometry.dispose();
   return g;
 }
 
@@ -108,46 +128,34 @@ export function createStoneLantern(p: StoneLanternParams = {}): THREE.Group {
   g.name = 'stone-lantern';
   const stoneMat = MAT.stone();
 
-  // Base
-  const base1 = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.15, 0.6), stoneMat);
-  base1.position.y = 0.075;
-  base1.castShadow = true;
-  g.add(base1);
+  const parts: Part[] = [];
+  const at = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    rotation?: readonly [number, number, number],
+  ) => parts.push({ geometry, material, position: [x, y, z], rotation });
 
-  const base2 = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.46), stoneMat);
-  base2.position.y = 0.21;
-  base2.castShadow = true;
-  g.add(base2);
+  // Base
+  at(new THREE.BoxGeometry(0.6, 0.15, 0.6), stoneMat, 0, 0.075, 0);
+  at(new THREE.BoxGeometry(0.46, 0.12, 0.46), stoneMat, 0, 0.21, 0);
 
   // Post / column
-  const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.6, 0.24), stoneMat);
-  post.position.y = 0.57;
-  post.castShadow = true;
-  g.add(post);
+  at(new THREE.BoxGeometry(0.24, 0.6, 0.24), stoneMat, 0, 0.57, 0);
 
   // Platform (chudai)
-  const platform = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.55), stoneMat);
-  platform.position.y = 0.92;
-  platform.castShadow = true;
-  g.add(platform);
+  at(new THREE.BoxGeometry(0.55, 0.1, 0.55), stoneMat, 0, 0.92, 0);
 
   // Light chamber (hibukuro) - warm amber paper core (spec §4.1/§5.3).
-  const chamber = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.32, 0.34), MAT.shojiGlow());
-  chamber.position.y = 1.13;
-  g.add(chamber);
+  at(new THREE.BoxGeometry(0.34, 0.32, 0.34), MAT.shojiGlow(), 0, 1.13, 0);
 
   // Roof (kasa) - 4-sided flared pagoda roof
-  const roofGeo = new THREE.ConeGeometry(0.52, 0.25, 4);
-  roofGeo.rotateY(Math.PI / 4);
-  const roof = new THREE.Mesh(roofGeo, stoneMat);
-  roof.position.y = 1.41;
-  roof.castShadow = true;
-  g.add(roof);
+  at(new THREE.ConeGeometry(0.52, 0.25, 4), stoneMat, 0, 1.41, 0, [0, Math.PI / 4, 0]);
 
   // Finial (hoju)
-  const finial = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), stoneMat);
-  finial.position.y = 1.58;
-  g.add(finial);
+  at(new THREE.SphereGeometry(0.08, 6, 6), stoneMat, 0, 1.58, 0);
 
   if (p.withLight !== false) {
     const light = new THREE.PointLight(0xff8822, 6, 7, 2);
@@ -155,6 +163,12 @@ export function createStoneLantern(p: StoneLanternParams = {}): THREE.Group {
     g.add(light);
   }
 
+  for (const mesh of mergeParts(parts, 'lantern')) {
+    // The lantern cast but never received.
+    mesh.receiveShadow = false;
+    g.add(mesh);
+  }
+  for (const part of parts) part.geometry.dispose();
   return g;
 }
 
@@ -178,12 +192,23 @@ export function createPagoda(p: Partial<PagodaParams> = {}): THREE.Group {
   const timber = MAT.woodDark();
   const roof = MAT.roofDark();
   const rim = MAT.roofTile();
+  const plinthMat = MAT.stoneDark();
+  const glow = MAT.shojiGlow();
+  const brass = MAT.brass();
   const bodyH = height / (tiers * 1.8);
 
+  const parts: Part[] = [];
+  const at = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    rotation?: readonly [number, number, number],
+  ) => parts.push({ geometry, material, position: [x, y, z], rotation });
+
   // Stone plinth.
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.6, 3.2), MAT.stoneDark());
-  plinth.position.y = 0.3;
-  g.add(plinth);
+  at(new THREE.BoxGeometry(3.2, 0.6, 3.2), plinthMat, 0, 0.3, 0);
 
   let y = 0.6;
   for (let i = 0; i < tiers; i++) {
@@ -192,51 +217,48 @@ export function createPagoda(p: Partial<PagodaParams> = {}): THREE.Group {
     const tierH = bodyH;
 
     // Timber story body (BoxGeometry is centered, so raise by half its height).
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, tierH, w), timber);
-    body.position.y = y + tierH / 2;
-    g.add(body);
+    at(new THREE.BoxGeometry(w, tierH, w), timber, 0, y + tierH / 2, 0);
 
     // Flared kawara roof: a thin slab plus an upturned rim beam.
     const roofW = w * 1.5;
-    const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.24, roofW), roof);
-    roofSlab.position.y = y + tierH + 0.12;
-    g.add(roofSlab);
-    const roofEdge = new THREE.Mesh(new THREE.BoxGeometry(roofW + 0.25, 0.12, roofW + 0.25), rim);
-    roofEdge.position.y = y + tierH + 0.26;
-    g.add(roofEdge);
+    at(new THREE.BoxGeometry(roofW, 0.24, roofW), roof, 0, y + tierH + 0.12, 0);
+    at(new THREE.BoxGeometry(roofW + 0.25, 0.12, roofW + 0.25), rim, 0, y + tierH + 0.26, 0);
 
     // Upturned corner eaves — the shared curve of kawara and Kerala clay roofs.
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const corner = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.13, 0.4), rim);
-        corner.position.set(sx * (roofW / 2 + 0.1), y + tierH + 0.34, sz * (roofW / 2 + 0.1));
-        corner.rotation.z = sx * 0.32;
-        corner.rotation.x = -sz * 0.32;
-        g.add(corner);
+        at(
+          new THREE.BoxGeometry(0.4, 0.13, 0.4),
+          rim,
+          sx * (roofW / 2 + 0.1),
+          y + tierH + 0.34,
+          sz * (roofW / 2 + 0.1),
+          [-sz * 0.32, 0, sx * 0.32],
+        );
       }
     }
 
     // Warm slit windows give the distant shrine a lived-in glow.
     for (const sx of [-1, 1]) {
-      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.12, tierH * 0.34, 0.05), MAT.shojiGlow());
-      slit.position.set(sx * (w / 2 + 0.03), y + tierH * 0.6, 0);
-      g.add(slit);
+      at(new THREE.BoxGeometry(0.12, tierH * 0.34, 0.05), glow, sx * (w / 2 + 0.03), y + tierH * 0.6, 0);
     }
 
     y += tierH + 0.42;
   }
 
   // Finial spire.
-  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.12, 1.6, 6), rim);
-  spire.position.y = y + 0.8;
-  g.add(spire);
+  at(new THREE.CylinderGeometry(0.04, 0.12, 1.6, 6), rim, 0, y + 0.8, 0);
   for (let i = 0; i < 3; i++) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16 + i * 0.07, 0.025, 4, 10), MAT.brass());
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = y + 0.5 + i * 0.3;
-    g.add(ring);
+    at(new THREE.TorusGeometry(0.16 + i * 0.07, 0.025, 4, 10), brass, 0, y + 0.5 + i * 0.3, 0, [Math.PI / 2, 0, 0]);
   }
 
+  for (const mesh of mergeParts(parts, 'pagoda')) {
+    // Distant silhouette: deliberately outside the shadow pass.
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    g.add(mesh);
+  }
+  for (const part of parts) part.geometry.dispose();
   return g;
 }
 
@@ -258,38 +280,49 @@ export function createPaddyPlot(p: Partial<PaddyPlotParams> = {}): THREE.Group {
   const g = new THREE.Group();
   g.name = 'paddy-plot';
 
+  const parts: Part[] = [];
+  const at = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    rotation?: readonly [number, number, number],
+  ) => parts.push({ geometry, material, position: [x, y, z], rotation });
+
+  const waterMat = MAT.water();
+  const seedlingMat = MAT.leafLight();
+  const postMat = MAT.woodDark();
+  const markerMat = MAT.stone();
+
   const cellW = width / cols;
   const cellD = depth / rows;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const cx = (c - (cols - 1) / 2) * cellW;
       const cz = (r - (rows - 1) / 2) * cellD;
-      const water = new THREE.Mesh(
-        new THREE.PlaneGeometry(cellW * 0.92, cellD * 0.92),
-        MAT.water(),
-      );
-      water.rotation.x = -Math.PI / 2;
-      water.position.set(cx, 0.02, cz);
-      g.add(water);
+      at(new THREE.PlaneGeometry(cellW * 0.92, cellD * 0.92), waterMat, cx, 0.02, cz, [-Math.PI / 2, 0, 0]);
       for (let i = 0; i < 4; i++) {
         const sx = cx + rng.range(-cellW * 0.35, cellW * 0.35);
         const sz = cz + rng.range(-cellD * 0.35, cellD * 0.35);
-        const seedling = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 4), MAT.leafLight());
-        seedling.position.set(sx, 0.09, sz);
-        g.add(seedling);
+        at(new THREE.ConeGeometry(0.05, 0.18, 4), seedlingMat, sx, 0.09, sz);
       }
     }
   }
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.35, 5), MAT.woodDark());
-    post.position.set(sx * width * 0.52, 0.175, sz * depth * 0.52);
-    g.add(post);
+    at(new THREE.CylinderGeometry(0.04, 0.04, 0.35, 5), postMat, sx * width * 0.52, 0.175, sz * depth * 0.52);
   }
   for (let i = 0; i < 2; i++) {
-    const marker = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), MAT.stone());
-    marker.position.set((i === 0 ? -1 : 1) * width * 0.55, 0.04, 0);
-    g.add(marker);
+    at(new THREE.BoxGeometry(0.08, 0.08, 0.08), markerMat, (i === 0 ? -1 : 1) * width * 0.55, 0.04, 0);
   }
+
+  for (const mesh of mergeParts(parts, 'paddy')) {
+    // Paddies were never in the shadow pass; merged buckets must not start casting.
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    g.add(mesh);
+  }
+  for (const part of parts) part.geometry.dispose();
   return g;
 }
 
@@ -306,22 +339,31 @@ export function createRiverBoat(p: Partial<RiverBoatParams> = {}): THREE.Group {
   const g = new THREE.Group();
   g.name = 'river-boat';
 
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(length, 0.25, width), MAT.woodPlank());
-  hull.position.y = 0.125;
-  g.add(hull);
+  const hullMat = MAT.woodPlank();
+  const timberMat = MAT.woodDark();
+  const sailMat = MAT.flowerWhite();
 
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(length * 0.35, 0.3, width * 0.7), MAT.woodDark());
-  cabin.position.set(-length * 0.15, 0.3, 0);
-  g.add(cabin);
+  const parts: Part[] = [];
+  const at = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    rotation?: readonly [number, number, number],
+  ) => parts.push({ geometry, material, position: [x, y, z], rotation });
 
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.2, 5), MAT.woodDark());
-  mast.position.set(0, 0.8, 0);
-  g.add(mast);
+  at(new THREE.BoxGeometry(length, 0.25, width), hullMat, 0, 0.125, 0);
+  at(new THREE.BoxGeometry(length * 0.35, 0.3, width * 0.7), timberMat, -length * 0.15, 0.3, 0);
+  at(new THREE.CylinderGeometry(0.03, 0.03, 1.2, 5), timberMat, 0, 0.8, 0);
+  at(new THREE.PlaneGeometry(length * 0.45, 0.9), sailMat, 0, 0.95, 0, [0, Math.PI / 2, 0]);
 
-  const sail = new THREE.Mesh(new THREE.PlaneGeometry(length * 0.45, 0.9), MAT.flowerWhite());
-  sail.position.set(0, 0.95, 0);
-  sail.rotation.y = Math.PI / 2;
-  g.add(sail);
-
+  for (const mesh of mergeParts(parts, 'river-boat')) {
+    // The boat was never in the shadow pass; merged buckets must not start casting.
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    g.add(mesh);
+  }
+  for (const part of parts) part.geometry.dispose();
   return g;
 }

@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { GameLoop } from './GameLoop';
 import { GameBridge, gameBridge, type GameCommand } from './GameBridge';
@@ -38,6 +39,7 @@ import { AudioSystem } from '@/game/systems/AudioSystem';
 import { GitHubWorldSystem } from '@/game/systems/GitHubWorldSystem';
 import { Cat } from '@/game/entities/Cat';
 import { createStoneLantern } from '@/game/procedural/props';
+import { setSurfaceAnisotropy } from '@/game/procedural/textures';
 import { Rng } from '@/utils/rng';
 import { gameStateRepo, settingsRepo } from '@/database/repositories';
 import { DEFAULT_SETTINGS, type GameSettings, type PlayerState, type WorldState } from '@/types';
@@ -88,6 +90,7 @@ export class Game {
   private resumeTime = 0.725;
   private resumeDay = 1;
   private composer: EffectComposer | null = null;
+  private gtao: GTAOPass | null = null;
   private lastSaveTime = 0;
 
   private settings: GameSettings;
@@ -126,21 +129,15 @@ export class Game {
         fov: settings.camera.fov,
       },
     );
-    this.composer = new EffectComposer(this.renderer.instance);
-    const renderPass = new RenderPass(this.sceneManager.scene, this.camera.camera);
-    this.composer.addPass(renderPass);
-    const bloom = new UnrealBloomPass(
-      new THREE.Vector2(container.clientWidth, container.clientHeight),
-      0.18,
-      0.4,
-      0.95,
+    this.buildComposer();
+    this.lighting = new Lighting(
+      this.sceneManager.scene,
+      this.renderer.instance,
+      this.shadowMapSize(),
     );
-    this.composer.addPass(bloom);
-    // Composer buffers are linear: OutputPass applies tone mapping + sRGB once,
-    // then FXAA (which needs sRGB input) runs last. FXAAPass owns its resolution.
-    this.composer.addPass(new OutputPass());
-    this.composer.addPass(new FXAAPass());
-    this.lighting = new Lighting(this.sceneManager.scene, this.renderer.instance);
+    // Must run before the first procedural material is built so the canvas
+    // textures bake in with the hardware's filtering limit.
+    setSurfaceAnisotropy(this.renderer.maxAnisotropy);
     this.sky = new SkySystem(this.sceneManager.scene, this.camera.camera);
     this.clouds = new CloudSystem(this.sceneManager.scene);
     this.worldManager = new WorldManager(1);
@@ -182,6 +179,80 @@ export class Game {
     canvas.addEventListener('contextmenu', this.onContextMenu);
 
     this.bridge.send({ type: 'ready' });
+
+    // The frame-time harness reads renderer.info from here. Measurement used to
+    // be guesswork, so the stats need to be reachable from the page.
+    (window as unknown as { __gitakure?: unknown }).__gitakure = {
+      renderer: this.renderer.instance,
+    };
+  }
+
+  private shadowMapSize(): number {
+    return this.settings.graphics.quality === 'low' ? 1024 : 2048;
+  }
+
+  /**
+   * Build the post chain for the current quality preset.
+   *
+   * Order: scene into a multisampled HDR target -> half-res GTAO -> bloom ->
+   * OutputPass (the single tone-map + sRGB conversion) -> FXAA on low only.
+   */
+  private buildComposer(): void {
+    if (this.composer) {
+      for (const pass of this.composer.passes) pass.dispose();
+      this.composer.dispose();
+    }
+    const renderer = this.renderer.instance;
+    const size = renderer.getSize(new THREE.Vector2());
+    const width = Math.max(1, size.x);
+    const height = Math.max(1, size.y);
+    // `new EffectComposer(renderer)` allocates its own HalfFloat target without
+    // `samples`, so every sample the renderer was asked for is silently lost.
+    const samples = this.renderer.msaaSamples;
+    const target = new THREE.WebGLRenderTarget(width, height, {
+      type: THREE.HalfFloatType,
+      samples,
+    });
+    target.texture.name = 'EffectComposer.rt1';
+    const composer = new EffectComposer(renderer, target);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(width, height);
+
+    composer.addPass(new RenderPass(this.sceneManager.scene, this.camera.camera));
+
+    this.gtao = null;
+    if (this.settings.graphics.quality !== 'low') {
+      // GTAO grounds props that have no baked vertex AO. It re-renders the scene
+      // into a normal/depth gbuffer, so it runs at half resolution: the effect
+      // only carries low frequencies and full res would cost a second beauty
+      // pass.
+      const ao = new GTAOPass(this.sceneManager.scene, this.camera.camera, 1, 1);
+      ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.2, thickness: 1, scale: 1.1 });
+      composer.addPass(ao);
+      this.gtao = ao;
+    }
+
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), 0.18, 0.4, 0.95));
+    composer.addPass(new OutputPass());
+    if (samples === 0) composer.addPass(new FXAAPass());
+
+    this.composer = composer;
+    this.applyComposerSize();
+  }
+
+  /** Keep the composer, its passes and the half-res AO in step with the canvas. */
+  private applyComposerSize(): void {
+    if (!this.composer) return;
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    const ratio = this.renderer.instance.getPixelRatio();
+    this.composer.setPixelRatio(ratio);
+    this.composer.setSize(width, height);
+    // composer.setSize resizes every pass, so pull the AO back down afterwards.
+    this.gtao?.setSize(
+      Math.max(1, Math.round(width * ratio * 0.5)),
+      Math.max(1, Math.round(height * ratio * 0.5)),
+    );
   }
 
   async start(): Promise<void> {
@@ -629,6 +700,7 @@ export class Game {
     scene.add(this.lantern);
 
     this.lighting.setTimeOfDay(this.world.time);
+    this.lighting.setShadowMapSize(this.shadowMapSize());
     this.setMenuMode(this.isMenuMode);
   }
 
@@ -872,6 +944,7 @@ export class Game {
       const playerVec = this.player.group.position;
       this.camera.update(playerVec, dt);
       this.lighting.setFollowTarget(this.player.group);
+      this.lighting.updateShadow();
     }
 
     // NPCs wander (or follow their daily schedule).
@@ -986,6 +1059,10 @@ export class Game {
         this.settings.graphics = cmd.settings;
         this.renderer.applySettings(cmd.settings);
         this.lighting.setShadows(cmd.settings.shadows);
+        this.lighting.setShadowMapSize(this.shadowMapSize());
+        // Samples, AO and FXAA all live on the composer, so the preset change
+        // needs a fresh chain rather than just a renderer flag.
+        this.buildComposer();
         break;
       case 'setAudio':
         this.settings.audio = cmd.settings;
@@ -1126,7 +1203,7 @@ export class Game {
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h);
     this.camera.setAspect(w / h);
-    this.composer?.setSize(w, h);
+    this.applyComposerSize();
   };
 
   private onPageBlur = (): void => {

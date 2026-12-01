@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { taperedCylinder, box, transform } from '../geometry';
+import { taperedCylinder, box } from '../geometry';
 import { MAT } from '../materials';
+import { mergeParts, type Part } from './mergeParts';
 
 export interface ToriiParams {
   width: number;
@@ -17,8 +18,8 @@ export const DEFAULT_TORII: ToriiParams = {
 };
 
 /**
- * Hybrid Myōjin Torii & Kerala Kavu Gate:
- * Note: geometry.box() and taperedCylinder() start at y=0 (height 0..h).
+ * Hybrid Myōjin Torii & Kerala Kavu gate. Authored as merged parts — the gate
+ * was 40 separate draws, which the village could not afford.
  */
 export function createTorii(p: Partial<ToriiParams> = {}): THREE.Group {
   const params = { ...DEFAULT_TORII, ...p };
@@ -29,30 +30,34 @@ export function createTorii(p: Partial<ToriiParams> = {}): THREE.Group {
   const r = params.postThickness;
 
   const vermilion = MAT.vermillion();
+  const parts: Part[] = [];
+  const add = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    position?: readonly [number, number, number],
+    rotation?: readonly [number, number, number],
+  ) => parts.push({ geometry, material, position, rotation });
+  const at = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    rotation?: readonly [number, number, number],
+  ) => parts.push({ geometry, material, position: [x, y, z], rotation });
 
-  // 1. Tapered vermilion hashira pillars resting flush on stone bases
+  // Tapered hashira on stepped stone bases
   for (const sx of [-1, 1]) {
-    const basePlinth = new THREE.Mesh(box(r * 2.8, 0.22, r * 2.8), MAT.laterite());
-    basePlinth.position.set((sx * w) / 2, 0, 0);
-    g.add(basePlinth);
-
-    const pedestal = new THREE.Mesh(box(r * 2.3, 0.26, r * 2.3), MAT.stoneDark());
-    pedestal.position.set((sx * w) / 2, 0.22, 0);
-    g.add(pedestal);
-
-    const post = taperedCylinder(r, r * 0.88, h, 10);
-    transform(post, { x: (sx * w) / 2, y: 0.48 });
-    const m = new THREE.Mesh(post, vermilion);
-    m.castShadow = true;
-    g.add(m);
+    const px = (sx * w) / 2;
+    at(box(r * 2.8, 0.22, r * 2.8), MAT.laterite(), px, 0, 0);
+    at(box(r * 2.3, 0.26, r * 2.3), MAT.stoneDark(), px, 0.22, 0);
+    at(taperedCylinder(r, r * 0.88, h, 10), vermilion, px, 0.48, 0);
   }
 
-  // 2. Nuki (lower tie beam)
-  const nuki = box(w + r * 3.2, r * 1.1, r * 0.72);
-  transform(nuki, { y: h * 0.74 });
-  g.add(new THREE.Mesh(nuki, vermilion));
+  // Nuki tie beam
+  at(box(w + r * 3.2, r * 1.1, r * 0.72), vermilion, 0, h * 0.74, 0);
 
-  // 3. Curved Myōjin Kasagi resting squarely on pillar tops (0.48 + h)
+  // Curved Myōjin kasagi with a raised tile cap
   const topY = 0.48 + h;
   const lintelSegments = 7;
   const totalSpan = w + r * 5.2;
@@ -61,30 +66,18 @@ export function createTorii(p: Partial<ToriiParams> = {}): THREE.Group {
     const t = (i / (lintelSegments - 1)) * 2 - 1;
     const lx = t * (totalSpan / 2 - segW * 0.2);
     const lift = Math.pow(Math.abs(t), 2.1) * (r * 1.35);
-    const tilt = Math.sign(t) * Math.abs(t) * 0.24;
-
-    const beamSeg = new THREE.Mesh(box(segW * 1.08, r * 1.25, r * 1.25), vermilion);
-    beamSeg.position.set(lx, topY - r * 0.35 + lift, 0);
-    beamSeg.rotation.z = tilt;
-    g.add(beamSeg);
-
-    const capSeg = new THREE.Mesh(box(segW * 1.12, r * 0.55, r * 1.5), MAT.roofDark());
-    capSeg.position.set(lx, topY + r * 0.9 + lift, 0);
-    capSeg.rotation.z = tilt;
-    g.add(capSeg);
+    const tilt: readonly [number, number, number] = [0, 0, Math.sign(t) * Math.abs(t) * 0.24];
+    at(box(segW * 1.08, r * 1.25, r * 1.25), vermilion, lx, topY - r * 0.35 + lift, 0, tilt);
+    at(box(segW * 1.12, r * 0.55, r * 1.5), MAT.roofDark(), lx, topY + r * 0.9 + lift, 0, tilt);
   }
 
-  // 4. Central Gakuzuka nameplate between nuki top and kasagi bottom
+  // Gakuzuka nameplate
   const nukiTop = h * 0.74 + r * 1.1;
   const plaqueH = Math.max(0.4, topY - r * 0.35 - nukiTop);
-  const plaqueFrame = new THREE.Mesh(box(r * 2.2, plaqueH, r * 0.9), MAT.woodDark());
-  plaqueFrame.position.set(0, nukiTop, 0);
-  g.add(plaqueFrame);
-  const plaqueGold = new THREE.Mesh(box(r * 1.6, plaqueH * 0.75, r * 0.96), MAT.brass());
-  plaqueGold.position.set(0, nukiTop + plaqueH * 0.125, 0);
-  g.add(plaqueGold);
+  at(box(r * 2.2, plaqueH, r * 0.9), MAT.woodDark(), 0, nukiTop, 0);
+  at(box(r * 1.6, plaqueH * 0.75, r * 0.96), MAT.brass(), 0, nukiTop + plaqueH * 0.125, 0);
 
-  // 5. Braided catenary Shimenawa rope slung below nuki + zigzag Shide streamers
+  // Shimenawa rope slung below the nuki, with folded shide streamers
   const ropeCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-(w / 2 - r * 0.3), h * 0.7, 0),
     new THREE.Vector3(-(w / 4), h * 0.58, r * 0.12),
@@ -92,62 +85,39 @@ export function createTorii(p: Partial<ToriiParams> = {}): THREE.Group {
     new THREE.Vector3(w / 4, h * 0.58, r * 0.12),
     new THREE.Vector3(w / 2 - r * 0.3, h * 0.7, 0),
   ]);
-  const rope = new THREE.Mesh(new THREE.TubeGeometry(ropeCurve, 16, r * 0.34, 7, false), MAT.rope());
-  g.add(rope);
+  add(new THREE.TubeGeometry(ropeCurve, 16, r * 0.34, 7, false), MAT.rope());
 
   for (let i = -1; i <= 1; i++) {
     const shideX = i * (w / 4.8);
     const shideY = h * (i === 0 ? 0.52 : 0.57);
-    const shideTop = new THREE.Mesh(box(r * 0.38, r * 0.85, r * 0.1), MAT.plaster());
-    shideTop.position.set(shideX, shideY - r * 0.85, r * 0.28);
-    shideTop.rotation.z = 0.22;
-    g.add(shideTop);
-
-    const shideBot = new THREE.Mesh(box(r * 0.34, r * 0.85, r * 0.1), MAT.plaster());
-    shideBot.position.set(shideX + r * 0.14, shideY - r * 1.55, r * 0.28);
-    shideBot.rotation.z = -0.22;
-    g.add(shideBot);
+    at(box(r * 0.38, r * 0.85, r * 0.1), MAT.plaster(), shideX, shideY - r * 0.85, r * 0.28, [0, 0, 0.22]);
+    at(box(r * 0.34, r * 0.85, r * 0.1), MAT.plaster(), shideX + r * 0.14, shideY - r * 1.55, r * 0.28, [0, 0, -0.22]);
   }
 
-  // 6. Kerala Deepastambham multi-tier laterite + brass oil-lamp pillars
+  // Kerala deepastambham oil-lamp pillars flanking the gate
   for (const sx of [-1, 1]) {
     const lx = sx * (w / 2 + r * 2.1);
     const lz = r * 0.85;
-
-    const plinth = new THREE.Mesh(box(r * 2.2, 0.28, r * 2.2), MAT.stoneDark());
-    plinth.position.set(lx, 0, lz);
-    g.add(plinth);
-
-    const shaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(r * 0.65, r * 0.95, r * 3.4, 8),
-      MAT.laterite(),
-    );
-    shaft.position.set(lx, 0.28 + r * 1.7, lz);
-    g.add(shaft);
-
+    at(box(r * 2.2, 0.28, r * 2.2), MAT.stoneDark(), lx, 0, lz);
+    at(new THREE.CylinderGeometry(r * 0.65, r * 0.95, r * 3.4, 8), MAT.laterite(), lx, 0.28 + r * 1.7, lz);
     for (let t = 0; t < 2; t++) {
-      const bowlY = 0.28 + r * (2.4 + t * 1.1);
       const bowlR = r * (1.15 - t * 0.25);
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(bowlR, bowlR * 0.45, r * 0.4, 10), MAT.brass());
-      bowl.position.set(lx, bowlY, lz);
-      g.add(bowl);
+      at(
+        new THREE.CylinderGeometry(bowlR, bowlR * 0.45, r * 0.4, 10),
+        MAT.brass(),
+        lx,
+        0.28 + r * (2.4 + t * 1.1),
+        lz,
+      );
     }
-
-    const flame = new THREE.Mesh(new THREE.SphereGeometry(r * 0.42, 7, 7), MAT.shojiGlow());
-    flame.position.set(lx, 0.28 + r * 3.85, lz);
-    g.add(flame);
+    at(new THREE.SphereGeometry(r * 0.42, 7, 7), MAT.shojiGlow(), lx, 0.28 + r * 3.85, lz);
 
     const glow = new THREE.PointLight(0xff9b35, 3.2, 5.5, 2);
     glow.position.set(lx, 0.28 + r * 3.9, lz);
     g.add(glow);
   }
 
-  g.traverse((o) => {
-    if (o instanceof THREE.Mesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-    }
-  });
-
+  for (const mesh of mergeParts(parts, 'torii')) g.add(mesh);
+  for (const part of parts) part.geometry.dispose();
   return g;
 }
