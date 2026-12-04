@@ -4,26 +4,19 @@ import type { PlayerState, WorldState, GameSettings } from '@/types';
 // Typed repository accessors over Dexie tables.
 
 export const gameStateRepo = {
-  async load(): Promise<{ player: PlayerState; world: WorldState; inventory?: Record<string, number>; farm?: { plantedAt: number | null; crop: string }; friendships?: Record<string, number>; energy?: number; coins?: number; quests?: Record<string, { id: string; progress: number; done: boolean; claimed: boolean }>; discoveredLandmarks?: string[]; mining?: Record<string, number>; skills?: Record<string, number>; festival?: string } | null> {
+  async load(): Promise<{ player: PlayerState; world: WorldState; inventory?: Record<string, number>; friendships?: Record<string, number>; discoveredLandmarks?: string[] } | null> {
     const rec = await db.gameState.orderBy('updatedAt').last();
-    return rec ? { player: rec.player, world: rec.world, inventory: rec.inventory, farm: rec.farm, friendships: rec.friendships, energy: rec.energy, coins: rec.coins, quests: rec.quests, discoveredLandmarks: rec.discoveredLandmarks, mining: rec.mining, skills: rec.skills, festival: rec.festival } : null;
+    return rec ? { player: rec.player, world: rec.world, inventory: rec.inventory, friendships: rec.friendships, discoveredLandmarks: rec.discoveredLandmarks } : null;
   },
-  async save(player: PlayerState, world: WorldState, inventory?: Record<string, number>, farm?: { plantedAt: number | null; crop: string }, friendships?: Record<string, number>, energy?: number, coins?: number, quests?: Record<string, { id: string; progress: number; done: boolean; claimed: boolean }>, discoveredLandmarks?: string[], mining?: Record<string, number>, skills?: Record<string, number>, festival?: string): Promise<void> {
+  async save(player: PlayerState, world: WorldState, inventory?: Record<string, number>, friendships?: Record<string, number>, discoveredLandmarks?: string[]): Promise<void> {
     const existing = await db.gameState.toCollection().first();
     const record: GameStateRecord = {
       id: existing?.id ?? 1,
       player,
       world,
       inventory,
-      farm,
       friendships,
-      energy,
-      coins,
-      quests,
       discoveredLandmarks,
-      mining,
-      skills,
-      festival,
       updatedAt: Date.now(),
     };
     await db.gameState.put(record);

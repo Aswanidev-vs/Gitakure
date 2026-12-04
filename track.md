@@ -678,3 +678,104 @@ again. It also asserts the shared-geometry mutation bug is gone.
 The bench camera sees the whole village, so this run **cannot show the culling win** — that
 only appears in gameplay, where most of the village is behind the player. A gameplay
 measurement needs the harness to drive movement; that is the next instrumentation task.
+
+## Phase 47 — systems purge and the first gameplay-moving profile
+
+Executed the cut list: `EnergySystem`, `QuestSystem`, `EconomySystem`, `SkillSystem`,
+`CookingSystem`, `MiningSystem`, `FarmSystem`, `FishingSystem`, `FestivalSystem`, their
+three modals and their ten test files are gone. Dexie moved to a new `version()` with a
+migration that drops the removed save fields, so existing saves still load.
+
+- `npx vue-tsc --noEmit` → clean
+- `npx vitest run` → **17 files / 116 tests** (was 27 / 147)
+- `bun run build` → ok; `main` chunk 441.63 kB → **417.87 kB** (gzip 136.25 → 129.62)
+- `grep -rn "EnergySystem\|QuestSystem\|EconomySystem\|SkillSystem\|CookingSystem\|MiningSystem\|FarmSystem\|FishingSystem\|FestivalSystem\|MAX_ENERGY" src/ tests/` → **empty**
+
+### The harness can finally see gameplay
+
+`tools/perf/harness.mjs` gained `--move` / `--moveKey`. It enters the world by clicking the
+menu's primary button, then holds a movement key for the measured window and reports
+`renderer.info` both static and moving. Two bugs had to be fixed first: the cached-chromium
+resolver only probed Playwright's old `chrome-win` layout, so it now checks `chrome-win64`
+too, and the engine idles behind the main menu where movement, culling and the shadow
+refresh are all deliberately suspended — without entering the world a moving profile
+measures nothing.
+
+**Three runs, holding `KeyW`, 20 s each, 1280x720, AMD Radeon iGPU (hardware, ANGLE/D3D11):**
+
+| metric | run 1 | run 2 | run 3 |
+|---|---|---|---|
+| mean fps | 83.30 | 83.75 | 77.97 |
+| p50 | 8.40 ms | 8.40 ms | 16.60 ms |
+| p90 | 16.70 ms | 16.70 ms | 16.70 ms |
+| worst frame | 24.90 ms | 25.00 ms | 25.00 ms |
+| frames > 33.3 ms | **0 (0.0 %)** | **0 (0.0 %)** | **0 (0.0 %)** |
+| draw calls, static | 329 | 329 | 329 |
+| draw calls while moving | **205** | **207** | **205** |
+| delta | **−124** | **−122** | **−124** |
+
+**This corrects the performance story for the second time, and this time the correction is
+good news.** Every earlier number (50.1 / 51.0 / 50.9) came from the static menu camera,
+which frames the whole village at once — the worst case in the game, not a typical one. In
+actual gameplay the build holds **78–84 fps with no frame over 33 ms**.
+
+The −124 draw calls while moving is the first direct evidence that the per-32 m-cell merge
+restored frustum culling. That win was real in Phase 46; the bench camera simply could not
+see it. The lesson stands and is now in project memory: quote a moving profile for gameplay
+claims, and always three runs.
+
+### Still not true
+`tsc` and tests pass and the build is lean, but nothing visual is verified by them. Workstreams
+A–F of the overhaul are untouched: characters are still unrigged primitives, the HUD still
+shows a hardcoded `Lv. 1`, the minimap is still a static SVG, the region lattice does not
+exist, and `glb/` is still on disk.
+
+## Phase 48 — the target frame (workstream D)
+
+### What the HUD is now
+
+Three elements became two, and the third moved into the world.
+
+| Before | After |
+|---|---|
+| portrait + **hardcoded `Lv. 1`** + life bar + energy bar | gone |
+| time chip + **hardcoded SVG minimap** + fps | one time/weather/season/day chip, top right |
+| fixed bottom-left interaction bubble | **diegetic prompt projected into the scene** |
+| permanent `WASD move · Shift run · …` wall | gone (on keys, and in Settings) |
+| 4-slot hotbar containing a pickaxe | gone |
+| Map / Inventory / Menu buttons | one `Menu` button, bottom right |
+| six `backdrop-filter: blur(8px)` regions | **zero** — `rgba(28,22,17,0.62)` + hairline |
+
+`GameplayHUD.vue` was rewritten. Interaction prompts are now a real `CSS2DObject` from
+`three/addons/renderers/CSS2DRenderer.js` in the new
+`src/game/rendering/InteractionLabel.ts`: a genuine DOM element positioned at the
+interactable's world coordinate, so it drifts with the camera, z-orders by distance, and
+disappears when the object leaves frame. It stays selectable text, so assistive tech still
+reaches it.
+
+The chrome carries one token, `--hud-accent`, that shifts amber at midday, deeper amber at
+dusk and cool blue-grey at night, so the interface belongs to the same clock as the sky.
+Hover-scale is gone; `prefers-reduced-motion` is honoured.
+
+`MainMenu`'s "New Journey" became **"Begin"** (`DESIGN.md:58` refuses the word *journey*,
+though `DESIGN.md:77` contradicts itself by using it as a good example — resolved in favour
+of the refusal). Return-to-menu moved into the Settings footer so the capability was not
+lost with the old HUD button.
+
+### Verified in the browser, not inferred
+
+Headless Chromium, 1400x800, entered the world and walked:
+
+- `.world-prompt` visible with text `[F] Gather wild herbs`, anchored to the herb patch
+- `.hud` children: **2**
+- elements with a non-`none` `backdrop-filter`: **0**
+
+- `npx vue-tsc --noEmit` → clean
+- `npx vitest run` → 17 files / 116 tests pass
+- `bun run build` → ok, `main` 417.81 kB (gzip 129.67)
+
+### Not done in this phase
+The **world map modal is still a 381-line hand-drawn illustration** rather than a map
+painted from `TerrainSystem` samplers. The fake HUD minimap is deleted, so nothing on
+screen now lies about coordinates, but the map that remains is decorative and the
+"minimap reflects real coordinates" criterion is therefore only half met.

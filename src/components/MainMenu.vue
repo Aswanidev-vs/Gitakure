@@ -50,7 +50,7 @@ const showAbout = ref(false);
           @click="emit('newJourney')"
         >
           <span class="menu-marker" aria-hidden="true"></span>
-          <span class="pill-label">New Journey</span>
+          <span class="pill-label">Begin</span>
         </button>
 
         <button class="menu-pill" type="button" @click="emit('settings')">

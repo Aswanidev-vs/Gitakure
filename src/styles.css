@@ -42,3 +42,27 @@ body,
 button {
   font-family: inherit;
 }
+/* Diegetic interaction prompt, projected into the scene by CSS2DRenderer.
+   Pointer-events stay off: it is a label, not a control. */
+.world-prompt {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(28, 22, 17, 0.72);
+  border: 1px solid rgba(246, 232, 208, 0.28);
+  color: #f8edda;
+  font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.34);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .world-prompt {
+    transition: none;
+  }
+}

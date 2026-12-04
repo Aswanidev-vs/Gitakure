@@ -4,7 +4,7 @@ import { gameBridge } from '@/game/core/GameBridge';
 import { plainSettings, type GameSettings, type GraphicsQuality } from '@/types';
 
 const props = defineProps<{ settings: GameSettings; open: boolean }>();
-const emit = defineEmits<{ close: []; change: [settings: GameSettings]; characterModel: [model: 'female' | 'male'] }>();
+const emit = defineEmits<{ close: []; change: [settings: GameSettings]; characterModel: [model: 'female' | 'male']; returnToMenu: [] }>();
 
 const activeTab = ref<'graphics' | 'audio' | 'controls' | 'accessibility' | 'github'>('graphics');
 
@@ -378,6 +378,7 @@ function apply() {
 
       <!-- Footer Buttons (Matches Image 3 & 10) -->
       <div class="settings-footer">
+        <button class="btn-reset" type="button" @click="emit('returnToMenu')">Return to menu</button>
         <button class="btn-reset" type="button" @click="resetDefaults">Reset to Default</button>
         <button class="btn-apply" type="button" @click="apply">Apply</button>
       </div>
