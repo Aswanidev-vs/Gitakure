@@ -22,6 +22,8 @@ const DEFAULTS = {
   label: 'unlabelled',
   json: null,
   viewport: '1280x720',
+  move: false,
+  moveKey: 'KeyW',
 };
 
 const SOFTWARE_RE =
@@ -32,6 +34,7 @@ const SOFTWARE_RE =
 function parseArgs(argv) {
   const out = { ...DEFAULTS };
   const numeric = new Set(['seconds', 'warmup', 'settle']);
+  const boolean = new Set(['move']);
 
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
@@ -58,6 +61,10 @@ function parseArgs(argv) {
     if (!(key in out)) {
       fail(`Unknown argument: --${key}`);
     }
+    if (boolean.has(key)) {
+      out[key] = value === null ? true : !/^(false|0|no)$/i.test(value);
+      continue;
+    }
     if (value === null) fail(`Missing value for --${key}`);
     if (numeric.has(key)) {
       const parsed = Number(value);
@@ -82,6 +89,8 @@ function printUsage() {
       '  --seconds <n>        measured sampling window in seconds (default 20)',
       '  --warmup <n>         discarded warmup seconds before measuring (default 5)',
       '  --settle <ms>        fixed wait after the canvas appears (default 8000)',
+      '  --move               hold a movement key for the measured window (default off)',
+      '  --moveKey <code>     movement key code to hold (default KeyW)',
       '  --label <name>       name recorded in the output',
       '  --project <dir>      project whose `bun run dev` is started if the URL is down',
       '  --json <path>        also write results as JSON',
@@ -245,18 +254,28 @@ function browserSearchRoots() {
 // revision the default launch fails, so fall back to whatever build is present.
 function findCachedChromium() {
   const candidates = [];
-  const relative = {
-    win32: ['chrome-win', 'chrome.exe'],
-    darwin: ['chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'],
-  }[process.platform] ?? ['chrome-linux', 'chrome'];
+  // Playwright moved the Windows build from chrome-win to chrome-win64, so both
+  // layouts have to be probed or a valid cached browser looks absent.
+  const layouts = {
+    win32: [
+      ['chrome-win64', 'chrome.exe'],
+      ['chrome-win', 'chrome.exe'],
+    ],
+    darwin: [['chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium']],
+  }[process.platform] ?? [['chrome-linux', 'chrome']];
 
   for (const root of browserSearchRoots()) {
     if (!existsSync(root)) continue;
     for (const entry of readdirSync(root)) {
       const match = /^chromium-(\d+)$/.exec(entry);
       if (!match) continue;
-      const exe = join(root, entry, ...relative);
-      if (existsSync(exe)) candidates.push({ revision: Number(match[1]), exe });
+      for (const relative of layouts) {
+        const exe = join(root, entry, ...relative);
+        if (existsSync(exe)) {
+          candidates.push({ revision: Number(match[1]), exe });
+          break;
+        }
+      }
     }
   }
   candidates.sort((a, b) => b.revision - a.revision);
@@ -406,6 +425,28 @@ function sampleFramesInPage(durationMs) {
   });
 }
 
+function setKeyInPage(payload) {
+  const event = new KeyboardEvent(payload.down ? 'keydown' : 'keyup', {
+    code: payload.code,
+    key: payload.code.replace(/^Key/, '').toLowerCase(),
+    bubbles: true,
+    cancelable: true,
+  });
+  window.dispatchEvent(event);
+  return true;
+}
+
+// The engine starts behind the main menu, where movement, culling and the
+// on-demand shadow refresh are all deliberately idle. Entering the world is what
+// makes a moving profile mean anything.
+function enterWorldInPage() {
+  const buttons = Array.from(document.querySelectorAll('button'));
+  const target = buttons.find((button) => /continue|begin|start|new/i.test(button.textContent || ''));
+  if (!target) return null;
+  target.click();
+  return (target.textContent || '').trim();
+}
+
 // ------------------------------------------------------------------- stats
 
 function percentile(sorted, p) {
@@ -522,6 +563,23 @@ function renderReport(report) {
     lines.push(`three.js renderer.info: not available (${info.reason})`);
   }
 
+  const movingInfo = report.threeInfoMoving;
+  lines.push('');
+  if (report.move && movingInfo && movingInfo.available) {
+    lines.push(`three.js renderer.info while holding ${report.moveKey}`);
+    lines.push(`${pad('  draw calls', 30)}${pad(int(movingInfo.drawCalls), 16)}`);
+    lines.push(`${pad('  triangles', 30)}${pad(int(movingInfo.triangles), 16)}`);
+    const delta = movingInfo.drawCalls - info.drawCalls;
+    lines.push(
+      `${pad('  vs static', 30)}${pad(`${delta >= 0 ? '+' : ''}${int(delta)} draws`, 16)}`,
+    );
+    if (delta < 0) {
+      lines.push('note: fewer draws while moving means frustum culling is working');
+    }
+  } else if (report.move) {
+    lines.push('renderer.info while moving: not available');
+  }
+
   lines.push('');
   lines.push(`Command        : ${report.command}`);
   lines.push(rule);
@@ -592,9 +650,29 @@ async function main() {
       reason: `read failed: ${String((err && err.message) || err)}`,
     }));
 
+    // A static camera cannot show culling or the on-demand shadow refresh: the
+    // frustum never moves and shadows settle after one update. Holding a
+    // movement key is what makes those two optimisations observable at all.
+    let threeInfoMoving = null;
+    if (options.move) {
+      const entered = await page.evaluate(enterWorldInPage).catch(() => null);
+      if (entered) {
+        process.stdout.write(`Entered the world via "${entered}" ...\n`);
+        await sleep(5000);
+      } else {
+        process.stdout.write('No menu entry button found; measuring the menu view.\n');
+      }
+      process.stdout.write(`Holding ${options.moveKey} for the measured window ...\n`);
+      await page.evaluate(setKeyInPage, { code: options.moveKey, down: true });
+    }
+
     if (options.warmup > 0) {
       process.stdout.write(`Warming up ${options.warmup}s ...\n`);
       await page.evaluate(sampleFramesInPage, options.warmup * 1000);
+    }
+
+    if (options.move) {
+      threeInfoMoving = await page.evaluate(threeInfoInPage).catch(() => null);
     }
 
     process.stdout.write(`Measuring ${options.seconds}s ...\n`);
@@ -604,6 +682,10 @@ async function main() {
       options.seconds * 1000,
     );
     const wallMs = Date.now() - wallStart;
+
+    if (options.move) {
+      await page.evaluate(setKeyInPage, { code: options.moveKey, down: false });
+    }
 
     const stats = summarise(sampled.deltas);
     if (!stats.samples) {
@@ -627,6 +709,9 @@ async function main() {
       hardware,
       canvas,
       threeInfo,
+      threeInfoMoving,
+      move: options.move,
+      moveKey: options.move ? options.moveKey : null,
       stats,
       wallMs,
       effectiveFps: wallMs > 0 ? (stats.samples / wallMs) * 1000 : null,

@@ -21,12 +21,6 @@ export type GameEvent =
   | { type: 'error'; message: string }
   | { type: 'interaction'; prompt: string | null }
   | { type: 'inventory'; items: InventoryItem[] }
-  | { type: 'energy'; current: number; max: number }
-  | { type: 'fishing'; phase: string; progress: number }
-  | { type: 'shop'; coins: number; items: InventoryItem[] }
-  | { type: 'quests'; quests: Array<{ id: string; title: string; description: string; target: number; progress: number; done: boolean; claimed: boolean }> }
-  | { type: 'skills'; skills: Array<{ id: string; xp: number; level: number }> }
-  | { type: 'festival'; name: string | null }
   | { type: 'dialogue'; speaker: string; text: string }
   | { type: 'pause' }
   | { type: 'resume' };
@@ -46,10 +40,6 @@ export type GameCommand =
   | { type: 'saveState' }
   | { type: 'useItem'; id: string }
   | { type: 'dropItem'; id: string }
-  | { type: 'buyItem'; id: string }
-  | { type: 'sellItem'; id: string }
-  | { type: 'claimQuest'; id: string }
-  | { type: 'cookItem'; id: string }
   | { type: 'teleport'; x: number; y: number; z: number }
   | { type: 'connectGithub'; username: string; token?: string }
   | { type: 'disconnectGithub' }

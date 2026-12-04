@@ -9,15 +9,8 @@ export interface GameStateRecord {
   player: PlayerState;
   world: WorldState;
   inventory?: Record<string, number>;
-  farm?: { plantedAt: number | null; crop: string };
   friendships?: Record<string, number>;
-  energy?: number;
-  coins?: number;
-  quests?: Record<string, { id: string; progress: number; done: boolean; claimed: boolean }>;
   discoveredLandmarks?: string[];
-  mining?: Record<string, number>;
-  skills?: Record<string, number>;
-  festival?: string;
   updatedAt: number;
 }
 
@@ -41,6 +34,10 @@ export interface GithubMetaRecord {
   highestStreak: number;
 }
 
+// Save fields that belonged to retired systems. Existing rows keep loading
+// because the upgrade strips them in place rather than clearing the table.
+const DROPPED_SAVE_FIELDS = ['energy', 'coins', 'quests', 'mining', 'skills', 'festival', 'farm'] as const;
+
 export class GitakureDB extends Dexie {
   gameState!: Table<GameStateRecord, number>;
   settings!: Table<{ key: string; value: GameSettings }, string>;
@@ -55,6 +52,21 @@ export class GitakureDB extends Dexie {
       memories: 'id,username,discovered,kind',
       githubMeta: '++id,username',
     });
+    this.version(2)
+      .stores({
+        gameState: '++id,updatedAt',
+        settings: 'key',
+        memories: 'id,username,discovered,kind',
+        githubMeta: '++id,username',
+      })
+      .upgrade((tx) =>
+        tx
+          .table('gameState')
+          .toCollection()
+          .modify((rec: Record<string, unknown>) => {
+            for (const field of DROPPED_SAVE_FIELDS) delete rec[field];
+          }),
+      );
   }
 }
 

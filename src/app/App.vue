@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, watch, nextTick, computed } from 'vue';
+import { onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue';
 import { Game } from '@/game/core/Game';
 import { gameBridge } from '@/game/core/GameBridge';
 import type { CameraMode, GameSettings, InventoryItem } from '@/types';
@@ -11,10 +11,6 @@ import SettingsModal from '@/components/SettingsModal.vue';
 import InventoryModal from '@/components/InventoryModal.vue';
 import GameplayHUD from '@/components/GameplayHUD.vue';
 import DialogueBox from '@/components/DialogueBox.vue';
-import SkillsModal from '@/components/SkillsModal.vue';
-import CookingModal from '@/components/CookingModal.vue';
-import JournalModal, { type QuestView } from '@/components/JournalModal.vue';
-import ShopModal from '@/components/ShopModal.vue';
 import WorldMapModal from '@/components/WorldMapModal.vue';
 import '@/styles.css';
 
@@ -32,23 +28,11 @@ const season = ref('spring');
 const weather = ref('clear');
 const characterGender = ref<'female' | 'male'>('female');
 const prompt = ref<string | null>(null);
-const energy = ref(100);
-const fishing = ref<{ phase: string; progress: number }>({ phase: 'idle', progress: 0 });
 const inventoryItems = ref<InventoryItem[]>([]);
-const itemCounts = computed(() => Object.fromEntries(inventoryItems.value.map((i) => [i.id, i.count])));
 const paused = ref(false);
 const showSettings = ref(false);
 const showInventory = ref(false);
 const showMap = ref(false);
-const showShop = ref(false);
-const coins = ref(0);
-const shopItems = ref<InventoryItem[]>([]);
-const quests = ref<QuestView[]>([]);
-const showJournal = ref(false);
-const showCooking = ref(false);
-const showSkills = ref(false);
-const skillList = ref<Array<{ id: 'foraging' | 'farming' | 'fishing' | 'mining' | 'social'; xp: number; level: number }>>([]);
-const festival = ref<string | null>(null);
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -71,25 +55,6 @@ const offInteraction = gameBridge.on('interaction', (e) => {
 });
 const offInventory = gameBridge.on('inventory', (e) => {
   inventoryItems.value = e.items;
-});
-const offEnergy = gameBridge.on('energy', (e) => {
-  energy.value = Math.round((e.current / e.max) * 100);
-});
-const offFishing = gameBridge.on('fishing', (e) => {
-  fishing.value = { phase: e.phase, progress: e.progress };
-});
-const offShop = gameBridge.on('shop', (e) => {
-  coins.value = e.coins;
-  shopItems.value = e.items;
-});
-const offQuests = gameBridge.on('quests', (e) => {
-  quests.value = e.quests as QuestView[];
-});
-const offSkills = gameBridge.on('skills', (e) => {
-  skillList.value = e.skills as typeof skillList.value;
-});
-const offFestival = gameBridge.on('festival', (e) => {
-  festival.value = e.name;
 });
 const offDialogue = gameBridge.on('dialogue', (e) => {
   dialogueSpeaker.value = e.speaker;
@@ -148,14 +113,6 @@ function onKey(e: KeyboardEvent) {
       showMap.value = false;
     } else if (showInventory.value) {
       showInventory.value = false;
-    } else if (showShop.value) {
-      showShop.value = false;
-    } else if (showJournal.value) {
-      showJournal.value = false;
-    } else if (showCooking.value) {
-      showCooking.value = false;
-    } else if (showSkills.value) {
-      showSkills.value = false;
     } else if (showSettings.value) {
       showSettings.value = false;
     } else if (started.value) {
@@ -172,22 +129,6 @@ function onKey(e: KeyboardEvent) {
   if ((e.code === 'KeyI' || e.code === 'Tab') && !e.repeat) {
     e.preventDefault();
     showInventory.value = !showInventory.value;
-    return;
-  }
-  if (e.code === 'KeyB' && !e.repeat) {
-    showShop.value = !showShop.value;
-    return;
-  }
-  if (e.code === 'KeyJ' && !e.repeat) {
-    showJournal.value = !showJournal.value;
-    return;
-  }
-  if (e.code === 'KeyC' && !e.repeat) {
-    showCooking.value = !showCooking.value;
-    return;
-  }
-  if (e.code === 'KeyK' && !e.repeat) {
-    showSkills.value = !showSkills.value;
     return;
   }
   if (e.code === 'KeyV' && !e.repeat) {
@@ -240,12 +181,6 @@ onBeforeUnmount(() => {
   offSnapshot();
   offInteraction();
   offInventory();
-  offEnergy();
-  offFishing();
-  offShop();
-  offQuests();
-  offSkills();
-  offFestival();
   offDialogue();
   game.value?.dispose();
 });
@@ -271,26 +206,14 @@ onBeforeUnmount(() => {
 
     <GameplayHUD
       v-if="started"
-      :fps="fps"
-      :draw-calls="drawCalls"
       :time-of-day="timeOfDay"
       :day="day"
       :season="season"
       :weather="weather"
-      :camera-mode="cameraMode"
-      :prompt="prompt"
-      :character-gender="characterGender"
-      :energy="energy"
-      :fishing="fishing"
-      :festival="festival"
+      :fps="fps"
       :show-time="settings.showTime"
       :show-fps="settings.showFps"
-      @toggle-camera="toggleCamera"
-      @toggle-pause="togglePause"
       @open-settings="showSettings = true"
-      @open-inventory="showInventory = true"
-      @open-map="showMap = true"
-      @return-to-menu="returnToMenu"
     />
 
     <InventoryModal
@@ -299,35 +222,6 @@ onBeforeUnmount(() => {
       @close="showInventory = false"
       @use-item="gameBridge.emit({ type: 'useItem', id: $event })"
       @drop-item="gameBridge.emit({ type: 'dropItem', id: $event })"
-    />
-
-    <SkillsModal
-      :open="showSkills"
-      :skills="skillList"
-      @close="showSkills = false"
-    />
-
-    <CookingModal
-      :open="showCooking"
-      :counts="itemCounts"
-      @close="showCooking = false"
-      @cook="gameBridge.emit({ type: 'cookItem', id: $event })"
-    />
-
-    <JournalModal
-      :open="showJournal"
-      :quests="quests"
-      @close="showJournal = false"
-      @claim="gameBridge.emit({ type: 'claimQuest', id: $event })"
-    />
-
-    <ShopModal
-      :open="showShop"
-      :coins="coins"
-      :items="shopItems"
-      @close="showShop = false"
-      @buy="gameBridge.emit({ type: 'buyItem', id: $event })"
-      @sell="gameBridge.emit({ type: 'sellItem', id: $event })"
     />
 
     <WorldMapModal
@@ -348,6 +242,7 @@ onBeforeUnmount(() => {
       @close="showSettings = false"
       @change="onSettingsChange"
       @character-model="characterGender = $event"
+      @return-to-menu="returnToMenu"
     />
   </div>
 </template>
