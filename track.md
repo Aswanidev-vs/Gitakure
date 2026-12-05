@@ -821,3 +821,48 @@ screen now lies about coordinates, but the map that remains is decorative and th
   where the old bundle did not. That is the accepted trade of the CDN split.
 - Frame-time numbers were not re-measured with `bun run perf` in this phase; the
   loop changes are allocation/throttle wins, not a claimed fps delta.
+
+## Phase 50 — the world answers back `[x]`
+
+The interaction audit that started this phase found three things: most verbs were
+one-line text with no state behind them, the villagers said the same sentence at
+noon and midnight, and the companion cat was a static prop. This phase gives those
+systems memory and reactions without adding a quest log, a stamina bar or a fail
+state.
+
+### What changed
+
+- **The cat is a companion.** It follows the player over the same terrain sampler,
+  keeps a comfortable distance, turns on a shortest arc, and gets a faster tail
+  when petted. Feeding it a fish is now a real trade: the fish leaves the pack and
+  the cat is marked as a found page.
+- **Villagers read the moment.** `NPC.getDialogue` now takes the time of day,
+  weather and friendship into account, with per-role lines for rain, night and
+  close friends. Talking still uses the same proximity prompt, so no new input.
+- **Field Notes (`J`).** A new journal page records every landmark, villager and
+  companion you have met. It is the existing `discoveredLandmarks` save data,
+  surfaced: pages you have found are written out, pages you have not are simply
+  absent, and the footer counts `N of 25 pages written`. No rewards, no checklist
+  obligations. `JournalModal.vue` (the dead quest UI) is replaced by
+  `FieldNotesModal.vue`.
+- **The pack starts light.** The traveller now begins with a small kit instead of
+  25 flowers and 14 teas, so gathering and gifting mean something. The seed and
+  fish descriptions no longer promise farming or cooking systems that were cut.
+
+### Verified
+
+- `bun run typecheck` → clean
+- `bun run test` → **19 files / 137 tests** (new `cat-companion.test.ts`, new
+  contextual-dialogue cases in `npc-schedule.test.ts`)
+- `bun run build` → clean
+- Headless Chromium against the production preview: `J` opened Field Notes
+  ("0 of 25 pages written"), the cat followed the player **4.71 m**, Inventory /
+  Map / pause still worked, touch controls still moved the player, **0 JS errors,
+  0 failed requests**.
+
+### Still honest about
+
+- There is still no goal, score or fail state. That is the charter, not an
+  oversight: the game is a place with verbs, and this phase made the verbs answer.
+- The cat does not collide with world geometry; it follows short-range and slips
+  through props like a cat would.

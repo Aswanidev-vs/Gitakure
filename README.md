@@ -65,6 +65,7 @@ bundled locally.
 | `Shift` | Run |
 | `F` / `E` | Interact (sit by campfire / bench, talk to NPCs) |
 | `Tab` / `I` | Open 10-slot Inventory |
+| `J` | Open Field Notes (places, people and things found) |
 | `M` | Open illustrated World Map |
 | `V` | Toggle first-person / third-person camera |
 | `P` | Pause / resume |

@@ -6,7 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { GameLoop } from './GameLoop';
-import { GameBridge, gameBridge, type GameCommand } from './GameBridge';
+import { GameBridge, gameBridge, type FieldNoteEntry, type GameCommand } from './GameBridge';
 import { resolveGraphics } from './GameConfig';
 import { Renderer } from '@/game/rendering/Renderer';
 import { SceneManager } from '@/game/rendering/SceneManager';
@@ -60,6 +60,8 @@ export class Game {
   private readonly inventory = new InventorySystem();
   private readonly friendships = new FriendshipSystem();
   private readonly discoveredLandmarks = new Set<string>();
+  /** Pages for the field-notes journal, keyed by the id that unlocks them. */
+  private readonly noteCatalog = new Map<string, { title: string; detail: string }>();
   private timeSystem: TimeSystem;
   private weatherSystem: WeatherSystem;
   private seasonSystem: SeasonSystem;
@@ -172,6 +174,7 @@ export class Game {
     (window as unknown as { __gitakure?: unknown }).__gitakure = {
       renderer: this.renderer.instance,
       playerPosition: () => this.player?.group.position.toArray() ?? null,
+      catPosition: () => this.cat?.group.position.toArray() ?? null,
     };
   }
 
@@ -269,7 +272,29 @@ export class Game {
     this.running = true;
     this.loop.start();
     this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+    this.emitNotes();
     this.bridge.send({ type: 'ready' });
+  }
+
+  /** Register a page worth remembering; discovery flips it to found. */
+  private note(id: string, title: string, detail: string): void {
+    if (!this.noteCatalog.has(id)) this.noteCatalog.set(id, { title, detail });
+  }
+
+  private markDiscovered(id: string): void {
+    if (this.discoveredLandmarks.has(id)) return;
+    this.discoveredLandmarks.add(id);
+    this.emitNotes();
+  }
+
+  private emitNotes(): void {
+    const entries: FieldNoteEntry[] = [...this.noteCatalog].map(([id, page]) => ({
+      id,
+      title: page.title,
+      detail: page.detail,
+      found: this.discoveredLandmarks.has(id),
+    }));
+    this.bridge.send({ type: 'notes', entries });
   }
 
   stop(): void {
@@ -344,6 +369,7 @@ export class Game {
       this.bridge.send({ type: 'inventory', items: this.inventory.list() });
       this.bridge.send({ type: 'dialogue', speaker: 'You', text });
     };
+    this.note('campfire', 'The village campfire', 'A ring of stones and a warm flame where you can sit and let a day pass.');
     this.interactions.add({
       id: 'campfire',
       label: 'Rest by the campfire',
@@ -351,6 +377,7 @@ export class Game {
       radius: 2.5,
       sit: true,
       onInteract: () => {
+        this.markDiscovered('campfire');
         if (this.movement?.isSitting) {
           this.timeSystem.setTime(0.25);
           this.world.day = this.timeSystem.day + 1;
@@ -360,12 +387,14 @@ export class Game {
       },
     });
 
+    this.note('house', 'The riverside cottage', 'A warm door and a quiet room to rest in.');
     this.interactions.add({
       id: 'house',
       label: 'Enter the cottage',
       position: new THREE.Vector3(18, this.worldManager.heightAt(18, -10) + 0.5, -10),
       radius: 2.5,
       onInteract: () => {
+        this.markDiscovered('house');
         this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'The door is warm. You step inside and rest for a moment.' });
       },
     });
@@ -381,15 +410,14 @@ export class Game {
     // Landmarks and nature become detectable interactables as the player roams.
     const interactions = this.interactions;
     const addLandmark = (id: string, label: string, x: number, z: number, radius: number, text: string, item?: string, effect?: () => void) => {
+      this.note(id, label, text);
       interactions.add({
         id,
         label,
         position: new THREE.Vector3(x, this.worldManager.heightAt(x, z) + 0.5, z),
         radius,
         onInteract: () => {
-          if (!this.discoveredLandmarks.has(id)) {
-            this.discoveredLandmarks.add(id);
-          }
+          this.markDiscovered(id);
           if (item) collect(item, text);
           else this.bridge.send({ type: 'dialogue', speaker: 'You', text });
           effect?.();
@@ -449,6 +477,7 @@ export class Game {
       });
 
     // Kerala Charupadi Veranda Bench & Tea Brewing at the Main Manor (-13, -10.2)
+    this.note('manor-charupadi', 'The veranda charupadi', 'A cool teak bench under the manor eaves, made for tea.');
     this.interactions.add({
       id: 'manor-charupadi',
       label: 'Rest on the veranda charupadi & sip tea',
@@ -456,6 +485,7 @@ export class Game {
       radius: 2.6,
       sit: true,
       onInteract: () => {
+        this.markDiscovered('manor-charupadi');
         if (this.inventory.count('tea') > 0 && this.inventory.remove('tea', 1)) {
           this.audioSystem.playWaterChime();
           this.bridge.send({ type: 'inventory', items: this.inventory.list() });
@@ -505,6 +535,13 @@ export class Game {
       Aoi: [{ start: 0, x: 8, z: 4 }, { start: 0.35, x: 16, z: -32 }, { start: 0.78, x: 8, z: 4 }],
       Devan: [{ start: 0, x: -10, z: -16 }, { start: 0.3, x: -20, z: 10 }, { start: 0.75, x: -10, z: -16 }],
     };
+    const roleLabel: Record<NPCRole, string> = {
+      maiden: 'the shrine maiden',
+      'elder-man': 'an elder who watches the bridge',
+      'elder-woman': 'the tea-house keeper',
+      child: 'a child of the village',
+      farmer: 'a farmer of the paddy',
+    };
     for (const def of npcDefs) {
       const y = def.y ?? this.worldManager.heightAt(def.x, def.z);
       const npc = new NPC(
@@ -513,6 +550,7 @@ export class Game {
       );
       this.npcs.push(npc);
       scene.add(npc.group);
+      this.note(`npc-${def.name}`, `Met ${def.name}`, `${def.name} is ${roleLabel[def.role]}.`);
 
       this.interactions.add({
         id: `npc-${def.name}`,
@@ -520,8 +558,13 @@ export class Game {
         position: npc.group.position,
         radius: 2.4,
         onInteract: () => {
+          this.markDiscovered(`npc-${def.name}`);
           if (this.player) {
-            const dialogue = npc.talkTo(this.player.group.position);
+            const dialogue = npc.talkTo(this.player.group.position, {
+              timeOfDay: this.world.time,
+              weather: this.weatherSystem.current,
+              friendship: this.friendships.pointsWith(def.name),
+            });
             this.player?.playAction('wave', 1.1);
             this.bridge.send({ type: 'dialogue', speaker: def.name, text: dialogue });
           }
@@ -542,6 +585,26 @@ export class Game {
     this.cat.group.position.set(benchPos.x + 0.54, benchPos.y + 0.57, benchPos.z - 0.3);
     this.cat.group.rotation.y = Math.PI + 0.5;
     scene.add(this.cat.group);
+
+    // The cat is a real companion: it follows you, and a fish buys its
+    // affection. Its interactable anchor is moved every tick with the cat.
+    this.note('cat', 'The bench cat', 'A chubby tabby who pads along behind you and purrs when fed.');
+    this.interactions.add({
+      id: 'cat',
+      label: 'Greet the cat',
+      position: this.cat.group.position.clone().add(new THREE.Vector3(0, 0.35, 0)),
+      radius: 1.1,
+      onInteract: () => {
+        this.markDiscovered('cat');
+        this.cat?.pet();
+        if (this.inventory.has('fish') && this.inventory.remove('fish', 1)) {
+          this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+          this.bridge.send({ type: 'dialogue', speaker: 'Cat', text: 'The cat accepts the fish, purrs deeply, and pads closer to your heels.' });
+        } else {
+          this.bridge.send({ type: 'dialogue', speaker: 'Cat', text: 'The cat leans into your hand and purrs.' });
+        }
+      },
+    });
 
     // Stone Lantern near bench on riverbank
     this.lantern = createStoneLantern({ withLight: true });
@@ -779,8 +842,9 @@ export class Game {
       npc.update(dt, this.movement ?? undefined, blockers);
     }
 
-    // Companion cat animation.
-    this.cat?.update(dt);
+    // Companion cat: follows the player over the same terrain sampler.
+    this.cat?.update(dt, this.player?.group.position, (x, z) => this.worldManager.heightAt(x, z));
+    if (this.cat) this.interactions?.setPosition('cat', this.cat.group.position);
 
     // Campfire flame/smoke animation.
     this.campfire?.update(dt, this.elapsedTime);

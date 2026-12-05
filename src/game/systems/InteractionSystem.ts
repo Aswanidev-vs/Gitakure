@@ -38,6 +38,12 @@ export class InteractionSystem {
     this.current = null;
   }
 
+  /** Move an existing interactable's anchor (companions, carried props). */
+  setPosition(id: string, position: THREE.Vector3): void {
+    const item = this.interactables.find((it) => it.id === id);
+    if (item) item.position.copy(position);
+  }
+
   get active(): Interactable | null {
     return this.current;
   }

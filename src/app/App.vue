@@ -12,7 +12,9 @@ import InventoryModal from '@/components/InventoryModal.vue';
 import GameplayHUD from '@/components/GameplayHUD.vue';
 import DialogueBox from '@/components/DialogueBox.vue';
 import WorldMapModal from '@/components/WorldMapModal.vue';
+import FieldNotesModal from '@/components/FieldNotesModal.vue';
 import TouchControls from '@/components/TouchControls.vue';
+import type { FieldNoteEntry } from '@/game/core/GameBridge';
 import type { StickMove } from '@/utils/virtualStick';
 import '@/styles.css';
 
@@ -31,10 +33,12 @@ const weather = ref('clear');
 const characterGender = ref<'female' | 'male'>('female');
 const prompt = ref<string | null>(null);
 const inventoryItems = ref<InventoryItem[]>([]);
+const notesEntries = ref<FieldNoteEntry[]>([]);
 const paused = ref(false);
 const showSettings = ref(false);
 const showInventory = ref(false);
 const showMap = ref(false);
+const showNotes = ref(false);
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -58,6 +62,9 @@ const offInteraction = gameBridge.on('interaction', (e) => {
 const offInventory = gameBridge.on('inventory', (e) => {
   inventoryItems.value = e.items;
 });
+const offNotes = gameBridge.on('notes', (e) => {
+  notesEntries.value = e.entries;
+});
 const offDialogue = gameBridge.on('dialogue', (e) => {
   dialogueSpeaker.value = e.speaker;
   dialogueText.value = e.text;
@@ -79,8 +86,8 @@ function togglePause() {
 // behind it. Remember whether the pause came from a panel so closing it does
 // not override a deliberate P pause.
 let pausedByModal = false;
-watch([showSettings, showInventory, showMap], ([settings, inventory, map]) => {
-  const open = settings || inventory || map;
+watch([showSettings, showInventory, showMap, showNotes], ([settings, inventory, map, notes]) => {
+  const open = settings || inventory || map || notes;
   if (open && !paused.value) {
     paused.value = true;
     pausedByModal = true;
@@ -135,7 +142,9 @@ function onKey(e: KeyboardEvent) {
     return;
   }
   if (e.code === 'Escape') {
-    if (showMap.value) {
+    if (showNotes.value) {
+      showNotes.value = false;
+    } else if (showMap.value) {
       showMap.value = false;
     } else if (showInventory.value) {
       showInventory.value = false;
@@ -150,6 +159,11 @@ function onKey(e: KeyboardEvent) {
   if ((e.code === 'KeyM') && !e.repeat) {
     e.preventDefault();
     showMap.value = !showMap.value;
+    return;
+  }
+  if (e.code === 'KeyJ' && !e.repeat) {
+    e.preventDefault();
+    showNotes.value = !showNotes.value;
     return;
   }
   if ((e.code === 'KeyI' || e.code === 'Tab') && !e.repeat) {
@@ -207,6 +221,7 @@ onBeforeUnmount(() => {
   offSnapshot();
   offInteraction();
   offInventory();
+  offNotes();
   offDialogue();
   game.value?.dispose();
 });
@@ -262,6 +277,12 @@ onBeforeUnmount(() => {
     <WorldMapModal
       :open="showMap"
       @close="showMap = false"
+    />
+
+    <FieldNotesModal
+      :open="showNotes"
+      :entries="notesEntries"
+      @close="showNotes = false"
     />
 
     <DialogueBox

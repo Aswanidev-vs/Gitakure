@@ -24,8 +24,8 @@ export const ITEM_DEFS: Record<string, ItemDef> = {
   bamboo: { id: 'bamboo', name: 'Bamboo', category: 'materials', icon: 'bamboo', description: 'Lightweight stalks from the grove.' },
   scroll: { id: 'scroll', name: 'Ancient Scroll', category: 'tools', icon: 'scroll', description: 'Old folk melodies and village tales.' },
   pot: { id: 'pot', name: 'Clay Pot', category: 'materials', icon: 'pot', description: 'A handcrafted ceramic pot.' },
-  seed: { id: 'seed', name: 'Sakura Seeds', category: 'tools', icon: 'flower', description: 'A packet of seeds from the village market. Plant them in the farm plot.', effect: 'You plant the seeds in the tilled earth.' },
-  fish: { id: 'fish', name: 'River Fish', category: 'food', icon: 'fish', description: 'A silvery fish from the village stream.', effect: 'You cook the fish over the campfire. Delicious.' },
+  seed: { id: 'seed', name: 'Sakura Seeds', category: 'tools', icon: 'flower', description: 'A packet of sakura seeds from the village market. Keep them for a sunny patch of soil.' },
+  fish: { id: 'fish', name: 'River Fish', category: 'food', icon: 'fish', description: 'A silvery fish from the village stream. The cat would certainly approve.' },
   ore: { id: 'ore', name: 'Iron Ore', category: 'materials', icon: 'stone', description: 'A glittering lump of ore from the village quarry.' },
   'dish-floral-tea': { id: 'dish-floral-tea', name: 'Floral Tea', category: 'food', icon: 'tea', description: 'A calming cup of chamomile and green tea.', effect: 'You sip the floral tea. Warmth spreads through you.' },
   'dish-mushroom-skewer': { id: 'dish-mushroom-skewer', name: 'Mushroom Skewer', category: 'food', icon: 'mushroom', description: 'Roasted mushrooms on a stick.', effect: 'The skewer is hearty and delicious.' },
@@ -33,9 +33,11 @@ export const ITEM_DEFS: Record<string, ItemDef> = {
   'dish-citrus-salad': { id: 'dish-citrus-salad', name: 'Citrus Blossom Salad', category: 'food', icon: 'orange', description: 'Bright orchard fruit and petals.', effect: 'The salad tastes like a sunny afternoon.' },
 };
 
+// A traveller's small kit, not a warehouse: gathering something should still
+// feel like adding to the pack.
 const STARTING_COUNTS: Record<string, number> = {
-  wood: 12, stone: 8, flower: 25, orange: 6, book: 1,
-  mushroom: 8, tea: 14, bamboo: 3, scroll: 2, pot: 1,
+  wood: 2, stone: 1, flower: 2, orange: 1, book: 1,
+  mushroom: 1, tea: 2, bamboo: 1, scroll: 1, pot: 1,
 };
 
 /** Game-side inventory: item counts, collection and consumption. */

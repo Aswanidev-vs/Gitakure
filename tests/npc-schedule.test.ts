@@ -29,6 +29,35 @@ function make() {
   }, new THREE.Vector3(5, 0, 5));
 }
 
+describe('NPC contextual dialogue', () => {
+  it('falls back to the everyday line with no context', () => {
+    const npc = make();
+    expect(npc.getDialogue()).toContain('beautiful day');
+  });
+
+  it('notices rain', () => {
+    const npc = new NPC({ name: 'Rain', role: 'farmer', wanderRadius: 3, seed: 3 }, new THREE.Vector3());
+    expect(npc.getDialogue({ timeOfDay: 0.5, weather: 'lightRain', friendship: 0 })).toContain('paddy');
+  });
+
+  it('notices night', () => {
+    const npc = new NPC({ name: 'Night', role: 'elder-man', wanderRadius: 3, seed: 3 }, new THREE.Vector3());
+    expect(npc.getDialogue({ timeOfDay: 0.9, weather: 'clear', friendship: 0 })).toContain('lanterns');
+  });
+
+  it('lets friendship outrank weather and time', () => {
+    const npc = new NPC({ name: 'Friend', role: 'child', wanderRadius: 3, seed: 3 }, new THREE.Vector3());
+    const line = npc.getDialogue({ timeOfDay: 0.9, weather: 'heavyRain', friendship: 8 });
+    expect(line).toContain('skipping stone');
+  });
+
+  it('uses the same context through talkTo', () => {
+    const npc = make();
+    const context = { timeOfDay: 0.5, weather: 'heavyRain', friendship: 0 };
+    expect(npc.talkTo(new THREE.Vector3(0, 0, 0), context)).toBe(npc.getDialogue(context));
+  });
+});
+
 describe('NPC daily schedules', () => {
   it('moves toward the morning waypoint', () => {
     const npc = make();
