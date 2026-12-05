@@ -274,13 +274,16 @@ export class NPC {
     return (this.role === 'child' ? 1.38 : 1.75) * this.group.scale.y;
   }
 
+  private readonly body: CylinderCollider = { x: 0, z: 0, radius: 0.34, top: 0 };
+
   get collisionBody(): CylinderCollider {
-    return {
-      x: this.group.position.x,
-      z: this.group.position.z,
-      radius: this.collisionRadius,
-      top: this.group.position.y + this.collisionHeight,
-    };
+    // One object per villager, refreshed in place: the per-tick blocker list is
+    // built from these every frame and should not allocate.
+    this.body.x = this.group.position.x;
+    this.body.z = this.group.position.z;
+    this.body.radius = this.collisionRadius;
+    this.body.top = this.group.position.y + this.collisionHeight;
+    return this.body;
   }
 
   /** Pick the scheduled waypoint for a world time fraction (0..1). */

@@ -166,6 +166,11 @@ However:
 
 The game must be capable of running after deployment without relying on external JavaScript CDNs.
 
+> **Update (Phase 49):** by direct project direction the shipped build now loads
+> Three.js and its addons from jsDelivr through an import map, while Vue and the
+> game code stay bundled. The rest of this section still applies: one pinned
+> Three.js version, no mixed copies, local assets.
+
 ---
 
 # 6. Project Architecture

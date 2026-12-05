@@ -33,6 +33,9 @@ export type GameCommand =
   | { type: 'setQuality'; settings: GameSettings['graphics'] }
   | { type: 'setAudio'; settings: GameSettings['audio'] }
   | { type: 'setPaused'; paused: boolean }
+  | { type: 'moveInput'; x: number; z: number; run: boolean }
+  | { type: 'jump' }
+  | { type: 'interact' }
   | { type: 'setReducedMotion'; value: boolean }
   | { type: 'setTimeOfDay'; time: number }
   | { type: 'setSeason'; season: string }

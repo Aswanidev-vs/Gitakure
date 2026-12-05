@@ -779,3 +779,45 @@ The **world map modal is still a 381-line hand-drawn illustration** rather than 
 painted from `TerrainSystem` samplers. The fake HUD minimap is deleted, so nothing on
 screen now lies about coordinates, but the map that remains is decorative and the
 "minimap reflects real coordinates" criterion is therefore only half met.
+
+## Phase 49 — playable everywhere, leaner frame loop, CDN split `[x]`
+
+### What changed
+
+- **CDN split (user direction).** The production build externalizes `three` and
+  `three/addons/*`; `index.html` and `workshop.html` carry an import map pinned to
+  Three.js `0.187.0` on jsDelivr. Vue and all game code stay bundled. Dev and tests
+  still resolve Three.js from `node_modules`, so behaviour is identical locally.
+  `main` chunk: 417.87 kB → **322.85 kB**; the separate Three.js chunk is gone from
+  the build.
+- **Touch play.** New `TouchControls.vue` (coarse pointers only): a clamped joystick
+  plus Use / Jump / Run, wired through `GameBridge` (`moveInput`, `jump`, `interact`)
+  into `MovementSystem`. Pure stick maths lives in `src/utils/virtualStick.ts` and is
+  unit-tested. A full push past 85 % of the ring runs.
+- **Gamepad.** Left stick moves, `A` jumps, shoulders run; radial dead zone is
+  rescaled so it costs no usable range.
+- **Interaction polish.** Interacting turns the player toward the target. Pressing
+  `F` to dismiss a dialogue no longer re-triggers the interaction underneath it.
+  Opening Settings / Inventory / Map pauses the simulation, and a paused chip tells
+  you why the world stopped. Closing the panel resumes unless you paused with `P`.
+- **Frame-loop cleanup.** Sky, cloud and light rebuilds are throttled to 0.05 % of a
+  day instead of every tick; the static + streamed cylinder list is flattened once
+  per tick instead of spread per collision substep; nearby-box queries reuse a
+  scratch array; villager collision bodies are refreshed in place.
+
+### Verified
+
+- `bun run typecheck` → clean
+- `bun run test` → **18 files / 127 tests** (new `virtual-input.test.ts`)
+- `bun run build` → clean, Three.js externalized, import map present in `dist/index.html`
+- Headless Chromium against the production preview: desktop run reached the world,
+  walked, opened Inventory / Map, paused and resumed, **0 JS errors, 0 failed
+  requests**; touch-context run showed the controls and a joystick drag moved the
+  player **5.74 m**, **0 JS errors**.
+
+### Not true yet
+
+- The game now needs the CDN for its 3D engine at runtime; an offline load fails
+  where the old bundle did not. That is the accepted trade of the CDN split.
+- Frame-time numbers were not re-measured with `bun run perf` in this phase; the
+  loop changes are allocation/throttle wins, not a claimed fps delta.

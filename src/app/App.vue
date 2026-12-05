@@ -12,6 +12,8 @@ import InventoryModal from '@/components/InventoryModal.vue';
 import GameplayHUD from '@/components/GameplayHUD.vue';
 import DialogueBox from '@/components/DialogueBox.vue';
 import WorldMapModal from '@/components/WorldMapModal.vue';
+import TouchControls from '@/components/TouchControls.vue';
+import type { StickMove } from '@/utils/virtualStick';
 import '@/styles.css';
 
 const settingsStore = useSettingsStore();
@@ -73,6 +75,27 @@ function togglePause() {
   gameBridge.emit({ type: 'setPaused', paused: paused.value });
 }
 
+// Opening a panel should stop the world, not leave the player walking blind
+// behind it. Remember whether the pause came from a panel so closing it does
+// not override a deliberate P pause.
+let pausedByModal = false;
+watch([showSettings, showInventory, showMap], ([settings, inventory, map]) => {
+  const open = settings || inventory || map;
+  if (open && !paused.value) {
+    paused.value = true;
+    pausedByModal = true;
+    gameBridge.emit({ type: 'setPaused', paused: true });
+  } else if (!open && pausedByModal) {
+    pausedByModal = false;
+    paused.value = false;
+    gameBridge.emit({ type: 'setPaused', paused: false });
+  }
+});
+
+function onTouchMove(move: StickMove) {
+  gameBridge.emit({ type: 'moveInput', x: move.x, z: move.z, run: move.run });
+}
+
 function onSettingsChange(next: GameSettings) {
   Object.assign(settings, plainSettings(next));
   settingsStore.settings = plainSettings(next);
@@ -106,6 +129,9 @@ function returnToMenu() {
 function onKey(e: KeyboardEvent) {
   if (dialogueOpen.value && (e.code === 'KeyF' || e.code === 'KeyE' || e.code === 'Space' || e.code === 'Escape')) {
     dialogueOpen.value = false;
+    // The game's own interact listener is on window too; without this the same
+    // keypress that dismisses the dialogue would immediately reopen it.
+    e.stopImmediatePropagation();
     return;
   }
   if (e.code === 'Escape') {
@@ -213,7 +239,16 @@ onBeforeUnmount(() => {
       :fps="fps"
       :show-time="settings.showTime"
       :show-fps="settings.showFps"
+      :paused="paused && !showSettings && !showInventory && !showMap && !dialogueOpen"
       @open-settings="showSettings = true"
+    />
+
+    <TouchControls
+      v-if="started"
+      :disabled="showSettings || showInventory || showMap || dialogueOpen"
+      @move="onTouchMove"
+      @jump="gameBridge.emit({ type: 'jump' })"
+      @interact="gameBridge.emit({ type: 'interact' })"
     />
 
     <InventoryModal

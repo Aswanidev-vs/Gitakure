@@ -19,7 +19,7 @@ import { WorldManager } from '@/game/world/WorldManager';
 import { Player } from '@/game/entities/Player';
 import { Campfire } from '@/game/entities/Campfire';
 import { NPC, type NPCRole } from '@/game/entities/NPC';
-import { MovementSystem, PLAYER_HEIGHT } from '@/game/systems/MovementSystem';
+import { MovementSystem, PLAYER_HEIGHT, type CylinderCollider } from '@/game/systems/MovementSystem';
 import { InteractionSystem } from '@/game/systems/InteractionSystem';
 import { InventorySystem, ITEM_DEFS } from '@/game/systems/InventorySystem';
 import { FriendshipSystem } from '@/game/systems/FriendshipSystem';
@@ -84,6 +84,10 @@ export class Game {
   private manuallyPaused = false;
   private lastInteraction: string | null = null;
   private lastSentPrompt: string | null = null;
+  /** Last time-of-day the sky, clouds and lights were rebuilt for. */
+  private ambientTime = Number.NaN;
+  /** Reused blocker list so the NPC loop allocates nothing per frame. */
+  private readonly npcBlockers: CylinderCollider[] = [];
   private dragging = false;
   private dragButton = 0;
   private dragDistance = 0;
@@ -167,6 +171,7 @@ export class Game {
     // be guesswork, so the stats need to be reachable from the page.
     (window as unknown as { __gitakure?: unknown }).__gitakure = {
       renderer: this.renderer.instance,
+      playerPosition: () => this.player?.group.position.toArray() ?? null,
     };
   }
 
@@ -543,7 +548,7 @@ export class Game {
     this.lantern.position.set(benchPos.x + 1.8, this.worldManager.heightAt(benchPos.x + 1.8, benchPos.z - 0.8), benchPos.z - 0.8);
     scene.add(this.lantern);
 
-    this.lighting.setTimeOfDay(this.world.time);
+    this.applyTimeOfDay(this.world.time, true);
     this.lighting.setShadowMapSize(this.shadowMapSize());
     this.setMenuMode(this.isMenuMode);
   }
@@ -569,9 +574,7 @@ export class Game {
       // Golden hour: the sun sits just above the horizon behind the village.
       this.timeSystem.day = this.resumeDay;
       this.timeSystem.setTime(0.74);
-      this.lighting.setTimeOfDay(0.74);
-      this.sky.setTimeOfDay(0.74);
-      this.clouds.setTimeOfDay(0.74);
+      this.applyTimeOfDay(0.74, true);
       this.camera.setMode('menu');
       this.camera.snap(benchPos);
     } else {
@@ -588,9 +591,7 @@ export class Game {
       this.timeSystem.day = this.resumeDay;
       this.timeSystem.setTime(this.resumeTime);
       this.world.time = this.resumeTime;
-      this.lighting.setTimeOfDay(this.resumeTime);
-      this.sky.setTimeOfDay(this.resumeTime);
-      this.clouds.setTimeOfDay(this.resumeTime);
+      this.applyTimeOfDay(this.resumeTime, true);
       this.camera.setMode(this.settings.camera.mode);
       this.syncPlayerVisibility();
       const p = new THREE.Vector3(...this.playerState.position);
@@ -679,16 +680,25 @@ export class Game {
     e.preventDefault();
   };
 
+  /** Push a time-of-day change to lights, sky and clouds, throttled. */
+  private applyTimeOfDay(time: number, force = false): void {
+    if (!force && Math.abs(time - this.ambientTime) < 0.0005) return;
+    this.ambientTime = time;
+    this.lighting.setTimeOfDay(time);
+    this.sky.setTimeOfDay(time);
+    this.clouds.setTimeOfDay(time);
+  }
+
   private elapsedTime = 0;
   private update(dt: number): void {
     if (!this.running) return;
     this.elapsedTime += dt;
 
-    // Time of day (drives lighting + audio + snapshot).
+    // Time of day (drives lighting + audio + snapshot). The sun moves ~1/600
+    // of a day per second, so rebuilding the sky every fixed tick is wasted
+    // work; a 0.05% step is invisible.
     this.timeSystem.update(dt);
-    this.lighting.setTimeOfDay(this.timeSystem.time);
-    this.sky.setTimeOfDay(this.timeSystem.time);
-    this.clouds.setTimeOfDay(this.timeSystem.time);
+    this.applyTimeOfDay(this.timeSystem.time);
     this.world.time = this.timeSystem.time;
     this.world.day = this.timeSystem.day;
     this.world.weather = this.weatherSystem.current;
@@ -706,10 +716,13 @@ export class Game {
     this.weatherSystem.update(dt, camPos);
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
 
+    // Read villager blockers once per tick; both the player and the NPC pass
+    // below use the same list.
+    const npcBodies = this.npcs.map((npc) => npc.collisionBody);
+
     if (this.player && this.movement) {
       this.syncPlayerVisibility();
       const lookYaw = this.camera.lookYaw;
-      const npcBodies = this.npcs.map((npc) => npc.collisionBody);
       this.movement.update(dt, this.player.group.position, lookYaw, npcBodies);
       if (this.movement.justLanded) this.player.triggerLand();
       this.playerState.position = [this.player.group.position.x, this.player.group.position.y, this.player.group.position.z];
@@ -756,11 +769,12 @@ export class Game {
           top: this.player.group.position.y + PLAYER_HEIGHT,
         }
       : undefined;
-    const npcBodies = this.npcs.map((npc) => npc.collisionBody);
+    const blockers = this.npcBlockers;
     for (let i = 0; i < this.npcs.length; i++) {
       const npc = this.npcs[i]!;
       npc.setWorldTime(this.world.time);
-      const blockers = npcBodies.filter((_, index) => index !== i);
+      blockers.length = 0;
+      for (let j = 0; j < npcBodies.length; j++) if (j !== i) blockers.push(npcBodies[j]!);
       if (playerBody) blockers.push(playerBody);
       npc.update(dt, this.movement ?? undefined, blockers);
     }
@@ -866,12 +880,22 @@ export class Game {
         this.settings.audio = cmd.settings;
         this.audioSystem.setSettings(cmd.settings);
         break;
+      case 'moveInput':
+        this.movement?.setVirtualInput(cmd.x, cmd.z, cmd.run);
+        break;
+      case 'jump':
+        this.movement?.requestJump();
+        break;
+      case 'interact':
+        this.interactions?.interact();
+        break;
       case 'setPaused':
         this.manuallyPaused = cmd.paused;
         if (cmd.paused) {
           // The loop stops here, so an armed jump would never integrate and
           // would fire on the next resume. Drop it instead.
           this.movement?.cancelJump();
+          this.movement?.setVirtualInput(0, 0, false);
           this.loop.stop();
         } else if (this.running && !this.suspendedByPage) this.loop.start();
         break;
@@ -882,7 +906,7 @@ export class Game {
         break;
       case 'setTimeOfDay':
         this.timeSystem.setTime(cmd.time);
-        this.lighting.setTimeOfDay(cmd.time);
+        this.applyTimeOfDay(cmd.time, true);
         break;
       case 'setSeason':
         this.seasonSystem.setSeason(cmd.season as WorldState['season']);

@@ -59,6 +59,16 @@ export interface CollisionResolver {
 
 export const PLAYER_HEIGHT = 1.75;
 const GRID_CELL = 8;
+/** Radial dead zone shared by gamepad sticks; below it the stick reads as rest. */
+export const STICK_DEADZONE = 0.18;
+
+/** Rescale a raw stick axis so the dead zone costs no usable range. */
+export function applyDeadzone(value: number, deadzone = STICK_DEADZONE): number {
+  const magnitude = Math.abs(value);
+  if (magnitude <= deadzone) return 0;
+  const scaled = (magnitude - deadzone) / (1 - deadzone);
+  return Math.sign(value) * Math.min(1, scaled);
+}
 
 /**
  * Push a circle out of every collider it overlaps, ignoring anything it can
@@ -259,6 +269,14 @@ export class MovementSystem implements CollisionResolver {
   private colliders: Collider[] = [];
   private cylinders: CylinderCollider[] = [];
   private dynamicCylinders: readonly CylinderCollider[] = [];
+  /** Static + streamed cylinders flattened once per change, not per substep. */
+  private readonly mergedCylinders: CylinderCollider[] = [];
+  private cylindersDirty = true;
+  private readonly nearbyScratch: Collider[] = [];
+  private virtualX = 0;
+  private virtualZ = 0;
+  private virtualRun = false;
+  private padJumpHeld = false;
   private walkableArches: WalkableArch[] = [];
   private grid = new Map<string, Collider[]>();
   private gridDirty = true;
@@ -280,6 +298,7 @@ export class MovementSystem implements CollisionResolver {
 
   addCylinder(x: number, z: number, radius: number, top: number): void {
     this.cylinders.push({ x, z, radius, top });
+    this.cylindersDirty = true;
   }
 
   addWalkableArch(arch: WalkableArch): void {
@@ -308,7 +327,34 @@ export class MovementSystem implements CollisionResolver {
 
   /** Replace streamed/actor blockers without rebuilding the static world grid. */
   setDynamicCylinders(cylinders: readonly CylinderCollider[]): void {
+    // The wilderness keeps one array and mutates it as chunks stream, so the
+    // reference cannot be trusted as a change signal. Mark dirty; the flatten
+    // itself happens once per tick, on the first collision query.
     this.dynamicCylinders = cylinders;
+    this.cylindersDirty = true;
+  }
+
+  /** On-screen stick or any analog source: x = right, z = forward (W is -1). */
+  setVirtualInput(x: number, z: number, run = false): void {
+    const length = Math.hypot(x, z);
+    const scale = length > 1 ? 1 / length : 1;
+    this.virtualX = x * scale;
+    this.virtualZ = z * scale;
+    this.virtualRun = run;
+  }
+
+  /** Jump from a touch button or gamepad, honouring the same buffer as Space. */
+  requestJump(): void {
+    if (!this.enabled || this.sitting) return;
+    requestJump(this.jump);
+  }
+
+  /** Turn toward a world point (used when starting a conversation or an action). */
+  faceToward(fromX: number, fromZ: number, toX: number, toZ: number): void {
+    const dx = toX - fromX;
+    const dz = toZ - fromZ;
+    if (dx * dx + dz * dz < 1e-6) return;
+    this.facing = Math.atan2(dx, dz);
   }
 
   clearColliders(): void {
@@ -316,6 +362,7 @@ export class MovementSystem implements CollisionResolver {
     this.cylinders.length = 0;
     this.grid.clear();
     this.gridDirty = true;
+    this.cylindersDirty = true;
   }
 
   get colliderCount(): number {
@@ -333,6 +380,7 @@ export class MovementSystem implements CollisionResolver {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     this.keys.clear();
+    this.setVirtualInput(0, 0, false);
   }
 
   setSitting(sitting: boolean): void {
@@ -340,6 +388,7 @@ export class MovementSystem implements CollisionResolver {
     if (sitting) {
       this.velocity.set(0, 0, 0);
       this.targetSpeed = 0;
+      this.setVirtualInput(0, 0, false);
       this.jump.offset = 0;
       this.jump.velocity = 0;
       this.jump.airborne = false;
@@ -408,6 +457,23 @@ export class MovementSystem implements CollisionResolver {
     return codes.some((c) => this.keys.has(c));
   }
 
+  /** First connected gamepad, mapped to the same axes the keyboard produces. */
+  private readGamepad(): { x: number; z: number; run: boolean; jump: boolean } {
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) {
+      return { x: 0, z: 0, run: false, jump: false };
+    }
+    for (const pad of navigator.getGamepads()) {
+      if (!pad?.connected) continue;
+      return {
+        x: applyDeadzone(pad.axes[0] ?? 0),
+        z: applyDeadzone(pad.axes[1] ?? 0),
+        run: (pad.buttons[7]?.value ?? 0) > 0.15 || (pad.buttons[5]?.value ?? 0) > 0.15,
+        jump: pad.buttons[0]?.pressed ?? false,
+      };
+    }
+    return { x: 0, z: 0, run: false, jump: false };
+  }
+
   update(
     dt: number,
     position: THREE.Vector3,
@@ -418,16 +484,29 @@ export class MovementSystem implements CollisionResolver {
 
     // Input → desired direction, relative to the camera's look yaw so that
     // W always moves away from the camera and A/D stay screen-left/right even
-    // after the player orbits the view.
+    // after the player orbits the view. Keyboard, gamepad and the on-screen
+    // stick are additive, then clamped to a unit circle.
     let ix = 0;
     let iz = 0;
     if (this.isDown('KeyW', 'ArrowUp')) iz -= 1;
     if (this.isDown('KeyS', 'ArrowDown')) iz += 1;
     if (this.isDown('KeyA', 'ArrowLeft')) ix -= 1;
     if (this.isDown('KeyD', 'ArrowRight')) ix += 1;
+
+    const pad = this.readGamepad();
+    if (pad.jump && !this.padJumpHeld) this.requestJump();
+    this.padJumpHeld = pad.jump;
+    ix += pad.x + this.virtualX;
+    iz += pad.z + this.virtualZ;
+
+    const inputLength = Math.hypot(ix, iz);
+    if (inputLength > 1) {
+      ix /= inputLength;
+      iz /= inputLength;
+    }
     const hasInput = (ix !== 0 || iz !== 0) && !this.sitting;
 
-    const running = this.isDown('ShiftLeft', 'ShiftRight');
+    const running = this.isDown('ShiftLeft', 'ShiftRight') || pad.run || this.virtualRun;
     const targetSpeed = (hasInput ? (running ? this.cfg.runSpeed : this.cfg.walkSpeed) : 0) * this.speedMultiplier;
     this.targetSpeed = damp(this.targetSpeed, targetSpeed, hasInput ? this.cfg.accel : this.cfg.decel, dt);
 
@@ -480,9 +559,16 @@ export class MovementSystem implements CollisionResolver {
   ): { x: number; z: number } {
     if (this.gridDirty) this.rebuildGrid();
     const boxes = this.nearBy(toX, toZ, radius);
-    const dynamic = this.dynamicCylinders;
-    const cylinders = dynamic.length > 0 ? [...this.cylinders, ...dynamic] : this.cylinders;
-    return resolveCollisionsPure(toX, toZ, feetY, radius, boxes, cylinders, actorHeight, extraCylinders);
+    return resolveCollisionsPure(
+      toX,
+      toZ,
+      feetY,
+      radius,
+      boxes,
+      this.mergedCylindersFor(),
+      actorHeight,
+      extraCylinders,
+    );
   }
 
   /** Uniform XZ hash so per-frame collision is O(cell) instead of O(all colliders). */
@@ -506,8 +592,21 @@ export class MovementSystem implements CollisionResolver {
     this.gridDirty = false;
   }
 
+  /** Static and streamed cylinders, flattened only when either list changes. */
+  private mergedCylindersFor(): readonly CylinderCollider[] {
+    if (!this.cylindersDirty) return this.mergedCylinders;
+    this.mergedCylinders.length = 0;
+    for (const c of this.cylinders) this.mergedCylinders.push(c);
+    for (const c of this.dynamicCylinders) this.mergedCylinders.push(c);
+    this.cylindersDirty = false;
+    return this.mergedCylinders;
+  }
+
   private nearBy(x: number, z: number, radius: number): Collider[] {
-    const out: Collider[] = [];
+    // Reused scratch: this runs per collision substep, and the result is
+    // consumed immediately before the next query.
+    const out = this.nearbyScratch;
+    out.length = 0;
     const x0 = Math.floor((x - radius) / GRID_CELL);
     const x1 = Math.floor((x + radius) / GRID_CELL);
     const z0 = Math.floor((z - radius) / GRID_CELL);
