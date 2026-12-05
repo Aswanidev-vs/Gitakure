@@ -38,6 +38,12 @@ export class InteractionSystem {
     this.current = null;
   }
 
+  /** Move an existing interactable's anchor (companions, carried props). */
+  setPosition(id: string, position: THREE.Vector3): void {
+    const item = this.interactables.find((it) => it.id === id);
+    if (item) item.position.copy(position);
+  }
+
   get active(): Interactable | null {
     return this.current;
   }
@@ -64,6 +70,10 @@ export class InteractionSystem {
   interact(): void {
     const it = this.current;
     if (!it) return;
+    // Turn the player toward what they are using, so conversations and
+    // harvests read as intentional rather than happening sideways.
+    const p = this.player.group.position;
+    this.movement.faceToward(p.x, p.z, it.position.x, it.position.z);
     if (it.sit) {
       const sitting = !this.movement.isSitting;
       this.movement.setSitting(sitting);

@@ -31,6 +31,13 @@ export type NPCRole = 'elder-man' | 'elder-woman' | 'child' | 'maiden' | 'farmer
 
 export type NPCScheduleEntry = { start: number; x: number; z: number };
 
+/** What the villager can read about the moment before answering. */
+export interface TalkContext {
+  timeOfDay: number;
+  weather: string;
+  friendship: number;
+}
+
 export interface NPCParams {
   name: string;
   role: NPCRole;
@@ -251,18 +258,71 @@ export class NPC {
     return { armL, armR, legL, legR, torso, head };
   }
 
-  getDialogue(): string {
+  /**
+   * Villagers answer the moment they are in: a close friend gets a warmer
+   * line, rain and night get their own, and the role's everyday line is the
+   * fallback. No branching tree, just a world that notices.
+   */
+  getDialogue(context?: TalkContext): string {
+    const rain = context?.weather === 'lightRain' || context?.weather === 'heavyRain';
+    const night = context !== undefined && (context.timeOfDay < 0.22 || context.timeOfDay >= 0.8);
+
+    if (context && context.friendship >= 4) {
+      switch (this.role) {
+        case 'maiden':
+          return 'You came back. I saved the shady spot by the garden for you.';
+        case 'elder-man':
+          return 'Ah, it is you. Sit a while; the river does not mind.';
+        case 'elder-woman':
+          return 'There you are. I set the kettle out when I heard your step.';
+        case 'child':
+          return "You're my friend! I saved you the best skipping stone.";
+        case 'farmer':
+          return 'Good to see you. Take a handful of tea leaves home with you.';
+      }
+    }
+
+    if (rain) {
+      switch (this.role) {
+        case 'maiden':
+          return 'The rain makes the whole garden smell sweet. Stay under the eaves a moment.';
+        case 'elder-man':
+          return 'Rain on the bridge is its own music. Listen.';
+        case 'elder-woman':
+          return 'Come in from the wet. Tea tastes better when the sky is grey.';
+        case 'child':
+          return "Puddles! I'm going to jump in every single one.";
+        case 'farmer':
+          return "The paddy drinks it up. So do I, if there's tea.";
+      }
+    }
+
+    if (night) {
+      switch (this.role) {
+        case 'maiden':
+          return 'The fireflies are out. I like the garden best when everyone else has gone home.';
+        case 'elder-man':
+          return 'At this hour the village belongs to the lanterns.';
+        case 'elder-woman':
+          return 'The crickets are louder than the river now.';
+        case 'child':
+          return "I'm not sleepy. The cat and I are on watch.";
+        case 'farmer':
+          return 'The fields are quiet now. Even the soil rests.';
+      }
+    }
+
     switch (this.role) {
       case 'maiden':
         return "It's such a beautiful day, isn't it? The gentle breeze from the river feels so peaceful.";
       case 'elder-man':
-        return "Take your time, traveler. In this village, nobody rushes. The river has flowed for centuries, and so shall our days.";
+        return 'Take your time, traveler. In this village, nobody rushes. The river has flowed for centuries, and so shall our days.';
       case 'elder-woman':
-        return "Ah, have you listened to the crickets by the bridge yet? A warm cup of tea warms any quiet heart.";
+        return 'Ah, have you listened to the crickets by the bridge yet? A warm cup of tea warms any quiet heart.';
       case 'child':
-        return "I saw orange butterflies down by the water! The cat was trying to catch them, but fell asleep instead!";
+        return 'I saw orange butterflies down by the water! The cat was trying to catch them, but fell asleep instead!';
       case 'farmer':
-        return "The soil is rich and sweet this season. The coconut palms and riverbanks are flourishing.";
+        return 'The soil is rich and sweet this season. The coconut palms and riverbanks are flourishing.';
     }
   }
 
@@ -274,13 +334,16 @@ export class NPC {
     return (this.role === 'child' ? 1.38 : 1.75) * this.group.scale.y;
   }
 
+  private readonly body: CylinderCollider = { x: 0, z: 0, radius: 0.34, top: 0 };
+
   get collisionBody(): CylinderCollider {
-    return {
-      x: this.group.position.x,
-      z: this.group.position.z,
-      radius: this.collisionRadius,
-      top: this.group.position.y + this.collisionHeight,
-    };
+    // One object per villager, refreshed in place: the per-tick blocker list is
+    // built from these every frame and should not allocate.
+    this.body.x = this.group.position.x;
+    this.body.z = this.group.position.z;
+    this.body.radius = this.collisionRadius;
+    this.body.top = this.group.position.y + this.collisionHeight;
+    return this.body;
   }
 
   /** Pick the scheduled waypoint for a world time fraction (0..1). */
@@ -298,7 +361,7 @@ export class NPC {
   /**
    * Turns to face the player and stops moving during conversation.
    */
-  talkTo(playerPos: THREE.Vector3): string {
+  talkTo(playerPos: THREE.Vector3, context?: TalkContext): string {
     this.isTalking = true;
     this.walking = false;
     this.waitTimer = 8; // pause for 8 seconds after talking
@@ -307,7 +370,7 @@ export class NPC {
     const dir = new THREE.Vector3().subVectors(playerPos, this.group.position);
     this.talkYaw = Math.atan2(dir.x, dir.z);
 
-    return this.getDialogue();
+    return this.getDialogue(context);
   }
 
   update(

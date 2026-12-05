@@ -21,9 +21,13 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         workshop: resolve(__dirname, 'workshop.html'),
       },
+      // Three.js is the heavy renderer, so the shipped build loads it from a
+      // CDN through the import map in index.html / workshop.html. Vue and the
+      // game code stay bundled locally. Dev and tests still resolve Three.js
+      // from node_modules.
+      external: (id) => id === 'three' || id.startsWith('three/'),
       output: {
         manualChunks: {
-          three: ['three'],
           vue: ['vue'],
         },
       },

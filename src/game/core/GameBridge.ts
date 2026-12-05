@@ -15,6 +15,14 @@ export interface GameSnapshot {
   drawCalls: number;
 }
 
+/** A page in the field-notes journal. `found` is the only mutable part. */
+export interface FieldNoteEntry {
+  id: string;
+  title: string;
+  detail: string;
+  found: boolean;
+}
+
 export type GameEvent =
   | { type: 'ready' }
   | { type: 'snapshot'; snapshot: GameSnapshot }
@@ -22,6 +30,7 @@ export type GameEvent =
   | { type: 'interaction'; prompt: string | null }
   | { type: 'inventory'; items: InventoryItem[] }
   | { type: 'dialogue'; speaker: string; text: string }
+  | { type: 'notes'; entries: FieldNoteEntry[] }
   | { type: 'pause' }
   | { type: 'resume' };
 
@@ -33,6 +42,9 @@ export type GameCommand =
   | { type: 'setQuality'; settings: GameSettings['graphics'] }
   | { type: 'setAudio'; settings: GameSettings['audio'] }
   | { type: 'setPaused'; paused: boolean }
+  | { type: 'moveInput'; x: number; z: number; run: boolean }
+  | { type: 'jump' }
+  | { type: 'interact' }
   | { type: 'setReducedMotion'; value: boolean }
   | { type: 'setTimeOfDay'; time: number }
   | { type: 'setSeason'; season: string }

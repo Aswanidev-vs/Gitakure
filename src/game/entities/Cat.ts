@@ -11,6 +11,11 @@ export class Cat {
   private tail: THREE.Group;
   private head: THREE.Group;
   private animTimer = 0;
+  private walkPhase = 0;
+  private moving = false;
+  private facing = 0;
+  private happyTimer = 0;
+  private groundY = 0;
 
   constructor() {
     this.group = new THREE.Group();
@@ -91,12 +96,61 @@ export class Cat {
     this.group.add(this.tail);
   }
 
-  update(dt: number): void {
+  /** A scratch behind the ears: the tail answers for a few seconds. */
+  pet(): void {
+    this.happyTimer = 2.5;
+  }
+
+  /**
+   * Idle animation plus a loose follow. The cat keeps a companion's distance,
+   * walks over the same terrain sampler as the player, and waits when you stop.
+   * Passing no player position keeps the old bench-side idle behaviour.
+   */
+  update(
+    dt: number,
+    playerPos?: THREE.Vector3,
+    groundAt?: (x: number, z: number) => number,
+  ): void {
     this.animTimer += dt;
+    this.happyTimer = Math.max(0, this.happyTimer - dt);
+
+    this.moving = false;
+    if (playerPos && groundAt) {
+      const dx = playerPos.x - this.group.position.x;
+      const dz = playerPos.z - this.group.position.z;
+      const distance = Math.hypot(dx, dz);
+
+      if (distance > 16) {
+        // A companion that can be lost behind a stream is a chore; reappear
+        // just behind the player instead.
+        this.group.position.set(playerPos.x - 1.1, 0, playerPos.z - 1.1);
+      } else if (distance > 1.9) {
+        const step = Math.min(distance - 1.6, 3.1 * dt);
+        this.group.position.x += (dx / distance) * step;
+        this.group.position.z += (dz / distance) * step;
+        this.facing = Math.atan2(dx, dz);
+        this.moving = true;
+      }
+
+      this.groundY = groundAt(this.group.position.x, this.group.position.z);
+
+      // Shortest-arc turn so the cat never spins the long way round.
+      let diff = this.facing - this.group.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.group.rotation.y += THREE.MathUtils.clamp(diff, -7 * dt, 7 * dt);
+    }
+
+    if (this.moving) this.walkPhase += dt * 11;
+    else this.walkPhase = 0;
+    this.group.position.y = this.groundY + (this.moving ? Math.abs(Math.sin(this.walkPhase)) * 0.035 : 0);
+
     const breathe = Math.sin(this.animTimer * 2) * 0.006;
     this.head.position.y = 0.43 + breathe;
 
-    const twitch = Math.sin(this.animTimer * 1.3) * 0.22 + Math.sin(this.animTimer * 4.2) * 0.06;
+    const happy = this.happyTimer > 0 ? 1.9 : 1;
+    const twitch =
+      (Math.sin(this.animTimer * 1.3) * 0.22 + Math.sin(this.animTimer * 4.2) * 0.06) * happy;
     this.tail.rotation.z = twitch;
     this.tail.rotation.x = Math.sin(this.animTimer * 0.7) * 0.05;
 

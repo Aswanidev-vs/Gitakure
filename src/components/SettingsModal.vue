@@ -321,12 +321,17 @@ function apply() {
             <div class="controls-guide">
               <h4 class="guide-title">Keyboard Shortcuts</h4>
               <ul class="guide-list">
-                <li><kbd>W A S D</kbd> Walk / Run (Hold Shift)</li>
-                <li><kbd>E</kbd> Interact / Sit / Talk</li>
-                <li><kbd>Tab</kbd> Open Inventory</li>
-                <li><kbd>M</kbd> Illustrated World Map</li>
-                <li><kbd>V</kbd> Switch Camera View</li>
-                <li><kbd>Esc</kbd> Pause / Settings Menu</li>
+                <li><kbd>W A S D</kbd> Move · hold <kbd>Shift</kbd> to run</li>
+                <li><kbd>Space</kbd> Jump</li>
+                <li><kbd>F</kbd> Interact / talk / sit</li>
+                <li><kbd>G</kbd> Give a gift to a villager</li>
+                <li><kbd>I</kbd> or <kbd>Tab</kbd> Inventory</li>
+                <li><kbd>J</kbd> Field notes</li>
+                <li><kbd>M</kbd> World map</li>
+                <li><kbd>V</kbd> Switch camera view</li>
+                <li><kbd>P</kbd> Pause · <kbd>Esc</kbd> Settings</li>
+                <li><kbd>Gamepad</kbd> Stick moves · A jumps · shoulders run</li>
+                <li><kbd>Touch</kbd> On-screen stick and buttons</li>
               </ul>
             </div>
           </div>

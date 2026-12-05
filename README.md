@@ -51,7 +51,9 @@ bun run test       # vitest
 | Persistence | Dexie.js (IndexedDB) |
 | Testing | Vitest |
 
-No backend, no React/Next, no Phaser, no Blender, no external CDNs.
+No backend, no React/Next, no Phaser, no Blender. The shipped build loads the
+heavy renderer (Three.js) from a CDN import map; Vue and the game code stay
+bundled locally.
 
 ---
 
@@ -63,11 +65,14 @@ No backend, no React/Next, no Phaser, no Blender, no external CDNs.
 | `Shift` | Run |
 | `F` / `E` | Interact (sit by campfire / bench, talk to NPCs) |
 | `Tab` / `I` | Open 10-slot Inventory |
+| `J` | Open Field Notes (places, people and things found) |
 | `M` | Open illustrated World Map |
 | `V` | Toggle first-person / third-person camera |
 | `P` | Pause / resume |
 | `Esc` | Close modal / Open Settings menu |
 | `Space` | Jump |
+| Gamepad | Left stick moves, `A` jumps, shoulders run |
+| Touch | On-screen stick moves; Use / Jump / Run buttons |
 
 ---
 
@@ -141,8 +146,9 @@ Select a category, tweak parameters, regenerate, export as GLB.
 ## Deployment
 
 Static hosting (GitHub Pages, Cloudflare Pages, Netlify). `vite.config.ts`
-sets `base: './'` so production assets load from any subpath. No runtime
-dependency on external CDNs.
+sets `base: './'` so production assets load from any subpath. Three.js and its
+addons load from jsDelivr through the import map in `index.html` (pinned to
+`0.187.0`); Vue, the game code and all assets ship with the build.
 
 ---
 

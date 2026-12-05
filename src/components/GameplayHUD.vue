@@ -9,6 +9,7 @@ const props = defineProps<{
   fps: number;
   showTime: boolean;
   showFps: boolean;
+  paused?: boolean;
 }>()
 
 const emit = defineEmits<{
@@ -66,6 +67,12 @@ const weatherLabel = computed(() => {
       <span v-if="showTime" class="clock-time">{{ formattedTime }}</span>
       <span class="clock-meta">{{ weatherLabel }} · {{ seasonLabel }} · Day {{ day }}</span>
       <span v-if="showFps" class="clock-fps">{{ Math.round(fps) }} fps</span>
+    </div>
+
+    <div v-if="paused" class="chip paused" role="status">
+      <span class="paused-mark" aria-hidden="true"></span>
+      <span>Paused</span>
+      <span class="paused-hint">P to resume</span>
     </div>
 
     <button class="chip menu" type="button" title="Menu (Esc)" @click="emit('openSettings')">
@@ -136,6 +143,32 @@ const weatherLabel = computed(() => {
   font-variant-numeric: tabular-nums;
 }
 
+.paused {
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: #f4e7d2;
+}
+
+.paused-mark {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--hud-accent, #d6923e);
+}
+
+.paused-hint {
+  font-size: 11px;
+  color: rgba(248, 237, 218, 0.55);
+}
+
 .menu {
   right: 20px;
   bottom: 18px;
@@ -170,6 +203,8 @@ const weatherLabel = computed(() => {
 @media (max-width: 768px) {
   .clock { top: 12px; right: 12px; padding: 6px 12px; }
   .clock-meta { display: none; }
+  .paused { top: 12px; padding: 6px 12px; }
+  .paused-hint { display: none; }
   .menu { right: 12px; bottom: 12px; padding: 10px; }
   .menu span { display: none; }
 }
