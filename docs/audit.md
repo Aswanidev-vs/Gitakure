@@ -159,30 +159,15 @@ are local refs that never reach the game (`SettingsModal.vue:13-15, 44-46, 221-2
 
 ## 4. World map: status and exact fix
 
-**Verdict: opens, but decorative.** `M` toggles it (`App.vue:158-163`), `Esc`
-closes it (`:144-157`), it pauses the world (`:89-100`) and zoom works
-(`WorldMapModal.vue:12-16, 40`).
+**Verdict: live and navigable.** `GameSnapshot.mapMarkers` now publishes the
+player, villagers, cat, canoe, and authored places at the existing 4Hz UI
+cadence. `src/game/map/mapData.ts` owns the 256m coordinate projection and
+sampled routes, so the HUD minimap and `WorldMapModal` cannot drift apart.
 
-What is broken:
-
-- `WorldMapModal` declares `playerX`/`playerZ` (`WorldMapModal.vue:4-8`) but
-  never uses them; the pin is hard-coded at `translate(460, 240)`.
-- `App.vue` never passes them and does not even keep player position from the
-  snapshot (`App.vue:51-58`), although `GameSnapshot.player` carries it
-  (`GameBridge.ts:8`).
-- No map button in `GameplayHUD` (`GameplayHUD.vue:51-84`) or `TouchControls`,
-  so touch users cannot open it.
-- No landmarks/field notes are plotted.
-
-Exact patch (apply when source edits are allowed):
-
-1. `App.vue`: `const playerPos = ref({ x: 0, z: 0 })`; in the snapshot handler
-   `playerPos.value = { x: e.snapshot.player.x, z: e.snapshot.player.z }`.
-2. `App.vue:277-280`: `:player-x="playerPos.x" :player-z="playerPos.z"`.
-3. `WorldMapModal.vue`: project the 256 m home region into the 800×520
-   viewBox, e.g. `x = 400 + playerX * 1.2`, `y = 260 + playerZ * 0.9`,
-   clamped to 24..776 / 24..496, and bind it to the pin transform.
-4. Add `Map` buttons to the HUD and touch controls.
+The `M` key, HUD Map control, minimap, and touch Map control open the same map.
+The full atlas supports drag-pan, wheel or button zoom, keyboard `+`/`-`, and
+`R` recentering. `tests/map-coordinates.test.ts` covers center, all four map
+edges, and out-of-bounds clamping.
 
 ---
 
@@ -222,7 +207,6 @@ Exact patch (apply when source edits are allowed):
 - `SettingsModal` refs `renderScale`, `bloomEnabled`, `motionBlurEnabled`
   (`:13-15`), and `showWeather` has no consumer.
 - `prompt`, `characterGender` in `App.vue`.
-- `WorldMapModal` `playerX`/`playerZ` props.
 - Redundant `computed(() => props.items)` wrappers in `InventoryModal.vue:11`,
   `GithubModal.vue:6`.
 

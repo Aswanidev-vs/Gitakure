@@ -17,7 +17,9 @@ const visibleMarkers = computed(() => props.markers.filter((marker) => marker.ki
 
 function markerStyle(marker: MapMarker): Record<string, string> {
   const point = worldToMap(marker.x, marker.z, miniViewport);
-  const rotation = marker.kind === 'player' ? ((marker.rotation ?? 0) * 180) / Math.PI : 0;
+  const heading = ((marker.rotation ?? 0) * 180) / Math.PI;
+  const baseRotation = marker.kind === 'cat' || marker.kind === 'boat' ? 45 : 0;
+  const rotation = baseRotation + (marker.kind === 'player' || marker.kind === 'boat' ? heading : 0);
   return {
     left: `${point.x}%`,
     top: `${point.y}%`,
@@ -75,7 +77,7 @@ const routes = computed(() => ({
         :style="markerStyle(playerMarker)"
       ></span>
     </span>
-    <span class="minimap-foot">Live position · open map</span>
+    <span class="minimap-foot">Open the live map</span>
   </button>
 </template>
 
@@ -210,13 +212,11 @@ const routes = computed(() => ({
 .marker-cat {
   border-radius: 2px;
   background: #e2ad72;
-  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .marker-boat {
   border-radius: 2px;
   background: #8aa6b5;
-  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .marker-shrine,
