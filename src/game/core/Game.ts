@@ -9,6 +9,7 @@ import { GameLoop } from './GameLoop';
 import { GameBridge, gameBridge, type FieldNoteEntry, type GameCommand } from './GameBridge';
 import { resolveGraphics } from './GameConfig';
 import { Renderer } from '@/game/rendering/Renderer';
+import { ResolutionScaler } from '@/game/rendering/ResolutionScaler';
 import { SceneManager } from '@/game/rendering/SceneManager';
 import { CameraController } from '@/game/rendering/CameraController';
 import { Lighting } from '@/game/rendering/Lighting';
@@ -76,6 +77,13 @@ export class Game {
   private composer: EffectComposer | null = null;
   private gtao: GTAOPass | null = null;
   private lastSaveTime = 0;
+  /** Adaptive resolution policy, fed by real render frame times. */
+  private readonly resolution = new ResolutionScaler();
+  private appliedRenderScale = 1;
+  /** Wall-clock stamp of the previous adaptation sample. */
+  private lastAdaptTime = 0;
+  /** The frame-time harness flips this to compare adaptive on/off. */
+  private adaptiveResolution = true;
 
   private settings: GameSettings;
   private playerState: PlayerState;
@@ -175,6 +183,14 @@ export class Game {
       renderer: this.renderer.instance,
       playerPosition: () => this.player?.group.position.toArray() ?? null,
       catPosition: () => this.cat?.group.position.toArray() ?? null,
+      renderScale: () => this.resolution.scale,
+      setAdaptive: (on: boolean) => {
+        this.adaptiveResolution = on;
+        this.resolution.reset();
+        this.appliedRenderScale = 1;
+        this.lastAdaptTime = 0;
+        if (this.renderer.setRenderScale(1)) this.applyComposerSize();
+      },
     };
   }
 
@@ -887,6 +903,7 @@ export class Game {
   }
 
   private render(dt: number): void {
+    this.adaptResolution();
     // FPS sampling.
     this.fpsAccum += dt;
     this.fpsFrames++;
@@ -914,6 +931,30 @@ export class Game {
     }
   }
 
+  /**
+   * Step the internal resolution down when frames stay slow, and back up when
+   * the device has headroom again. The composer has to follow the renderer's
+   * ratio, or its targets would keep the previous resolution.
+   *
+   * This times rendered frames directly rather than reusing the simulation
+   * delta: the latter is clamped to 0.25 s, which would turn a 1 fps fallback
+   * into a "250 ms" device and blunt the response.
+   */
+  private adaptResolution(): void {
+    if (!this.adaptiveResolution) return;
+    const now = performance.now();
+    if (this.lastAdaptTime === 0) {
+      this.lastAdaptTime = now;
+      return;
+    }
+    const frameMs = now - this.lastAdaptTime;
+    this.lastAdaptTime = now;
+    const scale = this.resolution.sample(frameMs);
+    if (scale === this.appliedRenderScale) return;
+    this.appliedRenderScale = scale;
+    if (this.renderer.setRenderScale(scale)) this.applyComposerSize();
+  }
+
   private handleCommand(cmd: GameCommand): void {
     switch (cmd.type) {
       case 'setMenuMode':
@@ -931,15 +972,26 @@ export class Game {
         this.camera.setFollowDistance(cmd.distance);
         this.settings.camera.followDistance = cmd.distance;
         break;
-      case 'setQuality':
-        this.settings.graphics = cmd.settings;
-        this.renderer.applySettings(cmd.settings);
-        this.lighting.setShadows(cmd.settings.shadows);
+      case 'setQuality': {
+        // The preset is the single source of truth for the pixel caps. A save
+        // made by an older build can carry a stale maxPixelCount (the old low
+        // default was 4K), and trusting it here would quietly undo the low
+        // preset on exactly the machines that chose it. Only the shadow toggle
+        // is a genuine per-user override.
+        const preset = { ...resolveGraphics(cmd.settings.quality), shadows: cmd.settings.shadows };
+        this.settings.graphics = preset;
+        this.renderer.applySettings(preset);
+        this.resolution.reset();
+        this.appliedRenderScale = 1;
+        this.lastAdaptTime = 0;
+        this.renderer.setRenderScale(1);
+        this.lighting.setShadows(preset.shadows);
         this.lighting.setShadowMapSize(this.shadowMapSize());
         // Samples, AO and FXAA all live on the composer, so the preset change
         // needs a fresh chain rather than just a renderer flag.
         this.buildComposer();
         break;
+      }
       case 'setAudio':
         this.settings.audio = cmd.settings;
         this.audioSystem.setSettings(cmd.settings);
@@ -1075,6 +1127,8 @@ export class Game {
   private resumeFromPage(): void {
     if (!this.suspendedByPage) return;
     this.suspendedByPage = false;
+    // The gap while the tab was hidden is not a slow frame.
+    this.lastAdaptTime = 0;
     if (this.running && !this.manuallyPaused) this.loop.start();
   }
 

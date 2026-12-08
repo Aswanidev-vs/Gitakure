@@ -82,7 +82,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
     pixelRatioCap: 1.5,
     shadows: false,
     antialias: true,
-    maxPixelCount: 3840 * 2160,
+    maxPixelCount: 1920 * 1080,
   },
   audio: { master: 0.8, ambience: 0.7, sfx: 0.8, music: false },
   camera: { mode: 'thirdPerson', followDistance: 5, fov: 50 },
