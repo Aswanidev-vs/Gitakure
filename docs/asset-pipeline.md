@@ -41,6 +41,38 @@ All paths are relative to the served `public/` root.
 A full-body portrait rendered by three-ws (`render_avatar_image`) is saved at
 `public/assets/portraits/player_mito.png`.
 
+## 2b. Where the animals, crops and NPC models actually live
+
+Most of these were never GLB assets, so `bananas.glb` being the only crop GLB
+is not a gap:
+
+- **Animals are procedural meshes.** `src/game/gameplay/animals/meshes.ts`
+  builds chicken, goat, cow, deer, boar and pheasant from Three.js primitives;
+  `rules.ts` defines the farm/wild kinds and `AnimalSystem.ts` /
+  `HuntingSystem.ts` drive them. The three-ws catalog has no animal models
+  (searches for cow, chicken, dog, boar and deer returned nothing suitable), so
+  there is nothing to source.
+- **Crops are procedural plots.** `src/game/gameplay/farming/FarmingSystem.ts`
+  grows rice, banana and green chilli from shared stem/leaf geometry with a
+  per-crop fruit material; `plotLogic.ts` maps `seed_rice`/`seed_banana`/
+  `seed_chili` to their crops. `bananas.glb` is a decorative fruit prop, not
+  the farming system.
+- **NPCs are procedural rigs** built in `src/game/entities/NPC.ts` (maiden,
+  elder man, elder woman, child, farmer). `npc_peasant.glb` is an optional
+  rigged GLB alternative.
+- **The player characters already match the reference art** in
+  `CharacterFactory.ts`: Mika (female) is the red kimono with cream floral
+  skirt, olive obi, sakura motifs and blossom hairpin; the Traveler (male) is
+  the cream open shirt over a dark inner top, patterned brown sash, dark baggy
+  trousers and sandals with tousled dark hair. The `characterModel` setting now
+  persists the choice and re-applies it at boot.
+
+Optional higher-fidelity GLB bases from the three-ws public gallery (not
+shipped because gallery avatars have no explicit redistribution licence):
+"Woman In A Layered Japanese Kimono With An Obi Sash" (avatar
+`c1ac3329-7c5e-4e99-9aaf-ea825334d14d`) and "Cel-Shaded Anime Swordsman With
+Spiky Hair" (`54b63d21-8ab8-4ea3-b10a-ad802dcd5816`).
+
 ### Model validation of the player avatar (three-ws `validate_model` / `optimize_model`)
 
 - Khronos validator: **0 errors**, 12 warnings (runtime-generated tangent space

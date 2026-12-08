@@ -35,7 +35,7 @@ const timeOfDay = ref(0.74);
 const day = ref(1);
 const season = ref('spring');
 const weather = ref('clear');
-const characterGender = ref<'female' | 'male'>('female');
+const characterGender = ref<'female' | 'male'>(settings.characterModel ?? 'female');
 const prompt = ref<string | null>(null);
 const inventoryItems = ref<InventoryItem[]>([]);
 const notesEntries = ref<FieldNoteEntry[]>([]);
@@ -132,9 +132,24 @@ function onSettingsChange(next: GameSettings) {
   // Settings can change camera mode outside the V key, so keep the toggle's
   // source of truth in sync.
   cameraMode.value = next.camera.mode;
+  characterGender.value = next.characterModel ?? characterGender.value;
   // The modal is the only writer of settings; persist them here or every
   // change is lost on reload.
   void settingsRepo.save(plainSettings(next)).catch(() => {});
+}
+
+/** Wear the chosen rig immediately and remember it for the next boot. */
+function onCharacterModel(model: 'female' | 'male') {
+  characterGender.value = model;
+  settings.characterModel = model;
+  void settingsRepo.save(plainSettings(settings)).catch(() => {});
+}
+
+/** A freshly built Game always starts as Mika; re-apply the saved choice. */
+function applyCharacterModel(): void {
+  if (settings.characterModel) {
+    gameBridge.emit({ type: 'setCharacterModel', model: settings.characterModel });
+  }
 }
 
 async function startGame(fresh: boolean) {
@@ -157,6 +172,7 @@ async function startGame(fresh: boolean) {
           const nextGame = new Game(container.value, plainSettings(settings));
           game.value = nextGame;
           await nextGame.start();
+          applyCharacterModel();
         }
       } catch (err) {
         game.value?.dispose();
@@ -179,6 +195,7 @@ async function startGame(fresh: boolean) {
       const g = new Game(container.value, plainSettings(settings));
       game.value = g;
       await g.start();
+      applyCharacterModel();
     }
     started.value = true;
     gameBridge.emit({ type: 'setMenuMode', isMenu: false });
@@ -274,6 +291,7 @@ onMounted(async () => {
       const g = new Game(container.value, plainSettings(settings));
       game.value = g;
       await g.start();
+      applyCharacterModel();
     } catch {
       game.value?.dispose();
       game.value = null;
@@ -381,7 +399,7 @@ onBeforeUnmount(() => {
       :open="showSettings"
       @close="showSettings = false"
       @change="onSettingsChange"
-      @character-model="characterGender = $event"
+      @character-model="onCharacterModel"
       @return-to-menu="returnToMenu"
     />
   </div>

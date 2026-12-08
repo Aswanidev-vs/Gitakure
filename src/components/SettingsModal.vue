@@ -14,7 +14,10 @@ const selectedCharacterModel = ref<'female' | 'male'>('female');
 watch(
   () => props.open,
   (open) => {
-    if (open) Object.assign(draft, plainSettings(props.settings));
+    if (open) {
+      Object.assign(draft, plainSettings(props.settings));
+      selectedCharacterModel.value = props.settings.characterModel ?? 'female';
+    }
   },
 );
 
@@ -25,6 +28,7 @@ function setQuality(q: GraphicsQuality) {
 
 function setCharacter(model: 'female' | 'male') {
   selectedCharacterModel.value = model;
+  draft.characterModel = model;
   emit('characterModel', model);
   gameBridge.emit({ type: 'setCharacterModel', model });
 }
@@ -33,6 +37,7 @@ function resetDefaults() {
   setQuality('medium');
   draft.camera.mode = 'thirdPerson';
   draft.camera.followDistance = 7;
+  draft.characterModel = 'female';
   draft.audio.master = 0.8;
   draft.audio.ambience = 0.7;
   draft.audio.sfx = 0.6;

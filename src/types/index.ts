@@ -41,6 +41,8 @@ export interface GameSettings {
   graphics: GraphicsSettings;
   audio: AudioSettings;
   camera: CameraSettings;
+  /** Which player rig to wear; defaults to the kimono girl. */
+  characterModel?: 'female' | 'male';
   reducedMotion: boolean;
   showTime: boolean;
   showWeather: boolean;
@@ -89,6 +91,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   },
   audio: { master: 0.8, ambience: 0.7, sfx: 0.8, music: false },
   camera: { mode: 'thirdPerson', followDistance: 5, fov: 50 },
+  characterModel: 'female',
   reducedMotion: false,
   showTime: true,
   showWeather: true,
