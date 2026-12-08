@@ -91,8 +91,6 @@ export class Player {
   private fadeDuration = FADE_SECONDS;
   /** True while a timed pose owns the rig and must hand back to locomotion. */
   private poseHold = false;
-  /** A skinned model whose clips drive the rig instead of procedural poses. */
-  private clipRoot: THREE.Object3D | null = null;
 
   constructor(gender: CharacterGender = 'female') {
     this.gender = gender;
@@ -147,22 +145,6 @@ export class Player {
     if (this.gender === gender) return;
     this.gender = gender;
     this.swapRig(gender === 'female' ? buildFemaleCharacter() : buildMaleCharacter());
-  }
-
-  /** True when a skinned GLB (not the procedural rig) is the visible body. */
-  get clipDriven(): boolean {
-    return this.clipRoot !== null;
-  }
-
-  /**
-   * Hand the visual body to a rigged GLB whose clips matched its skeleton.
-   * The procedural rig stays built but hidden, ready if the model is removed.
-   */
-  attachClipModel(root: THREE.Object3D): void {
-    if (this.clipRoot) return;
-    this.clipRoot = root;
-    this.currentRig.root.visible = false;
-    this.group.add(root);
   }
 
   setExpression(expr: CharacterExpression): void {
@@ -235,13 +217,6 @@ export class Player {
    */
   update(dt: number, speed: number): void {
     const r = this.currentRig;
-
-    // A skinned model owns its own bones: the mixer (advanced by the animation
-    // state machine) is the only thing that should move them.
-    if (this.clipDriven) {
-      this.group.rotation.y = this.facing;
-      return;
-    }
 
     const anim = this.resolveAnim(speed);
     const target = this.evaluate(anim, dt, speed);

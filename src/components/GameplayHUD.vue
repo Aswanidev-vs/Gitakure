@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { CameraMode } from '@/types';
+import type { MapMarker } from '@/game/map/mapData';
+import Minimap from './Minimap.vue';
 
 const props = defineProps<{
   timeOfDay: number;
@@ -17,6 +19,7 @@ const props = defineProps<{
   maxHealth?: number;
   prompt?: string | null;
   cameraMode?: CameraMode;
+  mapMarkers?: readonly MapMarker[];
 }>();
 
 const emit = defineEmits<{
@@ -120,6 +123,10 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
       <span class="clock-time">{{ formattedTime }}</span>
     </div>
 
+    <div class="minimap-anchor">
+      <Minimap :markers="mapMarkers ?? []" @open-map="emit('open-map')" />
+    </div>
+
     <!-- Bottom-left: Grounded Vitals Ledger -->
     <div class="hud-card vitals" role="group" aria-label="Condition">
       <div class="vital-row">
@@ -211,10 +218,10 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
 
 .hud-card {
   position: absolute;
-  background: rgba(24, 19, 15, 0.78);
-  border: 1px solid rgba(246, 232, 208, 0.22);
-  border-radius: 10px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  background: rgba(27, 33, 29, 0.84);
+  border: 1px solid rgba(216, 210, 189, 0.24);
+  border-radius: 6px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.26);
 }
 
 /* Top-left Almanac Ledger */
@@ -303,6 +310,13 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.2px;
   color: #f6eee2;
+}
+
+.minimap-anchor {
+  position: absolute;
+  top: 60px;
+  right: 16px;
+  pointer-events: auto;
 }
 
 /* Bottom-left Vitals Ledger */
@@ -401,9 +415,9 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
   align-items: center;
   gap: 4px;
   padding: 4px;
-  background: rgba(24, 19, 15, 0.78);
-  border: 1px solid rgba(246, 232, 208, 0.22);
-  border-radius: 10px;
+  background: rgba(27, 33, 29, 0.84);
+  border: 1px solid rgba(216, 210, 189, 0.24);
+  border-radius: 6px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
   pointer-events: auto;
 }
@@ -475,12 +489,17 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
 @media (max-width: 640px) {
   .almanac { top: 12px; left: 12px; padding: 6px 10px; }
   .clock { top: 12px; right: 12px; padding: 8px 12px; }
+  .minimap-anchor { top: 58px; right: 12px; }
   .vitals { left: 12px; bottom: 12px; padding: 8px 10px; }
   .vital-row { grid-template-columns: 48px 72px 26px; gap: 6px; }
   .hud-dock { right: 12px; bottom: 12px; }
   .dock-btn { min-width: 44px; min-height: 44px; justify-content: center; padding: 8px; }
   .dock-text { display: none; }
   .interact-pill { bottom: 84px; }
+}
+
+@media (pointer: coarse) {
+  .hud-dock { bottom: 160px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

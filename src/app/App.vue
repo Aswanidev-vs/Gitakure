@@ -17,6 +17,7 @@ import TouchControls from '@/components/TouchControls.vue';
 import ToastLine from '@/components/gameplay/ToastLine.vue';
 import GameplayOverlay from '@/components/gameplay/GameplayOverlay.vue';
 import type { FieldNoteEntry } from '@/game/core/GameBridge';
+import { STATIC_MAP_MARKERS, type MapMarker } from '@/game/map/mapData';
 import type { StickMove } from '@/utils/virtualStick';
 import { useGameplayStore } from '@/stores/gameplayStore';
 import '@/styles.css';
@@ -28,7 +29,7 @@ const gameplay = useGameplayStore();
 const container = ref<HTMLDivElement | null>(null);
 const game = ref<Game | null>(null);
 const cameraMode = ref<CameraMode>(settings.camera.mode);
-const playerPos = ref({ x: 0, z: 0 });
+const mapMarkers = ref<MapMarker[]>([...STATIC_MAP_MARKERS]);
 const fps = ref(0);
 const drawCalls = ref(0);
 const timeOfDay = ref(0.74);
@@ -55,7 +56,7 @@ const hasSave = ref(false);
 const gameError = ref<string | null>(null);
 
 const offSnapshot = gameBridge.on('snapshot', (e) => {
-  playerPos.value = { x: e.snapshot.player.x, z: e.snapshot.player.z };
+  mapMarkers.value = e.snapshot.mapMarkers;
   fps.value = e.snapshot.fps;
   drawCalls.value = e.snapshot.drawCalls;
   timeOfDay.value = e.snapshot.time;
@@ -346,6 +347,7 @@ onBeforeUnmount(() => {
       :max-health="vitals.maxHealth"
       :prompt="prompt"
       :camera-mode="cameraMode"
+      :map-markers="mapMarkers"
       @open-settings="showSettings = true"
       @open-map="showMap = true"
       @open-inventory="showInventory = true"
@@ -376,8 +378,7 @@ onBeforeUnmount(() => {
 
     <WorldMapModal
       :open="showMap"
-      :player-x="playerPos.x"
-      :player-z="playerPos.z"
+      :markers="mapMarkers"
       @close="showMap = false"
     />
 

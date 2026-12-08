@@ -1,169 +1,227 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import { MAP_ROUTES, type MapMarker, type MapRoute, worldToMap } from '@/game/map/mapData';
 
 const props = defineProps<{
   open: boolean;
-  playerX?: number;
-  playerZ?: number;
+  markers: readonly MapMarker[];
 }>();
 
 const emit = defineEmits<{ close: [] }>();
 
+const mapSurface = ref<SVGSVGElement | null>(null);
 const zoomLevel = ref(1);
+const pan = ref({ x: 0, y: 0 });
+const followPlayer = ref(true);
+const dragging = ref(false);
+const pointerId = ref(-1);
+const lastPointer = ref({ x: 0, y: 0 });
 
-// Maps world coordinates (-128..+128) cleanly onto 800x520 SVG map
-const playerPin = computed(() => ({
-  x: Math.min(776, Math.max(24, 400 + (props.playerX ?? 0) * 1.4)),
-  y: Math.min(496, Math.max(24, 260 + (props.playerZ ?? 0) * 1.1)),
+const mapViewport = { width: 800, height: 520, padding: 24 } as const;
+const playerMarker = computed(() => props.markers.find((marker) => marker.kind === 'player'));
+const villagers = computed(() => props.markers.filter((marker) => marker.kind === 'npc'));
+
+function pointFor(x: number, z: number) {
+  return worldToMap(x, z, mapViewport);
+}
+
+function routePath(route: MapRoute): string {
+  return route.map(([x, z], index) => {
+    const point = pointFor(x, z);
+    return `${index === 0 ? 'M' : 'L'} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`;
+  }).join(' ');
+}
+
+const routes = computed(() => ({
+  river: routePath(MAP_ROUTES.river),
+  creek: routePath(MAP_ROUTES.creek),
+  mainRoad: routePath(MAP_ROUTES.mainRoad),
+  branchRoad: routePath(MAP_ROUTES.branchRoad),
 }));
 
-function toggleZoom() {
-  zoomLevel.value = zoomLevel.value === 1 ? 1.35 : 1;
+const mapMarkers = computed(() => props.markers.filter((marker) => marker.kind !== 'player'));
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
 }
+
+function boundedPan(value: { x: number; y: number }): { x: number; y: number } {
+  return {
+    x: clamp(value.x, mapViewport.width * (1 - zoomLevel.value), 0),
+    y: clamp(value.y, mapViewport.height * (1 - zoomLevel.value), 0),
+  };
+}
+
+const followTransform = computed(() => {
+  const player = playerMarker.value;
+  if (!player) return { x: 0, y: 0 };
+  const point = pointFor(player.x, player.z);
+  return boundedPan({
+    x: mapViewport.width / 2 - point.x * zoomLevel.value,
+    y: mapViewport.height / 2 - point.y * zoomLevel.value,
+  });
+});
+
+const mapTransform = computed(() => {
+  const offset = followPlayer.value ? followTransform.value : boundedPan(pan.value);
+  return `translate(${offset.x.toFixed(2)} ${offset.y.toFixed(2)}) scale(${zoomLevel.value})`;
+});
+
+function markerTransform(marker: MapMarker): string {
+  const point = pointFor(marker.x, marker.z);
+  const rotation = marker.kind === 'player' ? ((marker.rotation ?? 0) * 180) / Math.PI : 0;
+  return `translate(${point.x.toFixed(2)} ${point.y.toFixed(2)}) rotate(${rotation.toFixed(2)})`;
+}
+
+function setZoom(next: number): void {
+  const previous = zoomLevel.value;
+  zoomLevel.value = clamp(next, 1, 1.8);
+  if (followPlayer.value || previous === zoomLevel.value) return;
+  const ratio = zoomLevel.value / previous;
+  pan.value = boundedPan({
+    x: mapViewport.width / 2 - (mapViewport.width / 2 - pan.value.x) * ratio,
+    y: mapViewport.height / 2 - (mapViewport.height / 2 - pan.value.y) * ratio,
+  });
+}
+
+function recenter(): void {
+  followPlayer.value = true;
+  pan.value = { x: 0, y: 0 };
+}
+
+function onWheel(event: WheelEvent): void {
+  event.preventDefault();
+  setZoom(zoomLevel.value + (event.deltaY < 0 ? 0.12 : -0.12));
+}
+
+function onPointerDown(event: PointerEvent): void {
+  const target = event.currentTarget;
+  if (!(target instanceof SVGSVGElement)) return;
+  event.preventDefault();
+  if (followPlayer.value) pan.value = followTransform.value;
+  followPlayer.value = false;
+  dragging.value = true;
+  pointerId.value = event.pointerId;
+  lastPointer.value = { x: event.clientX, y: event.clientY };
+  target.setPointerCapture(event.pointerId);
+}
+
+function onPointerMove(event: PointerEvent): void {
+  if (!dragging.value || event.pointerId !== pointerId.value) return;
+  const target = event.currentTarget;
+  if (!(target instanceof SVGSVGElement)) return;
+  const rect = target.getBoundingClientRect();
+  const scaleX = mapViewport.width / Math.max(1, rect.width);
+  const scaleY = mapViewport.height / Math.max(1, rect.height);
+  pan.value = boundedPan({
+    x: pan.value.x + (event.clientX - lastPointer.value.x) * scaleX / zoomLevel.value,
+    y: pan.value.y + (event.clientY - lastPointer.value.y) * scaleY / zoomLevel.value,
+  });
+  lastPointer.value = { x: event.clientX, y: event.clientY };
+}
+
+function onPointerUp(event: PointerEvent): void {
+  if (event.pointerId !== pointerId.value) return;
+  dragging.value = false;
+  pointerId.value = -1;
+}
+
+function onKey(event: KeyboardEvent): void {
+  if (event.key === '+' || event.key === '=') {
+    event.preventDefault();
+    setZoom(zoomLevel.value + 0.12);
+  } else if (event.key === '-') {
+    event.preventDefault();
+    setZoom(zoomLevel.value - 0.12);
+  } else if (event.key.toLowerCase() === 'r') {
+    event.preventDefault();
+    recenter();
+  }
+}
+
+watch(() => props.open, (open) => {
+  if (!open) return;
+  zoomLevel.value = 1;
+  pan.value = { x: 0, y: 0 };
+  followPlayer.value = true;
+  void nextTick(() => mapSurface.value?.focus());
+});
 </script>
 
 <template>
   <div v-if="open" class="map-backdrop" @click.self="emit('close')">
-    <div class="parchment-map-card" role="dialog" aria-modal="true" aria-label="World Map">
-      <!-- Top-left Map Title -->
-      <div class="map-badge">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" />
-          <polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5" />
-        </svg>
-        <span>Valley Map</span>
-      </div>
-
-      <!-- Top-right Region Card -->
-      <div class="location-card">
-        <div class="loc-header">
-          <svg class="loc-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z" />
-            <circle cx="12" cy="10" r="2.2" />
-          </svg>
-          <span class="loc-title">Gitakure Valley</span>
+    <section class="map-card" role="dialog" aria-modal="true" aria-labelledby="map-title">
+      <header class="map-header">
+        <div>
+          <p class="map-kicker">Field atlas</p>
+          <h2 id="map-title">Gitakure valley</h2>
+          <p class="map-subtitle">Drag to look around · scroll to zoom · R to recenter</p>
         </div>
-        <p class="loc-desc">Peaceful riverside settlement</p>
-      </div>
+        <button class="close-map-btn" type="button" aria-label="Close map" @click="emit('close')">×</button>
+      </header>
 
-      <!-- Close Button (44px touch target) -->
-      <button class="close-map-btn" type="button" aria-label="Close Map" @click="emit('close')">✕</button>
+      <div class="map-body">
+        <svg
+          ref="mapSurface"
+          class="map-surface"
+          :class="{ 'is-dragging': dragging }"
+          viewBox="0 0 800 520"
+          role="img"
+          aria-label="Live map of Gitakure valley"
+          tabindex="0"
+          xmlns="http://www.w3.org/2000/svg"
+          @wheel="onWheel"
+          @pointerdown="onPointerDown"
+          @pointermove="onPointerMove"
+          @pointerup="onPointerUp"
+          @pointercancel="onPointerUp"
+          @keydown="onKey"
+        >
+          <rect width="800" height="520" fill="#91ae76" />
+          <g :transform="mapTransform" class="map-layer">
+            <path d="M24 128 Q 170 62 320 118 T 560 90 T 776 120" class="ridge-line" />
+            <path :d="routes.river" class="atlas-route atlas-river" />
+            <path :d="routes.creek" class="atlas-route atlas-creek" />
+            <path :d="routes.mainRoad" class="atlas-route atlas-road" />
+            <path :d="routes.branchRoad" class="atlas-route atlas-road" />
+            <path d="M92 366 250 346 320 454 140 490Z" class="atlas-terrace" />
+            <path d="M118 391 268 369M144 420 292 399M166 450 311 431" class="atlas-terrace-lines" />
+            <rect x="334" y="230" width="132" height="102" rx="38" class="atlas-village" />
+            <path d="M400 215v130M335 280h130" class="atlas-grid" />
 
-      <!-- Illustrated Map SVG Canvas -->
-      <div class="map-viewport" :style="{ transform: `scale(${zoomLevel})` }">
-        <svg class="illustrated-map" viewBox="0 0 800 520" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <rect width="800" height="520" fill="#93b374" />
+            <g v-for="marker in mapMarkers" :key="marker.id" :transform="markerTransform(marker)" class="atlas-marker">
+              <title>{{ marker.label }}</title>
+              <circle v-if="marker.kind === 'shrine' || marker.kind === 'pagoda'" r="10" class="marker-sacred" />
+              <rect v-else-if="marker.kind === 'npc'" x="-5" y="-5" width="10" height="10" rx="5" class="marker-npc" />
+              <rect v-else-if="marker.kind === 'cat' || marker.kind === 'boat'" x="-6" y="-6" width="12" height="12" rx="2" class="marker-companion" />
+              <rect v-else x="-6" y="-6" width="12" height="12" rx="3" :class="`marker-${marker.kind}`" />
+            </g>
 
-          <!-- Distant Mountain Ridge Contours -->
-          <path d="M0 80 Q 200 30 400 90 T 800 60 L 800 0 L 0 0 Z" fill="#6f9457" opacity="0.6" />
-          <path d="M0 130 Q 300 70 550 140 T 800 110 L 800 0 L 0 0 Z" fill="#7fa563" opacity="0.5" />
-
-          <!-- Southwest Terraced Rice Paddies -->
-          <g class="rice-paddies" fill="#d2b86f" stroke="#a38843" stroke-width="2">
-            <polygon points="60,420 180,400 240,460 110,500" />
-            <polygon points="190,395 300,380 340,440 250,455" />
-            <polygon points="255,465 345,450 375,510 270,515" />
-            <line x1="80" y1="450" x2="220" y2="430" stroke="#bfa353" stroke-dasharray="4 4" />
-            <line x1="130" y1="415" x2="160" y2="485" stroke="#bfa353" stroke-dasharray="4 4" />
-          </g>
-
-          <!-- Main Winding River + Eastern Village Creek -->
-          <path
-            d="M 405 0 C 398 110 420 190 400 260 C 380 330 420 420 395 520"
-            stroke="#4c91ae"
-            stroke-width="26"
-            stroke-linecap="round"
-          />
-          <path
-            d="M 405 0 C 398 110 420 190 400 260 C 380 330 420 420 395 520"
-            stroke="#73b8d1"
-            stroke-width="14"
-            stroke-linecap="round"
-            opacity="0.7"
-          />
-          <!-- Eastern Creek flowing beneath village bridge (18, -2) -->
-          <path
-            d="M 432 220 C 438 250 426 270 430 295"
-            stroke="#4c91ae"
-            stroke-width="10"
-            stroke-linecap="round"
-          />
-
-          <!-- Village Dirt Thoroughfare -->
-          <g stroke="#e0cbb0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
-            <path d="M 402 280 L 400 260 L 394 218 L 400 202" />
-            <path d="M 402 266 L 418 262 L 430 258 L 444 250" />
-          </g>
-
-          <!-- Bridges -->
-          <g class="bridges">
-            <!-- Eastern Creek Bridge -->
-            <rect x="421" y="253" width="16" height="8" rx="2" fill="#6d472c" stroke="#3b2313" stroke-width="1.5" />
-            <!-- South River Crossing -->
-            <rect x="394" y="287" width="18" height="8" rx="2" fill="#6d472c" stroke="#3b2313" stroke-width="1.5" />
-          </g>
-
-          <!-- Forest Clusters -->
-          <g class="forest-trees">
-            <circle cx="140" cy="110" r="18" fill="#3e6b36" />
-            <circle cx="165" cy="95" r="22" fill="#2d5227" />
-            <circle cx="580" cy="180" r="20" fill="#335f2c" />
-            <circle cx="620" cy="210" r="18" fill="#447a3a" />
-            <circle cx="380" cy="255" r="11" fill="#f472b6" opacity="0.95" />
-            <circle cx="424" cy="224" r="10" fill="#fbcfe8" />
-          </g>
-
-          <!-- Landmarks -->
-          <!-- Village Houses -->
-          <g transform="translate(384, 245)" title="Village Manor">
-            <rect x="-8" y="-6" width="16" height="12" rx="2" fill="#5c432d" stroke="#2a1d13" stroke-width="1.5" />
-            <polygon points="-11,-5 0,-13 11,-5" fill="#3f2e21" />
-          </g>
-          <g transform="translate(415, 276)" title="Village House">
-            <rect x="-7" y="-5" width="14" height="10" rx="2" fill="#9c5f42" stroke="#2a1d13" stroke-width="1.5" />
-            <polygon points="-9,-4 0,-11 9,-4" fill="#b5643f" />
-          </g>
-
-          <!-- Kavu-Jinja Sanctuary & Torii (0, -48) -->
-          <g transform="translate(398, 206)" title="Kavu-Jinja Shrine">
-            <circle cx="0" cy="0" r="10" fill="#2b211a" stroke="#f6eee2" stroke-width="1.5" />
-            <path d="M-5 -4 H5 M-4 -1 H4 M-2.5 -4 V5 M2.5 -4 V5" stroke="#e11d48" stroke-width="1.7" stroke-linecap="round" />
-          </g>
-
-          <!-- West Farmstead -->
-          <g transform="translate(369, 278)" title="West Bank Farmstead">
-            <circle cx="0" cy="0" r="9" fill="#5d7f67" stroke="#f6eee2" stroke-width="1.5" />
-            <rect x="-3" y="-3" width="6" height="6" fill="#f6eee2" />
-          </g>
-
-          <!-- Player Marker Pin -->
-          <g :transform="`translate(${playerPin.x}, ${playerPin.y})`" class="player-map-pin">
-            <title>You are here</title>
-            <circle cx="0" cy="0" r="14" fill="rgba(214, 146, 62, 0.3)" class="pin-pulse" />
-            <circle cx="0" cy="0" r="8" fill="#ffffff" stroke="#b93828" stroke-width="2.5" />
-            <polygon points="0,-5 -3.5,2.5 3.5,2.5" fill="#b93828" />
+            <g v-if="playerMarker" :transform="markerTransform(playerMarker)" class="atlas-player">
+              <title>You are here</title>
+              <circle r="16" class="player-ring" />
+              <path d="M0 -12 8 8 0 4 -8 8Z" />
+            </g>
           </g>
         </svg>
+
+        <aside class="map-legend" aria-label="Map legend">
+          <div class="legend-heading">Reading the valley</div>
+          <div class="legend-row"><span class="legend-swatch player-swatch"></span><span>You</span></div>
+          <div class="legend-row"><span class="legend-swatch villager-swatch"></span><span>Villagers</span><strong>{{ villagers.length }}</strong></div>
+          <div class="legend-row"><span class="legend-swatch place-swatch"></span><span>Places</span></div>
+          <div class="legend-row"><span class="legend-swatch water-swatch"></span><span>River and creek</span></div>
+        </aside>
       </div>
 
-      <!-- Bottom-right Map Controls -->
-      <div class="map-actions-bar">
-        <button class="map-action-btn" type="button" @click="toggleZoom">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <line x1="20" y1="20" x2="16.2" y2="16.2" />
-            <line x1="11" y1="8" x2="11" y2="14" />
-            <line v-if="zoomLevel === 1" x1="8" y1="11" x2="14" y2="11" />
-          </svg>
-          <span>{{ zoomLevel === 1 ? 'Zoom in' : 'Reset view' }}</span>
-        </button>
-
-        <button class="map-action-btn" type="button" @click="emit('close')">
-          <kbd>Esc</kbd>
-          <span>Close</span>
-        </button>
-      </div>
-    </div>
+      <footer class="map-actions-bar">
+        <button class="map-action-btn" type="button" @click="setZoom(zoomLevel - 0.12)" aria-label="Zoom out">−</button>
+        <span class="zoom-readout">{{ Math.round(zoomLevel * 100) }}%</span>
+        <button class="map-action-btn" type="button" @click="setZoom(zoomLevel + 0.12)" aria-label="Zoom in">+</button>
+        <button class="map-action-btn recenter-btn" type="button" @click="recenter">Recenter on you</button>
+        <button class="map-action-btn" type="button" @click="emit('close')"><kbd>Esc</kbd><span>Close</span></button>
+      </footer>
+    </section>
   </div>
 </template>
 
@@ -171,200 +229,217 @@ function toggleZoom() {
 .map-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 13, 11, 0.72);
+  z-index: 480;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 480;
   padding: 20px;
-  user-select: none;
-  font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
+  background: rgba(15, 19, 16, 0.76);
+  font-family: var(--font-body, 'Zen Kaku Gothic New', system-ui, sans-serif);
 }
 
-.parchment-map-card {
-  position: relative;
-  width: min(860px, 94vw);
-  background: #f6eee2;
-  border: 1px solid rgba(43, 33, 26, 0.35);
-  border-radius: 12px;
+.map-card {
+  width: min(960px, 96vw);
   overflow: hidden;
-  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.5);
-  animation: popIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-@keyframes popIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.map-badge {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  z-index: 10;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(24, 19, 15, 0.86);
-  border: 1px solid rgba(246, 232, 208, 0.24);
+  border: 1px solid rgba(43, 33, 26, 0.38);
   border-radius: 8px;
-  padding: 8px 14px;
-  color: #f6eee2;
-  font-size: 13.5px;
-  font-weight: 600;
+  background: #f6eee2;
+  color: #2b211a;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.44);
 }
 
-.map-badge svg {
-  width: 16px;
-  height: 16px;
-  color: #d6923e;
+.map-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid rgba(43, 33, 26, 0.2);
+}
+
+.map-kicker {
+  margin: 0 0 2px;
+  color: #9a5a2e;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h2 {
+  margin: 0;
+  font: 600 26px/1.1 var(--font-display, Georgia, serif);
+}
+
+.map-subtitle {
+  margin: 6px 0 0;
+  color: #5e5042;
+  font-size: 12px;
 }
 
 .close-map-btn {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  z-index: 10;
-  background: rgba(24, 19, 15, 0.86);
-  border: 1px solid rgba(246, 232, 208, 0.24);
-  border-radius: 8px;
-  width: 44px;
-  height: 44px;
-  color: #f6eee2;
-  font-size: 16px;
-  cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 160ms ease, color 160ms ease;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(43, 33, 26, 0.28);
+  border-radius: 6px;
+  background: transparent;
+  color: #2b211a;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
 }
 
-.close-map-btn:hover {
-  background: rgba(43, 33, 26, 0.96);
-  color: #ffffff;
+.close-map-btn:hover,
+.close-map-btn:focus-visible,
+.map-action-btn:hover,
+.map-action-btn:focus-visible {
+  border-color: #9a5a2e;
+  background: rgba(154, 90, 46, 0.1);
 }
 
 .close-map-btn:focus-visible,
-.map-action-btn:focus-visible {
+.map-action-btn:focus-visible,
+.map-surface:focus-visible {
   outline: 2px solid #d6923e;
   outline-offset: 2px;
 }
 
-.location-card {
-  position: absolute;
-  top: 16px;
-  right: 68px;
-  z-index: 10;
-  background: #fbf5eb;
-  border: 1px solid rgba(43, 33, 26, 0.24);
-  border-radius: 8px;
-  padding: 8px 14px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+.map-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 174px;
+  gap: 16px;
+  padding: 16px 20px 18px;
 }
 
-.loc-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.loc-svg {
-  width: 15px;
-  height: 15px;
-  color: #9a5a2e;
-  flex-shrink: 0;
-}
-
-.loc-title {
-  font-family: Georgia, 'Shippori Mincho', serif;
-  font-size: 14px;
-  font-weight: 600;
-  color: #2b211a;
-}
-
-.loc-desc {
-  font-size: 12px;
-  color: #5e5042;
-  margin: 2px 0 0 21px;
-}
-
-.map-viewport {
-  width: 100%;
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.illustrated-map {
-  width: 100%;
-  height: 100%;
+.map-surface {
   display: block;
+  width: 100%;
+  min-height: 320px;
+  max-height: min(60vh, 520px);
+  overflow: hidden;
+  border: 1px solid rgba(43, 33, 26, 0.35);
+  border-radius: 4px;
+  background: #91ae76;
+  cursor: grab;
+  touch-action: none;
 }
 
-.player-map-pin .pin-pulse {
-  animation: pulsePin 1.8s infinite ease-out;
+.map-surface.is-dragging { cursor: grabbing; }
+.atlas-route { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.atlas-river { stroke: #4f94ad; stroke-width: 24; }
+.atlas-creek { stroke: #6aaec0; stroke-width: 10; }
+.atlas-road { stroke: #ddbd88; stroke-width: 7; stroke-dasharray: 12 7; }
+.ridge-line { fill: none; stroke: rgba(75, 105, 61, 0.46); stroke-width: 18; }
+.atlas-terrace { fill: rgba(211, 180, 106, 0.72); stroke: rgba(110, 91, 48, 0.6); stroke-width: 2; }
+.atlas-terrace-lines { fill: none; stroke: rgba(150, 122, 61, 0.62); stroke-width: 2; }
+.atlas-village { fill: rgba(109, 78, 55, 0.45); stroke: rgba(67, 49, 38, 0.68); stroke-width: 2; }
+.atlas-grid { stroke: rgba(246, 238, 226, 0.26); stroke-width: 1; }
+.atlas-marker { stroke: #f6eee2; stroke-width: 1.5; }
+.marker-sacred { fill: #b75e4b; }
+.marker-npc { fill: #d8d2bd; }
+.marker-companion { fill: #e2ad72; }
+.marker-village { fill: #9a5a2e; }
+.marker-campfire,
+.marker-bench,
+.marker-bridge,
+.marker-farm,
+.marker-house,
+.marker-dock,
+.marker-poi { fill: #5d7f67; }
+.atlas-player path { fill: #d6923e; stroke: #2b211a; stroke-width: 2; }
+.player-ring { fill: rgba(214, 146, 62, 0.18); stroke: #d6923e; stroke-width: 2; stroke-dasharray: 4 4; }
+
+.map-legend {
+  align-self: start;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-left: 1px solid rgba(43, 33, 26, 0.18);
+  color: #5e5042;
+  font-size: 12px;
 }
 
-@keyframes pulsePin {
-  0% { r: 8; opacity: 0.75; }
-  100% { r: 22; opacity: 0; }
+.legend-heading {
+  margin-bottom: 2px;
+  color: #2b211a;
+  font: 600 16px/1.2 var(--font-display, Georgia, serif);
 }
+
+.legend-row {
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.legend-row strong { color: #2b211a; font-variant-numeric: tabular-nums; }
+.legend-swatch { width: 9px; height: 9px; border: 1px solid #2b211a; border-radius: 50%; }
+.player-swatch { background: #d6923e; }
+.villager-swatch { background: #d8d2bd; }
+.place-swatch { border-radius: 2px; background: #5d7f67; }
+.water-swatch { border: 0; border-radius: 0; background: #4f94ad; }
 
 .map-actions-bar {
-  position: absolute;
-  bottom: 16px;
-  right: 16px;
-  z-index: 10;
   display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid rgba(43, 33, 26, 0.2);
 }
 
 .map-action-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 7px;
+  min-width: 44px;
   min-height: 44px;
-  background: rgba(24, 19, 15, 0.86);
-  border: 1px solid rgba(246, 232, 208, 0.24);
-  border-radius: 8px;
-  padding: 8px 14px;
-  color: #f6eee2;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  padding: 8px 12px;
+  border: 1px solid rgba(43, 33, 26, 0.26);
+  border-radius: 5px;
+  background: transparent;
+  color: #2b211a;
+  font: 500 13px/1 var(--font-body, system-ui, sans-serif);
   cursor: pointer;
-  transition: background-color 160ms ease;
 }
 
-.map-action-btn:hover {
-  background: rgba(43, 33, 26, 0.96);
-}
-
-.map-action-btn svg {
-  width: 16px;
-  height: 16px;
+.zoom-readout {
+  min-width: 46px;
+  color: #5e5042;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .map-action-btn kbd {
-  background: rgba(246, 238, 226, 0.16);
-  border: 1px solid rgba(246, 238, 226, 0.28);
-  color: #f6eee2;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  border-radius: 4px;
-  padding: 1px 6px;
+  padding: 2px 5px;
+  border: 1px solid rgba(43, 33, 26, 0.25);
+  border-radius: 3px;
+  background: rgba(43, 33, 26, 0.08);
+  font: 600 11px/1 var(--font-body, system-ui, sans-serif);
+}
+
+@media (max-width: 760px) {
+  .map-body { grid-template-columns: 1fr; }
+  .map-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid rgba(43, 33, 26, 0.18); border-left: 0; }
+  .legend-heading { grid-column: 1 / -1; }
+  .recenter-btn { flex: 1; }
+}
+
+@media (max-width: 520px) {
+  .map-backdrop { padding: 10px; }
+  .map-header, .map-body { padding-left: 12px; padding-right: 12px; }
+  .map-actions-bar { flex-wrap: wrap; padding-left: 12px; padding-right: 12px; }
+  .map-action-btn.recenter-btn { order: 5; width: 100%; }
+  h2 { font-size: 22px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .parchment-map-card,
-  .map-viewport,
-  .player-map-pin .pin-pulse {
-    animation: none;
-    transition: none;
-  }
+  .close-map-btn,
+  .map-action-btn { transition: none; }
 }
 </style>

@@ -29,8 +29,6 @@ All paths are relative to the served `public/` root.
 
 | Manifest id | File | three-ws source | License | Notes |
 | --- | --- | --- | --- | --- |
-| `player_mito` | `assets/models/characters/player_mito.glb` | Avatar `2edc801e-f82d-40e4-af1e-3a5cd71b6806` ("mito", owned by this account) | User-owned | Ready Player Me rig: 145 nodes, 10 skinned meshes, 67 joints, 12,166 tris, 1.16 MB, no embedded clips. RPM bone names are Mixamo-style (`Hips`, `Spine`, …), so Mixamo clips bind by name |
-| `npc_peasant` | `assets/models/characters/npc_peasant.glb` | `character:peasant-man` | Mixamo | 1 skinned mesh, 43 joints, embedded clip `mixamo.com`, ~2.05 m tall. Bones are prefixed `mixamorig:` |
 | `kerala_diya_lantern` | `assets/models/props/kerala_diya_lantern.glb` | `object:brass_diya_lantern` | CC0 | Brass hanging diya, 0.12 × 0.29 × 0.12 m |
 | `oil_lamp` | `assets/models/props/oil_lamp.glb` | `object:vintage_oil_lamp` | CC0 | 0.22 × 0.80 × 0.22 m |
 | `brass_pot` | `assets/models/props/brass_pot.glb` | `object:brass_pot_01` | CC0 | 0.30 m across; cooking prop |
@@ -38,8 +36,8 @@ All paths are relative to the served `public/` root.
 | `fish_knife` | `assets/models/props/fish_knife.glb` | `object:fish_knife` | CC0 | 0.17 m long |
 | `bananas` | `assets/models/crops/bananas.glb` | `object:bananas` | CC0 | 0.26 m bunch; Kerala crop prop |
 
-A full-body portrait rendered by three-ws (`render_avatar_image`) is saved at
-`public/assets/portraits/player_mito.png`.
+The character GLBs sourced during evaluation (and the rendered portrait) were
+removed: the game's own procedural rigs are the shipped characters.
 
 ## 2b. Where the animals, crops and NPC models actually live
 
@@ -58,8 +56,7 @@ is not a gap:
   `seed_chili` to their crops. `bananas.glb` is a decorative fruit prop, not
   the farming system.
 - **NPCs are procedural rigs** built in `src/game/entities/NPC.ts` (maiden,
-  elder man, elder woman, child, farmer). `npc_peasant.glb` is an optional
-  rigged GLB alternative.
+  elder man, elder woman, child, farmer). No external NPC GLB is shipped.
 - **The player characters already match the reference art** in
   `CharacterFactory.ts`: Mika (female) is the red kimono with cream floral
   skirt, olive obi, sakura motifs and blossom hairpin; the Traveler (male) is
@@ -138,13 +135,10 @@ The 113 preset names are real library entries (`list_animations`), so
 
 Verified by matching every clip track's bone name against each GLB's node names:
 
-- `player_mito` (Ready Player Me) uses unprefixed Mixamo bone names (`Hips`,
-  `Spine`, `LeftArm`, …). **All 9 catalog clips match 50/50 bones and all 6
-  retargeted clips match 53/53**, so they bind by name. The retargeted files
-  additionally carry a hip-scale correction from three-ws.
-- `npc_peasant` uses the `mixamorig:` prefix (`mixamorig:Hips`, …), so the same
-  clips match **0/50** until the prefix is stripped (or the model is retargeted).
-  This is a one-line normalisation, not a rig incompatibility.
+- The sourced character GLBs were removed in favour of the procedural rigs.
+  The saved clips are Mixamo-keyed: Ready Player Me bone names match them
+  unprefixed, while `mixamorig:`-prefixed rigs need the prefix stripped.
+  The retargeted files carry a hip-scale correction from three-ws.
 - Use `SkeletonUtils.clone()` for skinned instances; `Object3D.clone()` shares
   the skeleton and breaks independent playback.
 - `text_to_animation` would cover `pet`/`cook`, but it is unconfigured in this
@@ -186,5 +180,4 @@ than guessing them; the three.ws docs describe the Forge and auto-rig flows at
 - Polyhaven objects and `m2m-*` animation clips: CC0.
 - Mixamo characters: Adobe Mixamo license (free for game use, no raw-asset
   redistribution); keep attribution and do not republish the GLB standalone.
-- `player_mito.glb`: the account owner's own avatar.
 - Quaternius nature pack already in `public/glb/`: CC0 (see `README.md`).

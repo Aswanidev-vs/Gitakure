@@ -30,7 +30,9 @@ made (`public/assets/`, `asset-manifest.json`, `docs/`).
 | 11 | World | `InstancedProps.buildBands` (~29M road-distance checks) + terrain paint (~6.3M), synchronously (`InstancedProps.ts:220-272`, `TerrainSystem.ts:290-375`) | High |
 | 12 | Map | Opens (M) but is a static illustration: player props unused, no HUD/touch button, no landmarks | Medium |
 
-Also: the new `player_mito.glb` needs `MeshoptDecoder` (verified loader error), and no start guard exists for clicking Begin during the initial build.
+Also: no start guard exists for clicking Begin during the initial build. (The
+sourced character GLB and its meshopt requirement were later removed; the
+procedural rigs are authoritative.)
 
 ---
 
@@ -234,13 +236,9 @@ Exact patch (apply when source edits are allowed):
 - Sourced and saved: one rigged player avatar (Ready Player Me, 67 joints,
   12,166 tris, validated 0 errors), one Mixamo NPC, six CC0 props/crops, nine
   CC0 Mixamo-keyed clips, and six retargeted player clips (53/53 bones).
-- `player_mito.glb` requires `EXT_meshopt_compression`; `AssetManager.ts:17`
-  uses a bare `GLTFLoader`, so integration must add `MeshoptDecoder`.
-  Verified in Chromium with the game's own Three.js r187 import map: the bare
-  loader fails with `THREE.GLTFLoader: setMeshoptDecoder must be called before
-  loading compressed files`; after
-  `loader.setMeshoptDecoder(MeshoptDecoder)` the same file loads as 10 skinned
-  meshes / 67 bones. The saved `walk` clip has 53 tracks over 52 bone names.
+- The evaluated character GLB was meshopt-compressed and needed
+  `MeshoptDecoder`; it was removed, so nothing shipped requires it. Keep the
+  note for any future GLB: `AssetManager.ts:17` uses a bare `GLTFLoader`.
 - `public/glb` is exactly the 16 runtime assets; the 22 missing registry
   entries are catalog-only.
 

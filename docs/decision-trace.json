@@ -40,5 +40,11 @@
     "reason": "The brief asks for an immersive playable world, and a hard 140m boundary makes exploration feel like a prototype; coordinate-seeded chunks extend the same countryside without loading an unbounded scene.",
     "alternatives": ["One much larger static terrain mesh", "A fully infinite terrain rewrite with no authored village boundary", "Invisible world walls"],
     "tradeoff": "Chunk creation causes a small synchronous cost when crossing a tile boundary, so the active ring stays deliberately small and uses lightweight procedural assets."
+  },
+  {
+    "decision": "Use one serializable map-marker snapshot for the minimap and full atlas",
+    "reason": "Player feedback depends on the map agreeing with the live Three.js X/Z state; sharing the projection and marker vocabulary removes the previous hard-coded pin drift and keeps navigation readable.",
+    "alternatives": ["A DOM-only minimap approximation", "Separate static and live map implementations", "A second Three.js minimap camera"],
+    "tradeoff": "The snapshot grows slightly at the existing 4Hz UI cadence, but the map stays cheap, testable, and independent of scene objects."
   }
 ]

@@ -1,31 +1,5 @@
 {
   "models": {
-    "player_mito": {
-      "path": "assets/models/characters/player_mito.glb",
-      "scale": 1.0,
-      "clips": [
-        "idle",
-        "walk",
-        "run",
-        "jump",
-        "farm_till",
-        "farm_water",
-        "swim",
-        "swim_idle",
-        "fish_cast",
-        "fish_reel",
-        "fish_catch",
-        "farm_harvest",
-        "farm_plant"
-      ],
-      "category": "character"
-    },
-    "npc_peasant": {
-      "path": "assets/models/characters/npc_peasant.glb",
-      "scale": 1.0,
-      "clips": [],
-      "category": "character"
-    },
     "kerala_diya_lantern": {
       "path": "assets/models/props/kerala_diya_lantern.glb",
       "scale": 1.0,

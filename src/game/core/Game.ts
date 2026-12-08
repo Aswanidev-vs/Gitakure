@@ -37,7 +37,7 @@ import { setSurfaceAnisotropy } from '@/game/procedural/textures';
 import { Rng } from '@/utils/rng';
 import { gameStateRepo, settingsRepo } from '@/database/repositories';
 import { DEFAULT_SETTINGS, type GameSettings, type PlayerState, type WorldState } from '@/types';
-import { AnimationStateMachine, ONE_SHOT_STATES, clipsMatchRig, type AnimState } from '@/game/animations/AnimationStateMachine';
+import { AnimationStateMachine, ONE_SHOT_STATES, type AnimState } from '@/game/animations/AnimationStateMachine';
 import { WaterField } from '@/game/physics/WaterField';
 import { PlayerStats } from '@/game/gameplay/PlayerStats';
 import { GameplayRuntime } from '@/game/gameplay/GameplayRuntime';
@@ -50,6 +50,7 @@ import { AnimalSystem } from '@/game/gameplay/animals/AnimalSystem';
 import { HuntingSystem } from '@/game/gameplay/animals/HuntingSystem';
 import { CookingSystem } from '@/game/gameplay/cooking/CookingSystem';
 import { FamilySystem } from '@/game/gameplay/family/FamilySystem';
+import { STATIC_MAP_MARKERS, type MapMarker } from '@/game/map/mapData';
 
 /**
  * Game — top-level Three.js orchestrator. Owns the renderer, scene, camera,
@@ -222,8 +223,6 @@ export class Game {
       renderer: this.renderer.instance,
       playerPosition: () => this.player?.group.position.toArray() ?? null,
       catPosition: () => this.cat?.group.position.toArray() ?? null,
-      /** True when the avatar is driven by a real AnimationMixer. */
-      clipDriven: () => this.player?.clipDriven ?? false,
       animState: () => this.animations.state,
       swimming: () => this.movement?.isSwimming ?? false,
       moveEnabled: () => this.movement?.isEnabled ?? false,
@@ -503,10 +502,6 @@ export class Game {
       cameraColliders: [this.worldManager.village.group],
     });
 
-    // If the art pipeline has shipped a rigged player whose clips bind, hand
-    // the pose to a real AnimationMixer. When it has not (the normal case
-    // today) the same state machine drives the procedural rig instead.
-    void this.tryBindPlayerClips();
     const collect = (id: string, text: string) => {
       this.inventory.add(id);
       this.player?.playAction('harvest');
@@ -857,40 +852,6 @@ export class Game {
     this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
   }
 
-  /**
-   * Try to drive the avatar with a real AnimationMixer, but only when the clips
-   * genuinely match the model's skeleton. Otherwise the procedural rig — the
-   * default until the art pipeline ships a compatible rig — stays in charge.
-   */
-  private async tryBindPlayerClips(): Promise<void> {
-    if (!this.player) return;
-    try {
-      const instance = await assetLoader.createInstance('player_mito');
-      if (instance.fallback || instance.clips.length === 0) {
-        instance.mixer.stopAllAction();
-        return;
-      }
-      if (!clipsMatchRig(instance.group, instance.clips)) {
-        instance.mixer.stopAllAction();
-        return;
-      }
-      // Sanity-check the body: a wrong-scale or floating model is worse than
-      // the procedural rig it would replace.
-      const box = new THREE.Box3().setFromObject(instance.group);
-      const size = box.getSize(new THREE.Vector3());
-      if (size.y < 1.2 || size.y > 2.4) {
-        instance.mixer.stopAllAction();
-        return;
-      }
-      // Feet on the ground plane, matching the procedural rig contract.
-      instance.group.position.y -= box.min.y;
-      if (!this.animations.bindMixer(instance.mixer, instance.clips)) return;
-      this.player.attachClipModel(instance.group);
-    } catch {
-      // No compatible rig: the procedural body remains authoritative.
-    }
-  }
-
   private toggleBoat(): void {
     if (!this.boat || !this.player || !this.movement) return;
     if (!this.boating) {
@@ -1207,6 +1168,7 @@ export class Game {
         z: this.playerState.position[2],
         rotation: this.playerState.rotation,
       },
+      mapMarkers: this.buildMapMarkers(),
       time: this.world.time,
       day: this.world.day,
       season: this.world.season,
@@ -1215,6 +1177,48 @@ export class Game {
       fps: this.fps,
       drawCalls: this.renderer.instance.info.render.calls,
     };
+  }
+
+  private buildMapMarkers(): MapMarker[] {
+    const markers: MapMarker[] = STATIC_MAP_MARKERS.map((marker) => ({ ...marker }));
+    const player = this.player?.group.position ?? { x: this.playerState.position[0], z: this.playerState.position[2] };
+    markers.push({
+      id: 'player',
+      kind: 'player',
+      label: 'You are here',
+      x: player.x,
+      z: player.z,
+      rotation: this.playerState.rotation,
+    });
+    for (const npc of this.npcs) {
+      markers.push({
+        id: `npc-${npc.name}`,
+        kind: 'npc',
+        label: npc.name,
+        x: npc.group.position.x,
+        z: npc.group.position.z,
+      });
+    }
+    if (this.cat) {
+      markers.push({
+        id: 'cat',
+        kind: 'cat',
+        label: 'Cat',
+        x: this.cat.group.position.x,
+        z: this.cat.group.position.z,
+      });
+    }
+    if (this.boat) {
+      markers.push({
+        id: 'canoe',
+        kind: 'boat',
+        label: 'Backwater canoe',
+        x: this.boat.group.position.x,
+        z: this.boat.group.position.z,
+        rotation: this.boat.headingYaw,
+      });
+    }
+    return markers;
   }
 
   private render(dt: number): void {

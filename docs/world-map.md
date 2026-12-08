@@ -52,8 +52,9 @@ z ∈ (−26, 22), half-width 3.8, surface y = −0.22.
 
 ## In-game map
 
-The `M` map opens but is decorative: `WorldMapModal.vue:4-8` declares
-`playerX/playerZ` and never uses them, the pin is hard-coded at
-`translate(460, 240)`, and no HUD/touch button opens it. The exact four-step
-patch is in `docs/audit.md` §4. It was not applied because this pass forbids
-`.vue`/`.ts` edits while the parallel refactor runs.
+The live map uses `src/game/map/mapData.ts` as its source of truth. `worldToMap`
+projects the authored 256m square into both the HUD minimap and the full atlas;
+the projection clamps wilderness positions at the visible edge. `GameSnapshot`
+publishes static places plus the player, five villagers, cat, and canoe at the
+existing 4Hz snapshot cadence. The `M` key, HUD Map control, minimap, and touch
+Map control open the same full map, which supports drag-pan, zoom, and recenter.

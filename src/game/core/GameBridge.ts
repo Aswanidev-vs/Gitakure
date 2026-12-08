@@ -1,5 +1,6 @@
 import type { CameraMode, GameSettings, InventoryItem } from '@/types';
 import type { PlayState } from '@/types/gameplay';
+import type { MapMarker } from '@/game/map/mapData';
 
 // Typed message contract between the Vue/Pinia UI layer and the Three.js game.
 // Only serializable data crosses this boundary — never scene objects, meshes,
@@ -7,6 +8,7 @@ import type { PlayState } from '@/types/gameplay';
 
 export interface GameSnapshot {
   player: { x: number; y: number; z: number; rotation: number };
+  mapMarkers: MapMarker[];
   time: number; // 0..1 day fraction
   day: number;
   season: string;
