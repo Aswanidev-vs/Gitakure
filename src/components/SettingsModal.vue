@@ -10,9 +10,6 @@ const activeTab = ref<'graphics' | 'audio' | 'controls' | 'accessibility' | 'git
 
 const draft = reactive<GameSettings>(plainSettings(props.settings));
 const selectedCharacterModel = ref<'female' | 'male'>('female');
-const bloomEnabled = ref(true);
-const motionBlurEnabled = ref(false);
-const renderScale = ref(1.0);
 
 watch(
   () => props.open,
@@ -41,9 +38,6 @@ function resetDefaults() {
   draft.audio.sfx = 0.6;
   draft.audio.music = false;
   draft.reducedMotion = false;
-  renderScale.value = 1.0;
-  bloomEnabled.value = true;
-  motionBlurEnabled.value = false;
 }
 
 function apply() {
@@ -217,40 +211,6 @@ function apply() {
                 </button>
               </div>
             </div>
-
-            <!-- Render Scale -->
-            <div class="form-row">
-              <span class="row-label">Render Scale</span>
-              <div class="slider-wrap">
-                <input
-                  v-model.number="renderScale"
-                  type="range"
-                  min="0.5"
-                  max="1.5"
-                  step="0.1"
-                  class="custom-slider"
-                />
-                <span class="slider-val">{{ renderScale.toFixed(1) }}x</span>
-              </div>
-            </div>
-
-            <!-- Bloom Toggle -->
-            <div class="form-row">
-              <span class="row-label">Bloom</span>
-              <label class="toggle-switch">
-                <input v-model="bloomEnabled" type="checkbox" />
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-
-            <!-- Motion Blur Toggle -->
-            <div class="form-row">
-              <span class="row-label">Motion Blur</span>
-              <label class="toggle-switch">
-                <input v-model="motionBlurEnabled" type="checkbox" />
-                <span class="switch-slider"></span>
-              </label>
-            </div>
           </div>
 
           <!-- 2. Audio -->
@@ -356,13 +316,6 @@ function apply() {
               <span class="row-label">Show FPS counter</span>
               <label class="toggle-switch">
                 <input v-model="draft.showFps" type="checkbox" />
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-            <div class="form-row">
-              <span class="row-label">Always Show Weather</span>
-              <label class="toggle-switch">
-                <input v-model="draft.showWeather" type="checkbox" />
                 <span class="switch-slider"></span>
               </label>
             </div>

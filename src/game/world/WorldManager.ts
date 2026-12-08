@@ -49,11 +49,13 @@ export class WorldManager {
     // Main river water following terrain meander channel.
     this.water = new WaterSystem(16, 520, -0.55, 0.045, 7.5);
     this.group.add(this.water.mesh);
+    this.group.add(this.water.group);
 
     // Eastern village creek water passing right beneath the village bridge (18, -2).
     this.creekWater = new WaterSystem(6.8, 48, -0.22, 0.08, 1.6);
     this.creekWater.mesh.position.set(18, -0.22, -2);
     this.group.add(this.creekWater.mesh);
+    this.group.add(this.creekWater.group);
 
     this.vegetation = new VegetationSystem(this.terrain);
     this.props = new InstancedProps(this.terrain);
@@ -117,24 +119,35 @@ export class WorldManager {
     return this.terrain.heightAt(x, z);
   }
 
+  /** Point both water bodies at the sky they reflect. */
+  setWaterMood(horizon: THREE.Color, sun: THREE.Color, sunDir: THREE.Vector3): void {
+    this.water.setMood(horizon, sun, sunDir);
+    this.creekWater.setMood(horizon, sun, sunDir);
+  }
+
+  /** Expanding ring on whichever water body is nearest the event. */
+  addWaterRipple(x: number, z: number, strength = 1): void {
+    this.water.addRipple(x, z, strength);
+    this.creekWater.addRipple(x, z, strength * 0.8);
+  }
+
   /** Spawn a glowing floating lotus paper lantern (Tōrō Nagashi / Deepam) on the stream. */
   spawnRiverLantern(x: number, z: number): void {
     const lantern = new THREE.Group();
     lantern.name = 'floating-river-lantern';
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.07, 8), MAT.woodPlank());
     lantern.add(base);
+    // Emissive shade only: adding a PointLight per lantern recompiled every
+    // material whenever a lantern spawned or drifted out of range.
     const shade = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.3, 0.26), MAT.shojiGlow());
     shade.position.y = 0.18;
     lantern.add(shade);
-    const light = new THREE.PointLight(0xff9b35, 3.8, 6.5, 2);
-    light.position.y = 0.22;
-    lantern.add(light);
 
     const startX = this.terrain.riverCenterAt(z);
     lantern.position.set(Math.abs(x - startX) < 5 ? x : startX, -0.52, z);
     this.group.add(lantern);
     this.riverLanterns.push({ group: lantern, phase: Math.random() * Math.PI * 2, age: 0 });
-    // Cap active floating lanterns at 16 so PointLights stay within frame budget
+    // Cap active floating lanterns so the per-frame drift and churn stay bounded.
     if (this.riverLanterns.length > 16) {
       const oldest = this.riverLanterns.shift();
       if (oldest) {
@@ -148,8 +161,8 @@ export class WorldManager {
 
   update(elapsed: number, dt: number, playerX = 0, playerZ = 0): void {
     this.wilderness.update(playerX, playerZ, elapsed);
-    this.water.update(elapsed);
-    this.creekWater.update(elapsed);
+    this.water.update(elapsed, dt);
+    this.creekWater.update(elapsed, dt);
     this.vegetation.update(elapsed); // grass sway
     this.props.update(elapsed); // instanced plant sway
     this.fireflies.update(elapsed); // ambient golden fireflies

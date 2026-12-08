@@ -1,4 +1,5 @@
 import type { CameraMode, GameSettings, InventoryItem } from '@/types';
+import type { PlayState } from '@/types/gameplay';
 
 // Typed message contract between the Vue/Pinia UI layer and the Three.js game.
 // Only serializable data crosses this boundary — never scene objects, meshes,
@@ -31,6 +32,7 @@ export type GameEvent =
   | { type: 'inventory'; items: InventoryItem[] }
   | { type: 'dialogue'; speaker: string; text: string }
   | { type: 'notes'; entries: FieldNoteEntry[] }
+  | { type: 'playState'; state: PlayState }
   | { type: 'pause' }
   | { type: 'resume' };
 
@@ -45,6 +47,7 @@ export type GameCommand =
   | { type: 'moveInput'; x: number; z: number; run: boolean }
   | { type: 'jump' }
   | { type: 'interact' }
+  | { type: 'playAction'; action: string; payload?: unknown }
   | { type: 'setReducedMotion'; value: boolean }
   | { type: 'setTimeOfDay'; time: number }
   | { type: 'setSeason'; season: string }

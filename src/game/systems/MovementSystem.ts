@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, damp } from '@/utils/math';
 import type { TerrainSystem } from '@/game/world/TerrainSystem';
+import { SWIM_SUBMERSION, slopeSpeedFactor, type WaterField } from '@/game/physics/WaterField';
 
 // WASD / arrow-key movement with smooth acceleration and deceleration,
 // terrain-aware height following, and simple collision against world
@@ -55,6 +56,8 @@ export interface CollisionResolver {
     actorHeight?: number,
     extraCylinders?: readonly CylinderCollider[],
   ): void;
+  /** Ground or bridge-deck height at (x, z). */
+  surfaceHeightAt(x: number, z: number): number;
 }
 
 export const PLAYER_HEIGHT = 1.75;
@@ -285,6 +288,8 @@ export class MovementSystem implements CollisionResolver {
   private facing = 0;
   private speedMultiplier = 1;
   private readonly jump = createJumpState();
+  private waterField: WaterField | null = null;
+  private swimming = false;
 
   constructor(
     private terrain: TerrainSystem,
@@ -334,6 +339,21 @@ export class MovementSystem implements CollisionResolver {
     this.cylindersDirty = true;
   }
 
+  /** Attach the water sampler that turns deep channels into swim zones. */
+  setWaterField(field: WaterField | null): void {
+    this.waterField = field;
+  }
+
+  /** True while the actor is swimming rather than walking. */
+  get isSwimming(): boolean {
+    return this.swimming;
+  }
+
+  /** Input is only read while enabled (menus and pauses disable it). */
+  get isEnabled(): boolean {
+    return this.enabled && !this.sitting;
+  }
+
   /** On-screen stick or any analog source: x = right, z = forward (W is -1). */
   setVirtualInput(x: number, z: number, run = false): void {
     const length = Math.hypot(x, z);
@@ -345,7 +365,7 @@ export class MovementSystem implements CollisionResolver {
 
   /** Jump from a touch button or gamepad, honouring the same buffer as Space. */
   requestJump(): void {
-    if (!this.enabled || this.sitting) return;
+    if (!this.enabled || this.sitting || this.swimming) return;
     requestJump(this.jump);
   }
 
@@ -389,9 +409,7 @@ export class MovementSystem implements CollisionResolver {
       this.velocity.set(0, 0, 0);
       this.targetSpeed = 0;
       this.setVirtualInput(0, 0, false);
-      this.jump.offset = 0;
-      this.jump.velocity = 0;
-      this.jump.airborne = false;
+      resetJumpState(this.jump);
     }
   }
 
@@ -443,7 +461,7 @@ export class MovementSystem implements CollisionResolver {
       // Stop the page from scrolling; the browser's default for Space on a
       // focused body is a scroll, not a game action.
       e.preventDefault();
-      if (!e.repeat && !this.sitting) requestJump(this.jump);
+      if (!e.repeat && !this.sitting) this.requestJump();
       return;
     }
     if (this.sitting) return;
@@ -507,8 +525,16 @@ export class MovementSystem implements CollisionResolver {
     const hasInput = (ix !== 0 || iz !== 0) && !this.sitting;
 
     const running = this.isDown('ShiftLeft', 'ShiftRight') || pad.run || this.virtualRun;
-    const targetSpeed = (hasInput ? (running ? this.cfg.runSpeed : this.cfg.walkSpeed) : 0) * this.speedMultiplier;
-    this.targetSpeed = damp(this.targetSpeed, targetSpeed, hasInput ? this.cfg.accel : this.cfg.decel, dt);
+
+    // Water and slope both act on the speed ceiling, not on the input: the
+    // player keeps steering, the world just refuses to be crossed quickly.
+    const water = this.waterField?.sample(position.x, position.z) ?? null;
+    this.swimming = water?.deep ?? false;
+    let maxSpeed = (hasInput ? (running ? this.cfg.runSpeed : this.cfg.walkSpeed) : 0) * this.speedMultiplier;
+    if (this.swimming) maxSpeed *= 0.55;
+    else maxSpeed *= slopeSpeedFactor(this.terrain.slopeAt(position.x, position.z));
+
+    this.targetSpeed = damp(this.targetSpeed, maxSpeed, hasInput ? this.cfg.accel : this.cfg.decel, dt);
 
     if (hasInput) {
       const dir = moveInputToDir(ix, iz, cameraYaw);
@@ -530,9 +556,15 @@ export class MovementSystem implements CollisionResolver {
       position.x = resolved.x;
       position.z = resolved.z;
     }
-    // Vertical: a ballistic hop layered on top of the surface sample (terrain or bridge deck).
+    // Vertical: a ballistic hop layered on top of the surface sample (terrain or
+    // bridge deck). Deep water replaces the ground plane with buoyancy.
     stepJump(this.jump, dt);
-    position.y = this.surfaceHeightAt(position.x, position.z) + this.jump.offset;
+    if (this.swimming && water) {
+      if (this.jump.airborne) resetJumpState(this.jump);
+      position.y = damp(position.y, water.surfaceY - SWIM_SUBMERSION, 8, dt);
+    } else {
+      position.y = this.surfaceHeightAt(position.x, position.z) + this.jump.offset;
+    }
 
     this.velocity.set(this.moveDir.x * this.targetSpeed, 0, this.moveDir.z * this.targetSpeed);
   }

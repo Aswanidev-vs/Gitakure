@@ -14,3 +14,5 @@ coverage
 tools/perf/*.json
 shot-*.png
 old-*.png
+
+smoke-shots

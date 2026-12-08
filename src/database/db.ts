@@ -11,6 +11,8 @@ export interface GameStateRecord {
   inventory?: Record<string, number>;
   friendships?: Record<string, number>;
   discoveredLandmarks?: string[];
+  /** Serializable gameplay module state (crops, animals, recipes, family). */
+  gameplay?: unknown;
   updatedAt: number;
 }
 

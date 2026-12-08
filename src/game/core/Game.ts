@@ -31,11 +31,25 @@ import { SeasonSystem } from '@/game/systems/SeasonSystem';
 import { AudioSystem } from '@/game/systems/AudioSystem';
 import { GitHubWorldSystem } from '@/game/systems/GitHubWorldSystem';
 import { Cat } from '@/game/entities/Cat';
+import { Boat } from '@/game/entities/Boat';
 import { createStoneLantern } from '@/game/procedural/props';
 import { setSurfaceAnisotropy } from '@/game/procedural/textures';
 import { Rng } from '@/utils/rng';
 import { gameStateRepo, settingsRepo } from '@/database/repositories';
 import { DEFAULT_SETTINGS, type GameSettings, type PlayerState, type WorldState } from '@/types';
+import { AnimationStateMachine, ONE_SHOT_STATES, clipsMatchRig, type AnimState } from '@/game/animations/AnimationStateMachine';
+import { WaterField } from '@/game/physics/WaterField';
+import { PlayerStats } from '@/game/gameplay/PlayerStats';
+import { GameplayRuntime } from '@/game/gameplay/GameplayRuntime';
+import { PlayerController } from '@/game/gameplay/PlayerController';
+import type { GameplayContext, WorldClock } from '@/game/gameplay/types';
+import { assetLoader } from '@/game/assets/AssetLoader';
+import { FishingSystem } from '@/game/gameplay/fishing/FishingSystem';
+import { FarmingSystem } from '@/game/gameplay/farming/FarmingSystem';
+import { AnimalSystem } from '@/game/gameplay/animals/AnimalSystem';
+import { HuntingSystem } from '@/game/gameplay/animals/HuntingSystem';
+import { CookingSystem } from '@/game/gameplay/cooking/CookingSystem';
+import { FamilySystem } from '@/game/gameplay/family/FamilySystem';
 
 /**
  * Game — top-level Three.js orchestrator. Owns the renderer, scene, camera,
@@ -70,8 +84,20 @@ export class Game {
   private githubWorld: GitHubWorldSystem;
   private npcs: NPC[] = [];
   private cat: Cat | null = null;
+  private boat: Boat | null = null;
   private lantern: THREE.Group | null = null;
+  private playerController: PlayerController | null = null;
+  private readonly animations = new AnimationStateMachine();
+  private readonly stats = new PlayerStats();
+  private playRuntime!: GameplayRuntime;
+  private readonly waterField: WaterField;
+  private playEmitTimer = 0;
+  /** True while the player is seated in the canoe rather than walking. */
+  private boating = false;
   private isMenuMode = true;
+  /** Set by dispose(); an in-flight start()/build must not touch a dead game. */
+  private disposed = false;
+  private starting = false;
   private resumeTime = 0.725;
   private resumeDay = 1;
   private composer: EffectComposer | null = null;
@@ -94,6 +120,8 @@ export class Game {
   private manuallyPaused = false;
   private lastInteraction: string | null = null;
   private lastSentPrompt: string | null = null;
+  /** Saved gameplay state, applied once the modules are registered. */
+  private pendingGameplay: unknown = null;
   /** Last time-of-day the sky, clouds and lights were rebuilt for. */
   private ambientTime = Number.NaN;
   /** Reused blocker list so the NPC loop allocates nothing per frame. */
@@ -112,7 +140,6 @@ export class Game {
     this.container = container;
     this.bridge = gameBridge;
     this.settings = settings;
-    this.bridge.onCommand((cmd) => this.handleCommand(cmd));
 
     this.loop = new GameLoop();
     this.renderer = new Renderer(container, resolveGraphics(settings.graphics.quality));
@@ -123,6 +150,15 @@ export class Game {
         mode: settings.camera.mode,
         followDistance: settings.camera.followDistance,
         fov: settings.camera.fov,
+        // The camera must be able to ask the ground how high it is, or it
+        // buries itself in a hillside the moment the player walks uphill. In a
+        // channel the water plane is the floor: a swimmer's camera belongs
+        // above the surface, not inside the river.
+        groundHeight: (x, z) => {
+          const ground = this.worldManager.terrain.heightAt(x, z);
+          const water = this.waterField.sample(x, z);
+          return water.inChannel ? Math.max(ground, water.surfaceY) : ground;
+        },
       },
     );
     this.buildComposer();
@@ -135,10 +171,15 @@ export class Game {
     // textures bake in with the hardware's filtering limit.
     setSurfaceAnisotropy(this.renderer.maxAnisotropy);
     this.sky = new SkySystem(this.sceneManager.scene, this.camera.camera);
-    this.interactionLabel = new InteractionLabel(this.container, this.sceneManager.scene);
+    this.interactionLabel = new InteractionLabel(this.container);
     this.clouds = new CloudSystem(this.sceneManager.scene);
     this.worldManager = new WorldManager(1);
     this.sceneManager.scene.add(this.worldManager.group);
+    this.waterField = new WaterField(this.worldManager.terrain);
+    this.playRuntime = new GameplayRuntime({
+      stats: this.stats,
+      clock: () => this.clock(),
+    });
 
     // Living-world systems.
     this.timeSystem = new TimeSystem();
@@ -175,14 +216,30 @@ export class Game {
     window.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('contextmenu', this.onContextMenu);
 
-    this.bridge.send({ type: 'ready' });
-
     // The frame-time harness reads renderer.info from here. Measurement used to
     // be guesswork, so the stats need to be reachable from the page.
     (window as unknown as { __gitakure?: unknown }).__gitakure = {
       renderer: this.renderer.instance,
       playerPosition: () => this.player?.group.position.toArray() ?? null,
       catPosition: () => this.cat?.group.position.toArray() ?? null,
+      /** True when the avatar is driven by a real AnimationMixer. */
+      clipDriven: () => this.player?.clipDriven ?? false,
+      animState: () => this.animations.state,
+      swimming: () => this.movement?.isSwimming ?? false,
+      moveEnabled: () => this.movement?.isEnabled ?? false,
+      menuMode: () => this.isMenuMode,
+      loopRunning: () => this.loop.isRunning,
+      boating: () => this.boating,
+      playState: () => this.playRuntime.state(),
+      teleport: (x: number, z: number) => this.handleCommand({ type: 'teleport', x, y: 0, z }),
+      /** Send a UI command exactly as the DOM layer would. */
+      playAction: (action: string, payload?: unknown) =>
+        this.handleCommand({ type: 'playAction', action, payload }),
+      /** Drop the player into the middle of the river channel at a given Z. */
+      teleportRiver: (z: number) => {
+        const x = this.worldManager.terrain.riverCenterAt(z);
+        this.handleCommand({ type: 'teleport', x, y: 0, z });
+      },
       renderScale: () => this.resolution.scale,
       setAdaptive: (on: boolean) => {
         this.adaptiveResolution = on;
@@ -192,6 +249,10 @@ export class Game {
         if (this.renderer.setRenderScale(1)) this.applyComposerSize();
       },
     };
+
+    // Register last: onCommand flushes commands queued before the engine
+    // existed, and every system a command can touch is constructed by now.
+    this.bridge.onCommand((cmd) => this.handleCommand(cmd));
   }
 
   private shadowMapSize(): number {
@@ -263,33 +324,81 @@ export class Game {
     this.interactionLabel?.setSize(width, height);
   }
 
-  async start(): Promise<void> {
-    // Load persisted settings + player/world state (spec §17).
-    try {
-      const savedSettings = await settingsRepo.load();
-      if (savedSettings) this.settings = savedSettings;
-      const savedState = await gameStateRepo.load();
-      if (savedState) {
-        this.loadedSavedState = true;
-        this.playerState = savedState.player;
-        this.world = savedState.world;
-        this.timeSystem.setTime(savedState.world.time);
-        this.resumeTime = savedState.world.time;
-        this.resumeDay = savedState.world.day;
-        this.inventory.load(savedState.inventory);
-        this.friendships.load(savedState.friendships);
-        for (const id of savedState.discoveredLandmarks ?? []) this.discoveredLandmarks.add(id);
-      }
-    } catch {
-      // Dexie unavailable — start fresh.
-    }
+  /**
+   * Re-apply persisted settings that were loaded after the renderer, lighting
+   * and audio were constructed. The quality preset stays authoritative for the
+   * pixel budget (an old save can carry a stale 4K cap); the shadow toggle is
+   * the one per-user override.
+   */
+  private applyLoadedSettings(): void {
+    const graphics = {
+      ...resolveGraphics(this.settings.graphics.quality),
+      shadows: this.settings.graphics.shadows,
+    };
+    this.settings.graphics = graphics;
+    this.renderer.applySettings(graphics);
+    this.lighting.setShadows(graphics.shadows);
+    this.lighting.setShadowMapSize(this.shadowMapSize());
+    this.audioSystem.setSettings(this.settings.audio);
+    this.weatherSystem.setReducedMotion(this.settings.reducedMotion);
+    this.camera.setFollowDistance(this.settings.camera.followDistance);
+    this.camera.setMode(this.settings.camera.mode);
+    this.applyComposerSize();
+  }
 
-    await this.buildWorld();
-    this.running = true;
-    this.loop.start();
-    this.bridge.send({ type: 'inventory', items: this.inventory.list() });
-    this.emitNotes();
-    this.bridge.send({ type: 'ready' });
+  async start(): Promise<void> {
+    if (this.starting || this.running || this.disposed) return;
+    this.starting = true;
+    try {
+      // The manifest is optional and may not exist yet; this resolves either
+      // way and simply warms the loader for the gameplay modules.
+      void assetLoader.loadManifest();
+      // Load persisted settings + player/world state (spec §17). The two reads
+      // are independent, so they share one round trip instead of two.
+      try {
+        const [savedSettings, savedState] = await Promise.all([
+          settingsRepo.load(),
+          gameStateRepo.load(),
+        ]);
+        if (savedSettings) {
+          this.settings = savedSettings;
+          this.applyLoadedSettings();
+        }
+        if (savedState) {
+          this.loadedSavedState = true;
+          this.playerState = savedState.player;
+          this.world = savedState.world;
+          this.timeSystem.setTime(savedState.world.time);
+          this.resumeTime = savedState.world.time;
+          this.resumeDay = savedState.world.day;
+          this.inventory.load(savedState.inventory);
+          this.friendships.load(savedState.friendships);
+          this.pendingGameplay = savedState.gameplay ?? null;
+          for (const id of savedState.discoveredLandmarks ?? []) this.discoveredLandmarks.add(id);
+          // Without this the fresh SeasonSystem overwrites the saved season
+          // on the first tick and the next autosave persists "spring".
+          this.seasonSystem.setSeason(savedState.world.season);
+        }
+      } catch {
+        // Dexie unavailable — start fresh.
+      }
+
+      await this.buildWorld();
+      if (this.disposed) return;
+      // Compile the static materials now rather than stalling the first
+      // interactive frames with dozens of shader compiles.
+      await this.renderer.instance
+        .compileAsync(this.sceneManager.scene, this.camera.camera)
+        .catch(() => {});
+      if (this.disposed) return;
+      this.running = true;
+      this.loop.start();
+      this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+      this.emitNotes();
+      this.bridge.send({ type: 'ready' });
+    } finally {
+      this.starting = false;
+    }
   }
 
   /** Register a page worth remembering; discovery flips it to found. */
@@ -379,6 +488,25 @@ export class Game {
       this.lastInteraction = prompt;
       this.interactionLabel.set(prompt, this.interactions?.active?.position);
     });
+
+    // Deep channels become swim zones; the same sampler floats the canoe.
+    this.movement.setWaterField(this.waterField);
+
+    // Movement, collision, animation state, follow camera and shadow anchor.
+    this.playerController = new PlayerController({
+      player: this.player,
+      movement: this.movement,
+      camera: this.camera,
+      interactions: this.interactions,
+      lighting: this.lighting,
+      animations: this.animations,
+      cameraColliders: [this.worldManager.village.group],
+    });
+
+    // If the art pipeline has shipped a rigged player whose clips bind, hand
+    // the pose to a real AnimationMixer. When it has not (the normal case
+    // today) the same state machine drives the procedural rig instead.
+    void this.tryBindPlayerClips();
     const collect = (id: string, text: string) => {
       this.inventory.add(id);
       this.player?.playAction('harvest');
@@ -521,6 +649,24 @@ export class Game {
       'You pick a handful of young leaves from the terraces.', 'tea');
     addLandmark('market', 'Browse the market stall', 10, 16, 2.4,
       'You buy a sweet citrus fruit and a packet of seeds.', 'seed');
+    // The one item the family progression needs and the world did not yet sell.
+    this.note('silversmith', 'The silversmith stall', 'A plain band of silver, wrapped in cloth, kept for one question.');
+    this.interactions.add({
+      id: 'silversmith',
+      label: 'Buy a simple silver ring',
+      position: new THREE.Vector3(11.9, this.worldManager.heightAt(11.9, 17.4) + 0.5, 17.4),
+      radius: 1.9,
+      onInteract: () => {
+        if (this.inventory.has('ring')) {
+          this.bridge.send({ type: 'dialogue', speaker: 'Silversmith', text: 'You already carry one. Keep it safe until the right evening.' });
+          return;
+        }
+        this.markDiscovered('silversmith');
+        this.inventory.add('ring');
+        this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+        this.bridge.send({ type: 'dialogue', speaker: 'Silversmith', text: 'A plain band, wrapped in cloth. It feels heavier than it looks.' });
+      },
+    });
     addLandmark('riverstone', 'Collect a river stone', 8, 8, 2,
       'You pocket a smooth stone from the bank.', 'stone');
     addLandmark('mushrooms', 'Gather forest mushrooms', 3, -5, 2,
@@ -627,9 +773,144 @@ export class Game {
     this.lantern.position.set(benchPos.x + 1.8, this.worldManager.heightAt(benchPos.x + 1.8, benchPos.z - 0.8), benchPos.z - 0.8);
     scene.add(this.lantern);
 
+    // Canoe on the backwater: board with E, drift with the current, step ashore.
+    const canoeZ = 9;
+    const canoeX = this.worldManager.terrain.riverCenterAt(canoeZ);
+    this.boat = new Boat(canoeX, canoeZ, this.waterField.surfaceY(canoeX, canoeZ) + 0.28);
+    scene.add(this.boat.group);
+    this.note('canoe', 'The backwater canoe', 'A hollowed wooden punt that rides the current past the paddies.');
+    this.interactions.add({
+      id: 'canoe',
+      label: 'Board the canoe',
+      position: this.boat.group.position.clone(),
+      radius: 2.4,
+      onInteract: () => this.toggleBoat(),
+    });
+
+    this.registerGameplay();
+
     this.applyTimeOfDay(this.world.time, true);
     this.lighting.setShadowMapSize(this.shadowMapSize());
     this.setMenuMode(this.isMenuMode);
+  }
+
+  /** Build the module context once; it is read every tick and must not allocate. */
+  private context: GameplayContext | null = null;
+
+  /** Shared context handed to every gameplay module. */
+  private gameplayContext(): GameplayContext {
+    if (this.context) return this.context;
+    this.context = {
+      scene: this.sceneManager.scene,
+      player: this.player!,
+      movement: this.movement!,
+      inventory: this.inventory,
+      interactions: this.interactions!,
+      water: this.waterField,
+      stats: this.stats,
+      bridge: this.bridge,
+      rng: new Rng(9001),
+      campfirePosition: this.worldManager.campfirePosition.clone(),
+      benchPosition: this.worldManager.benchPosition.clone(),
+      villagers: () => this.npcs.map((npc) => ({ name: npc.name, position: npc.group.position })),
+      friendship: this.friendships,
+      heightAt: (x, z) => this.worldManager.heightAt(x, z),
+      ripple: (x, z, strength = 1) => this.worldManager.addWaterRipple(x, z, strength),
+      addInteractable: (item) => this.interactions?.add(item),
+      removeInteractable: (id) => this.interactions?.remove(id),
+      setAnim: (state, duration) => this.setAnimState(state, duration),
+      toast: (text, tone) => this.playRuntime.toast(text, tone),
+      refreshUi: () => this.bridge.send({ type: 'playState', state: this.playRuntime.state() }),
+      clock: () => this.clock(),
+    };
+    return this.context;
+  }
+
+  private clock(): WorldClock {
+    return { timeOfDay: this.world.time, day: this.world.day, season: this.world.season };
+  }
+
+  /** Route an animation request from a gameplay module to the rig. */
+  private setAnimState(state: AnimState, duration = 0.9): void {
+    if (ONE_SHOT_STATES.includes(state) && state !== 'jump') {
+      this.playerController?.playPose(state, duration);
+      return;
+    }
+    this.animations.set(state, { force: true });
+    this.player?.setAnimState(state);
+  }
+
+  private registerGameplay(): void {
+    this.playRuntime.attach(this.gameplayContext());
+    // Order is the order they appear in the state snapshot, not a dependency
+    // chain: every module talks to the world through the same context.
+    this.playRuntime.register(new FishingSystem());
+    this.playRuntime.register(new FarmingSystem());
+    this.playRuntime.register(new AnimalSystem());
+    this.playRuntime.register(new HuntingSystem());
+    this.playRuntime.register(new CookingSystem());
+    this.playRuntime.register(new FamilySystem());
+    if (this.pendingGameplay) {
+      this.playRuntime.load(this.pendingGameplay as { modules?: Record<string, unknown> });
+      this.pendingGameplay = null;
+    }
+    this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
+  }
+
+  /**
+   * Try to drive the avatar with a real AnimationMixer, but only when the clips
+   * genuinely match the model's skeleton. Otherwise the procedural rig — the
+   * default until the art pipeline ships a compatible rig — stays in charge.
+   */
+  private async tryBindPlayerClips(): Promise<void> {
+    if (!this.player) return;
+    try {
+      const instance = await assetLoader.createInstance('player_mito');
+      if (instance.fallback || instance.clips.length === 0) {
+        instance.mixer.stopAllAction();
+        return;
+      }
+      if (!clipsMatchRig(instance.group, instance.clips)) {
+        instance.mixer.stopAllAction();
+        return;
+      }
+      // Sanity-check the body: a wrong-scale or floating model is worse than
+      // the procedural rig it would replace.
+      const box = new THREE.Box3().setFromObject(instance.group);
+      const size = box.getSize(new THREE.Vector3());
+      if (size.y < 1.2 || size.y > 2.4) {
+        instance.mixer.stopAllAction();
+        return;
+      }
+      // Feet on the ground plane, matching the procedural rig contract.
+      instance.group.position.y -= box.min.y;
+      if (!this.animations.bindMixer(instance.mixer, instance.clips)) return;
+      this.player.attachClipModel(instance.group);
+    } catch {
+      // No compatible rig: the procedural body remains authoritative.
+    }
+  }
+
+  private toggleBoat(): void {
+    if (!this.boat || !this.player || !this.movement) return;
+    if (!this.boating) {
+      this.boating = true;
+      this.boat.board();
+      this.movement.setSitting(true);
+      this.player.setAnim('sit');
+      this.interactions?.setLabel('canoe', 'Step ashore');
+      this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You settle into the canoe. The current takes it gently downstream.' });
+      return;
+    }
+    this.boating = false;
+    this.boat.dismount();
+    this.movement.setSitting(false);
+    const z = this.boat.group.position.z;
+    const x = this.worldManager.terrain.riverCenterAt(z) + this.worldManager.terrain.opts.riverHalfWidth + 1.5;
+    this.player.group.position.set(x, this.worldManager.heightAt(x, z), z);
+    this.player.setAnim('idle');
+    this.interactions?.setLabel('canoe', 'Board the canoe');
+    this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You step out onto the warm bank.' });
   }
 
   setMenuMode(isMenu: boolean): void {
@@ -645,6 +926,14 @@ export class Game {
         this.resumeDay = this.world.day;
       }
       this.movement?.disable();
+      this.movement?.setSitting(false);
+      // Leaving the world while afloat must release the canoe, or the menu
+      // avatar is pulled back to the boat and the seat state survives.
+      if (this.boating) {
+        this.boating = false;
+        this.boat?.dismount();
+        this.interactions?.setLabel('canoe', 'Board the canoe');
+      }
       if (this.player) {
         this.player.group.position.set(benchPos.x, benchPos.y + 0.03, benchPos.z);
         this.player.setFacing(Math.PI + 0.5);
@@ -674,6 +963,7 @@ export class Game {
       this.camera.setMode(this.settings.camera.mode);
       this.syncPlayerVisibility();
       const p = new THREE.Vector3(...this.playerState.position);
+      this.player?.setFacing(this.playerState.rotation);
       this.camera.snap(p);
     }
   }
@@ -766,6 +1056,8 @@ export class Game {
     this.lighting.setTimeOfDay(time);
     this.sky.setTimeOfDay(time);
     this.clouds.setTimeOfDay(time);
+    // The water reflects the live sky keys, so it is updated on the same clock.
+    this.worldManager.setWaterMood(this.sky.horizonColor, this.sky.sunColor, this.sky.sunDirection);
   }
 
   private elapsedTime = 0;
@@ -776,7 +1068,7 @@ export class Game {
     // Time of day (drives lighting + audio + snapshot). The sun moves ~1/600
     // of a day per second, so rebuilding the sky every fixed tick is wasted
     // work; a 0.05% step is invisible.
-    this.timeSystem.update(dt);
+    if (!this.isMenuMode) this.timeSystem.update(dt);
     this.applyTimeOfDay(this.timeSystem.time);
     this.world.time = this.timeSystem.time;
     this.world.day = this.timeSystem.day;
@@ -799,45 +1091,49 @@ export class Game {
     // below use the same list.
     const npcBodies = this.npcs.map((npc) => npc.collisionBody);
 
-    if (this.player && this.movement) {
+    if (this.player && this.movement && this.playerController) {
       this.syncPlayerVisibility();
-      const lookYaw = this.camera.lookYaw;
-      this.movement.update(dt, this.player.group.position, lookYaw, npcBodies);
-      if (this.movement.justLanded) this.player.triggerLand();
-      this.playerState.position = [this.player.group.position.x, this.player.group.position.y, this.player.group.position.z];
-      this.playerState.rotation =
-        this.camera.cameraMode === 'firstPerson'
-          ? lookYaw + Math.PI
-          : this.movement.facingYaw;
-      if (!this.isMenuMode) {
-        this.player.setFacing(this.playerState.rotation);
-      }
-
-      // Animation state.
-      const speed = this.movement.speed;
-      if (this.isMenuMode) {
+      if (this.boating && this.boat) {
+        // The canoe owns the avatar while afloat: the rig just rides along.
+        this.player.group.position.copy(this.boat.seatPosition());
+        this.player.setFacing(this.boat.headingYaw);
         this.player.setAnim('sit');
-      } else if (this.movement.isSitting) {
-        this.player.setAnim('sit');
-      } else if (this.movement.isAirborne) {
-        this.player.setAnim('jump');
-      } else if (speed > 0.1) {
-        this.player.setAnim('walk');
+        this.player.update(dt, 0);
+        this.playerController.followOnly(dt);
+        this.stats.update(dt, { running: false, swimming: false, sitting: true });
       } else {
-        this.player.setAnim('idle');
+        const frame = this.playerController.update(dt, {
+          menuMode: this.isMenuMode,
+          blockers: npcBodies,
+        });
+        if (this.isMenuMode) {
+          this.player.setAnim('sit');
+        } else {
+          this.playerState.rotation = frame.rotation;
+          this.player.setFacing(frame.rotation);
+        }
+        this.stats.update(dt, {
+          running: frame.speed > 4.2,
+          swimming: frame.swimming,
+          sitting: this.movement.isSitting,
+          sleeping: this.isMenuMode,
+        });
+        this.movement.setSpeedMultiplier(this.stats.speedFactor);
       }
-      this.player.update(dt, speed);
-
-      // Interaction proximity.
-      this.interactions?.update(this.player.group.position);
-
-      // Camera follow. No collider list: raycasting against the player's own
-      // meshes would pull the camera into the character.
-      const playerVec = this.player.group.position;
-      this.camera.update(playerVec, dt);
-      this.lighting.setFollowTarget(this.player.group);
-      this.lighting.updateShadow();
+      // In the menu the avatar is parked on the bench; capturing that pose
+      // would make "Continue" resume at the bench and overwrite the save.
+      if (!this.isMenuMode) {
+        this.playerState.position = [
+          this.player.group.position.x,
+          this.player.group.position.y,
+          this.player.group.position.z,
+        ];
+      }
     }
+
+    // Gameplay modules: fishing, farming, animals, cooking, family. They pause
+    // with the menu so a fishing line cannot snap while nobody is watching.
+    if (!this.isMenuMode) this.playRuntime.update(dt, this.gameplayContext());
 
     // NPCs wander (or follow their daily schedule).
     const playerBody = this.player
@@ -862,17 +1158,36 @@ export class Game {
     this.cat?.update(dt, this.player?.group.position, (x, z) => this.worldManager.heightAt(x, z));
     if (this.cat) this.interactions?.setPosition('cat', this.cat.group.position);
 
+    // The canoe rides the current, buoyant on the sampled water plane.
+    if (this.boat) {
+      if (this.boating) {
+        const z = this.boat.group.position.z + dt * 0.9;
+        const driftX = this.worldManager.terrain.riverCenterAt(z);
+        this.boat.group.position.z = z;
+        this.boat.group.position.x += (driftX - this.boat.group.position.x) * Math.min(1, dt * 0.5);
+      }
+      const boatX = this.boat.group.position.x;
+      const boatZ = this.boat.group.position.z;
+      this.boat.update(dt, this.elapsedTime, this.waterField.surfaceY(boatX, boatZ));
+      // Keep the disembark anchor on the hull: it used to freeze at the
+      // boarding point, trapping the player once the canoe drifted away.
+      this.interactions?.setPosition('canoe', this.boat.group.position);
+    }
+
     // Campfire flame/smoke animation.
     this.campfire?.update(dt, this.elapsedTime);
 
     // Audio responds to time + weather.
     this.audioSystem.update(dt, this.timeSystem.phase, this.weatherSystem.current);
 
-    // Auto-save every 15s (spec §17).
-    this.lastSaveTime += dt;
-    if (this.lastSaveTime >= 15) {
-      this.lastSaveTime = 0;
-      void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.friendships.serialize(), [...this.discoveredLandmarks]).catch(() => {});
+    // Auto-save every 15s (spec §17) while playing. In the menu the avatar is
+    // seated on the bench, so saving there would overwrite the journey.
+    if (!this.isMenuMode) {
+      this.lastSaveTime += dt;
+      if (this.lastSaveTime >= 15) {
+        this.lastSaveTime = 0;
+        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.friendships.serialize(), [...this.discoveredLandmarks], this.playRuntime.serialize()).catch(() => {});
+      }
     }
   }
 
@@ -915,12 +1230,23 @@ export class Game {
     }
 
     this.sky.update();
-    this.composer?.render() ?? this.renderer.instance.render(this.sceneManager.scene, this.camera.camera);
-    this.interactionLabel.render(this.sceneManager.scene, this.camera.camera);
+    if (this.composer) this.composer.render();
+    else this.renderer.instance.render(this.sceneManager.scene, this.camera.camera);
+    this.interactionLabel.render(this.camera.camera);
 
     if (this.snapshotTimer >= 0.25) {
       this.snapshotTimer = 0;
       this.bridge.send({ type: 'snapshot', snapshot: this.buildSnapshot() });
+    }
+
+    // Gameplay UI state (stats, panel slices, toasts) at 4 Hz. The inventory is
+    // published on the same beat: modules harvest and cook into it directly, and
+    // without this the bag would only refresh on an unrelated pickup.
+    this.playEmitTimer += dt;
+    if (this.playEmitTimer >= 0.25) {
+      this.playEmitTimer = 0;
+      this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
+      this.bridge.send({ type: 'inventory', items: this.inventory.list() });
     }
 
     // Emit interaction prompt changes.
@@ -1005,6 +1331,11 @@ export class Game {
       case 'interact':
         this.interactions?.interact();
         break;
+      case 'playAction':
+        if (this.playRuntime.handleAction(cmd.action, cmd.payload)) {
+          this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
+        }
+        break;
       case 'setPaused':
         this.manuallyPaused = cmd.paused;
         if (cmd.paused) {
@@ -1033,9 +1364,14 @@ export class Game {
         this.world.weather = cmd.weather as WorldState['weather'];
         break;
       case 'teleport':
+        this.movement?.cancelJump();
         this.playerState.position = [cmd.x, cmd.y, cmd.z];
         if (this.player) {
-          this.player.group.position.set(cmd.x, this.worldManager.heightAt(cmd.x, cmd.z), cmd.z);
+          // y=0 keeps the harness's "drop to terrain" meaning; an explicit
+          // height now actually lands on a rooftop or bridge.
+          const y = cmd.y !== 0 ? cmd.y : this.worldManager.heightAt(cmd.x, cmd.z);
+          this.player.group.position.set(cmd.x, y, cmd.z);
+          this.playerState.position = [cmd.x, y, cmd.z];
           this.worldManager.update(this.elapsedTime, 0, cmd.x, cmd.z);
           this.camera.snap(this.player.group.position);
         }
@@ -1053,7 +1389,7 @@ export class Game {
         }
         break;
       case 'saveState':
-        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.friendships.serialize(), [...this.discoveredLandmarks]).catch(() => {});
+        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.friendships.serialize(), [...this.discoveredLandmarks], this.playRuntime.serialize()).catch(() => {});
         void settingsRepo.save(this.settings).catch(() => {});
         break;
       case 'connectGithub':
@@ -1092,7 +1428,7 @@ export class Game {
     const villageCenter = this.worldManager.village.group.position;
     const placement = this.githubWorld.spawnNext(villageCenter);
     if (placement) {
-      this.lastInteraction = `[F] ${placement.milestone.label}`;
+      this.lastInteraction = `[E] ${placement.milestone.label}`;
     }
   }
 
@@ -1133,6 +1469,7 @@ export class Game {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.stop();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('blur', this.onPageBlur);
@@ -1151,18 +1488,28 @@ export class Game {
     this.movement?.dispose();
     this.interactions?.dispose();
     this.campfire?.dispose();
+    this.playRuntime.dispose();
+    this.animations.dispose();
+    this.context = null;
+    this.boat?.dispose();
+    this.boat = null;
     for (const npc of this.npcs) npc.dispose();
     this.npcs.length = 0;
     this.weatherSystem.dispose();
     this.audioSystem.dispose();
     this.githubWorld.dispose();
     this.worldManager.dispose();
-    this.composer?.dispose();
+    this.interactionLabel.dispose();
+    if (this.composer) {
+      for (const pass of this.composer.passes) pass.dispose();
+      this.composer.dispose();
+    }
     this.renderer.dispose();
     this.sceneManager.dispose();
     this.lighting.dispose();
     this.sky.dispose();
     this.clouds.dispose();
+    delete (window as unknown as { __gitakure?: unknown }).__gitakure;
     this.bridge.onCommand(() => {});
   }
 }

@@ -10,10 +10,15 @@ const props = defineProps<{
   showTime: boolean;
   showFps: boolean;
   paused?: boolean;
+  stamina?: number;
+  maxStamina?: number;
+  health?: number;
+  maxHealth?: number;
 }>()
 
 const emit = defineEmits<{
   openSettings: [];
+  'open-map': [];
 }>()
 
 const formattedTime = computed(() => {
@@ -46,6 +51,19 @@ const weatherLabel = computed(() => {
   if (w === 'mist') return 'Mist'
   return 'Cloud'
 })
+
+const staminaPct = computed(() => {
+  const max = props.maxStamina ?? 100
+  return Math.max(0, Math.min(100, ((props.stamina ?? max) / max) * 100))
+})
+
+const healthPct = computed(() => {
+  const max = props.maxHealth ?? 100
+  return Math.max(0, Math.min(100, ((props.health ?? max) / max) * 100))
+})
+
+// Low stamina is worth noticing; the bar changes tone, not only length.
+const staminaTone = computed(() => (staminaPct.value <= 20 ? 'low' : staminaPct.value <= 55 ? 'mid' : 'good'))
 </script>
 
 <template>
@@ -75,12 +93,39 @@ const weatherLabel = computed(() => {
       <span class="paused-hint">P to resume</span>
     </div>
 
-    <button class="chip menu" type="button" title="Menu (Esc)" @click="emit('openSettings')">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 8h16M4 13h16M4 18h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
-      </svg>
-      <span>Menu</span>
-    </button>
+    <div class="vitals" role="group" aria-label="Condition">
+      <div class="vital">
+        <span class="vital-label">Stamina</span>
+        <span class="vital-track" :class="`tone-${staminaTone}`">
+          <span class="vital-fill" :style="{ width: `${staminaPct}%` }"></span>
+        </span>
+        <span class="vital-value">{{ Math.round(stamina ?? 100) }}</span>
+      </div>
+      <div class="vital">
+        <span class="vital-label">Vitality</span>
+        <span class="vital-track tone-health">
+          <span class="vital-fill" :style="{ width: `${healthPct}%` }"></span>
+        </span>
+        <span class="vital-value">{{ Math.round(health ?? 100) }}</span>
+      </div>
+    </div>
+
+    <div class="hud-actions">
+      <button class="chip map" type="button" title="World Map (M)" @click="emit('open-map')">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5 9 4Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" fill="none" />
+          <path d="M9 4v13M15 6.5v13" stroke="currentColor" stroke-width="1.7" />
+        </svg>
+        <span>Map</span>
+      </button>
+
+      <button class="chip menu" type="button" title="Menu (Esc)" @click="emit('openSettings')">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8h16M4 13h16M4 18h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+        </svg>
+        <span>Menu</span>
+      </button>
+    </div>
   </div>
 </template>
 
@@ -169,9 +214,22 @@ const weatherLabel = computed(() => {
   color: rgba(248, 237, 218, 0.55);
 }
 
-.menu {
+/* Bottom-right action cluster: map and menu share one anchored row. */
+.hud-actions {
+  position: absolute;
   right: 20px;
   bottom: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-actions .chip {
+  position: static;
+}
+
+.menu,
+.map {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -185,33 +243,105 @@ const weatherLabel = computed(() => {
   transition: background-color 160ms ease, color 160ms ease;
 }
 
-.menu svg {
+.menu svg,
+.map svg {
   width: 15px;
   height: 15px;
 }
 
-.menu:hover {
+.menu:hover,
+.map:hover {
   background: rgba(44, 34, 26, 0.86);
   color: #fff6e6;
 }
 
-.menu:focus-visible {
+.menu:focus-visible,
+.map:focus-visible {
   outline: 2px solid var(--hud-accent);
   outline-offset: 2px;
 }
 
+/* Condition readout: quiet bars on the left edge, out of the centre of frame. */
+.vitals {
+  position: absolute;
+  left: 20px;
+  bottom: 18px;
+  display: grid;
+  gap: 7px;
+  padding: 11px 14px;
+  border-radius: 6px;
+  background: rgba(28, 22, 17, 0.62);
+  border: 1px solid rgba(246, 232, 208, 0.18);
+}
+
+.vital {
+  display: grid;
+  grid-template-columns: 52px 96px 28px;
+  align-items: center;
+  gap: 9px;
+}
+
+.vital-label {
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(248, 237, 218, 0.68);
+}
+
+.vital-track {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(248, 237, 218, 0.16);
+  overflow: hidden;
+}
+
+.vital-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background: #6f9a6a;
+  transition: width 240ms ease;
+}
+
+.tone-mid .vital-fill {
+  background: #d6923e;
+}
+
+.tone-low .vital-fill {
+  background: #b75e4b;
+}
+
+.tone-health .vital-fill {
+  background: #8fb3a0;
+}
+
+.vital-value {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(248, 237, 218, 0.78);
+  text-align: right;
+}
+
 @media (max-width: 768px) {
   .clock { top: 12px; right: 12px; padding: 6px 12px; }
+  .vitals { left: 12px; bottom: 12px; padding: 9px 11px; }
+  .vital { grid-template-columns: 44px 74px 24px; gap: 7px; }
   .clock-meta { display: none; }
   .paused { top: 12px; padding: 6px 12px; }
   .paused-hint { display: none; }
-  .menu { right: 12px; bottom: 12px; padding: 10px; }
-  .menu span { display: none; }
+  .hud-actions { right: 12px; bottom: 12px; gap: 6px; }
+  .menu,
+  .map { padding: 10px; }
+  .menu span,
+  .map span { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .clock,
-  .menu {
+  .menu,
+  .map,
+  .vital-fill {
     transition: none;
   }
 }

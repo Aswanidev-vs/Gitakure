@@ -31,6 +31,9 @@ export class AudioSystem {
     } catch {
       return;
     }
+    // A context created before the gesture (or after a tab switch) starts
+    // suspended; without this the game is silent forever.
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
     this.master = this.ctx.createGain();
     this.master.gain.value = this.settings.master;
     this.master.connect(this.ctx.destination);

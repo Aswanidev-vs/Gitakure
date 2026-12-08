@@ -8,14 +8,59 @@ import {
 } from './CharacterFactory';
 import { createContactShadow } from './contactShadow';
 import { clamp, damp } from '@/utils/math';
+import type { AnimState } from '@/game/animations/AnimationStateMachine';
 
-export type PlayerAnim = 'idle' | 'walk' | 'run' | 'jump' | 'sit' | 'fish' | 'harvest' | 'wave';
+export type PlayerAnim =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'jump'
+  | 'sit'
+  | 'swim'
+  | 'fish'
+  | 'fish_cast'
+  | 'fish_reel'
+  | 'farm_till'
+  | 'farm_water'
+  | 'pet'
+  | 'cook'
+  | 'harvest'
+  | 'wave';
 
 /** Above this speed the walk cycle is promoted to a run. */
 const RUN_SPEED = 4.4;
 /** Hysteresis so the walk/run swap cannot flicker at the threshold. */
 const RUN_EXIT_SPEED = RUN_SPEED * 0.8;
 const LAND_DURATION = 0.18;
+/** Default length of a procedural crossfade between two poses. */
+const FADE_SECONDS = 0.22;
+
+/** One frame's worth of rig targets. Absolute positions, local rotations. */
+interface Pose {
+  legL: number;
+  legR: number;
+  armL: number;
+  armR: number;
+  torsoX: number;
+  torsoY: number;
+  headY: number;
+  hairX: number;
+}
+
+/** Gameplay animation state → the rig's own vocabulary. */
+const STATE_TO_ANIM: Record<AnimState, PlayerAnim> = {
+  idle: 'idle',
+  walk: 'walk',
+  run: 'run',
+  jump: 'jump',
+  swim: 'swim',
+  fish_cast: 'fish_cast',
+  fish_reel: 'fish_reel',
+  farm_till: 'farm_till',
+  farm_water: 'farm_water',
+  pet: 'pet',
+  cook: 'cook',
+};
 
 /**
  * Stylized Anime Player Entity (Image 2)
@@ -36,6 +81,18 @@ export class Player {
   private prevFacing = 0;
   private torsoBaseY = 1.05;
   private headBaseY = 1.62;
+  /** Pose the current crossfade is leaving, captured at the transition. */
+  private fromPose: Pose | null = null;
+  /** Last pose written to the rig, so a transition has something to leave. */
+  private lastPose: Pose | null = null;
+  /** Duration of the current one-shot pose, so its pulse matches its timer. */
+  private actionDuration = 0.9;
+  private fadeElapsed = 1;
+  private fadeDuration = FADE_SECONDS;
+  /** True while a timed pose owns the rig and must hand back to locomotion. */
+  private poseHold = false;
+  /** A skinned model whose clips drive the rig instead of procedural poses. */
+  private clipRoot: THREE.Object3D | null = null;
 
   constructor(gender: CharacterGender = 'female') {
     this.gender = gender;
@@ -53,6 +110,20 @@ export class Player {
 
   /** Replace the active rig (and re-read its animation baselines). */
   private swapRig(rig: CharacterRig): void {
+    // The old rig owns unique toon materials and a face texture; dropping the
+    // reference without disposing leaks a full character per model swap.
+    this.currentRig.root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.geometry?.dispose();
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        for (const value of Object.values(mat)) {
+          if (value instanceof THREE.Texture) value.dispose();
+        }
+        mat.dispose();
+      }
+    });
     this.group.remove(this.currentRig.root);
     this.currentRig = rig;
     this.captureBaselines();
@@ -78,6 +149,22 @@ export class Player {
     this.swapRig(gender === 'female' ? buildFemaleCharacter() : buildMaleCharacter());
   }
 
+  /** True when a skinned GLB (not the procedural rig) is the visible body. */
+  get clipDriven(): boolean {
+    return this.clipRoot !== null;
+  }
+
+  /**
+   * Hand the visual body to a rigged GLB whose clips matched its skeleton.
+   * The procedural rig stays built but hidden, ready if the model is removed.
+   */
+  attachClipModel(root: THREE.Object3D): void {
+    if (this.clipRoot) return;
+    this.clipRoot = root;
+    this.currentRig.root.visible = false;
+    this.group.add(root);
+  }
+
   setExpression(expr: CharacterExpression): void {
     this.currentRig.setExpression(expr);
   }
@@ -86,6 +173,20 @@ export class Player {
     // One-shot actions finish on their own timer; don't let the per-frame
     // locomotion state cut them short.
     if (this.actionTimer > 0 && (this.anim === 'harvest' || this.anim === 'wave')) return;
+    this.transitionTo(anim);
+  }
+
+  /** Drive the rig from a gameplay animation state (idle, swim, cook, …). */
+  setAnimState(state: AnimState): void {
+    this.transitionTo(STATE_TO_ANIM[state]);
+  }
+
+  private transitionTo(anim: PlayerAnim): void {
+    if (this.anim === anim) return;
+    // Capture what the rig is showing now so the crossfade starts from the
+    // visible pose, even mid-way through an earlier fade.
+    this.fromPose = this.lastPose ? { ...this.lastPose } : null;
+    this.fadeElapsed = 0;
     this.anim = anim;
   }
 
@@ -100,8 +201,18 @@ export class Player {
 
   /** Play a one-shot animation, then settle back into idle. */
   playAction(anim: 'harvest' | 'wave', duration = 0.9): void {
-    this.anim = anim;
+    this.transitionTo(anim);
     this.actionTimer = duration;
+    this.actionDuration = duration;
+    this.poseHold = true;
+  }
+
+  /** Play a sustained pose for `duration`, then return to idle. */
+  playPose(anim: Exclude<PlayerAnim, 'harvest' | 'wave'>, duration = 0.9): void {
+    this.transitionTo(anim);
+    this.actionTimer = duration;
+    this.actionDuration = duration;
+    this.poseHold = true;
   }
 
   /** Begin the touchdown squash; called on the frame the player lands. */
@@ -118,118 +229,44 @@ export class Player {
 
   /**
    * Advance procedural animations based on dt and velocity.
+   *
+   * Every state fills the same Pose struct, so a transition can blend the pose
+   * it is leaving against the pose it is entering instead of snapping.
    */
   update(dt: number, speed: number): void {
     const r = this.currentRig;
-    const anim = this.resolveAnim(speed);
 
-    if (anim === 'walk') {
-      this.walkPhase += dt * (5 + speed * 6);
-      const legSwing = Math.sin(this.walkPhase) * 0.65;
-      const armSwing = Math.sin(this.walkPhase) * 0.55;
-
-      r.legL.rotation.x = legSwing;
-      r.legR.rotation.x = -legSwing;
-      r.armL.rotation.x = -armSwing;
-      r.armR.rotation.x = armSwing;
-
-      // Natural torso and head bob
-      const bob = Math.abs(Math.sin(this.walkPhase)) * 0.04;
-      r.torso.rotation.x = 0;
-      r.torso.position.y = this.torsoBaseY + bob;
-      r.head.position.y = this.headBaseY + bob * 0.25;
-
-      // Gentle ponytail physics sway
-      if (r.hairExtra) {
-        r.hairExtra.rotation.x = Math.sin(this.walkPhase - 0.4) * 0.25;
-      }
-    } else if (anim === 'run') {
-      this.walkPhase += dt * (9 + speed * 3.5);
-      const swing = Math.sin(this.walkPhase) * 0.95;
-      r.legL.rotation.x = swing;
-      r.legR.rotation.x = -swing;
-      // The -0.45 base holds the arms forward of the body rather than hanging
-      // straight; at walk speed that reads as a pose, at run speed as effort.
-      r.armL.rotation.x = -0.45 - swing * 0.85;
-      r.armR.rotation.x = -0.45 + swing * 0.85;
-      r.torso.rotation.x = 0.16;
-      const bob = Math.abs(Math.sin(this.walkPhase)) * 0.07;
-      r.torso.position.y = this.torsoBaseY + bob;
-      r.head.position.y = this.headBaseY + bob * 0.3;
-      if (r.hairExtra) {
-        r.hairExtra.rotation.x = Math.sin(this.walkPhase - 0.4) * 0.3;
-      }
-    } else if (anim === 'idle') {
-      this.walkPhase = 0;
-      const time = performance.now() * 0.0016;
-      const breathe = Math.sin(time) * 0.015;
-
-      r.legL.rotation.x = 0;
-      r.legR.rotation.x = 0;
-      r.armL.rotation.x = Math.sin(time * 0.8) * 0.03;
-      r.armR.rotation.x = -Math.sin(time * 0.8) * 0.03;
-      r.torso.rotation.x = 0;
-      r.torso.position.y = this.torsoBaseY + breathe;
-      r.head.position.y = this.headBaseY + breathe * 0.3;
-
-      if (r.hairExtra) {
-        r.hairExtra.rotation.x = Math.sin(time * 0.5) * 0.06;
-      }
-    } else if (anim === 'sit') {
-      // Smoothly blend sitting posture. The rig's forward is +Z and the legs
-      // hang down -Y from the hip, so a NEGATIVE X rotation is what swings them
-      // forward onto the seat; positive rotated them out behind the bench.
-      this.sitBlend = Math.min(1, this.sitBlend + dt * 4);
-      const b = this.sitBlend;
-
-      r.legL.rotation.x = b * (-Math.PI / 2.6);
-      r.legR.rotation.x = b * (-Math.PI / 2.6);
-      r.armL.rotation.x = b * -0.18;
-      r.armR.rotation.x = b * -0.18;
-
-      r.torso.position.y = this.torsoBaseY - b * 0.12;
-      r.head.position.y = this.headBaseY;
-    } else if (anim === 'jump') {
-      // Front leg tucked up, trailing leg extended, arms raised.
-      r.legL.rotation.x = -0.62;
-      r.legR.rotation.x = 0.34;
-      r.armL.rotation.x = -0.95;
-      r.armR.rotation.x = -0.95;
-      r.torso.position.y = this.torsoBaseY;
-      r.head.position.y = this.headBaseY;
-      r.torso.rotation.x = 0.08;
-    } else if (anim === 'fish') {
-      const time = performance.now() * 0.002;
-      r.legL.rotation.x = 0;
-      r.legR.rotation.x = 0;
-      r.armR.rotation.x = -Math.PI * 0.38 + Math.sin(time) * 0.04;
-      r.armL.rotation.x = -Math.PI * 0.15 + Math.sin(time) * 0.02;
-      r.torso.position.y = this.torsoBaseY + Math.sin(time * 0.8) * 0.01;
-      r.head.position.y = this.headBaseY;
-    } else if (anim === 'harvest' || anim === 'wave') {
-      // One-shot actions: ease in, hold, ease out, then return to idle.
-      this.actionTimer -= dt;
-      const t = Math.max(0, this.actionTimer);
-      const phase = 1 - t / 0.9;
-      const pulse = Math.sin(Math.min(1, phase) * Math.PI);
-      r.legL.rotation.x = 0;
-      r.legR.rotation.x = 0;
-      if (anim === 'harvest') {
-        r.armR.rotation.x = -pulse * 1.15;
-        r.armL.rotation.x = -pulse * 0.35;
-        r.torso.rotation.x = pulse * 0.22;
-      } else {
-        r.armR.rotation.x = -pulse * 2.3;
-        r.armL.rotation.x = -0.1;
-        r.torso.rotation.x = 0;
-      }
-      r.torso.position.y = this.torsoBaseY - pulse * 0.03;
-      r.head.position.y = this.headBaseY;
-      if (this.actionTimer <= 0) {
-        r.torso.rotation.x = 0;
-        this.anim = 'idle';
-      }
+    // A skinned model owns its own bones: the mixer (advanced by the animation
+    // state machine) is the only thing that should move them.
+    if (this.clipDriven) {
+      this.group.rotation.y = this.facing;
+      return;
     }
+
+    const anim = this.resolveAnim(speed);
+    const target = this.evaluate(anim, dt, speed);
+
+    // One clock for held poses: advance it here, never inside evaluate, so the
+    // pose stays a pure function of the current timer value.
+    if (this.actionTimer > 0) this.actionTimer = Math.max(0, this.actionTimer - dt);
+    if (this.poseHold && this.actionTimer === 0) {
+      this.poseHold = false;
+      if (this.anim !== 'idle' && this.anim !== 'sit') this.transitionTo('idle');
+    }
+
+    let pose = target;
+    if (this.fromPose && this.fadeElapsed < this.fadeDuration) {
+      this.fadeElapsed += dt;
+      const k = clamp(this.fadeElapsed / this.fadeDuration, 0, 1);
+      const eased = k * k * (3 - 2 * k);
+      pose = blendPose(this.fromPose, target, eased);
+      if (k >= 1) this.fromPose = null;
+    } else {
+      this.fromPose = null;
+    }
+
+    this.lastPose = pose;
+    this.applyPose(pose);
 
     // Overlays run after the pose so they never fight the state machine.
     if (this.landTimer > 0) {
@@ -255,4 +292,195 @@ export class Player {
 
     this.group.rotation.y = this.facing;
   }
+
+  private applyPose(p: Pose): void {
+    const r = this.currentRig;
+    r.legL.rotation.x = p.legL;
+    r.legR.rotation.x = p.legR;
+    r.armL.rotation.x = p.armL;
+    r.armR.rotation.x = p.armR;
+    r.torso.rotation.x = p.torsoX;
+    r.torso.position.y = p.torsoY;
+    r.head.position.y = p.headY;
+    if (r.hairExtra) r.hairExtra.rotation.x = p.hairX;
+  }
+
+  /** Fill the pose struct for one state. Side effects stay out of here. */
+  private evaluate(anim: PlayerAnim, dt: number, speed: number): Pose {
+    const base = this.torsoBaseY;
+    const head = this.headBaseY;
+    const pose: Pose = {
+      legL: 0,
+      legR: 0,
+      armL: 0,
+      armR: 0,
+      torsoX: 0,
+      torsoY: base,
+      headY: head,
+      hairX: 0,
+    };
+
+    if (anim === 'walk') {
+      this.walkPhase += dt * (5 + speed * 6);
+      const legSwing = Math.sin(this.walkPhase) * 0.65;
+      const armSwing = Math.sin(this.walkPhase) * 0.55;
+      pose.legL = legSwing;
+      pose.legR = -legSwing;
+      pose.armL = -armSwing;
+      pose.armR = armSwing;
+      const bob = Math.abs(Math.sin(this.walkPhase)) * 0.04;
+      pose.torsoY = base + bob;
+      pose.headY = head + bob * 0.25;
+      pose.hairX = Math.sin(this.walkPhase - 0.4) * 0.25;
+    } else if (anim === 'run') {
+      this.walkPhase += dt * (9 + speed * 3.5);
+      const swing = Math.sin(this.walkPhase) * 0.95;
+      pose.legL = swing;
+      pose.legR = -swing;
+      // The -0.45 base holds the arms forward of the body rather than hanging
+      // straight; at walk speed that reads as a pose, at run speed as effort.
+      pose.armL = -0.45 - swing * 0.85;
+      pose.armR = -0.45 + swing * 0.85;
+      pose.torsoX = 0.16;
+      const bob = Math.abs(Math.sin(this.walkPhase)) * 0.07;
+      pose.torsoY = base + bob;
+      pose.headY = head + bob * 0.3;
+      pose.hairX = Math.sin(this.walkPhase - 0.4) * 0.3;
+    } else if (anim === 'idle') {
+      this.walkPhase = 0;
+      const time = performance.now() * 0.0016;
+      const breathe = Math.sin(time) * 0.015;
+      pose.armL = Math.sin(time * 0.8) * 0.03;
+      pose.armR = -Math.sin(time * 0.8) * 0.03;
+      pose.torsoY = base + breathe;
+      pose.headY = head + breathe * 0.3;
+      pose.hairX = Math.sin(time * 0.5) * 0.06;
+    } else if (anim === 'sit') {
+      // Smoothly blend sitting posture. The rig's forward is +Z and the legs
+      // hang down -Y from the hip, so a NEGATIVE X rotation is what swings them
+      // forward onto the seat; positive rotated them out behind the bench.
+      this.sitBlend = Math.min(1, this.sitBlend + dt * 4);
+      const b = this.sitBlend;
+      pose.legL = b * (-Math.PI / 2.6);
+      pose.legR = b * (-Math.PI / 2.6);
+      pose.armL = b * -0.18;
+      pose.armR = b * -0.18;
+      pose.torsoY = base - b * 0.12;
+    } else if (anim === 'jump') {
+      // Front leg tucked up, trailing leg extended, arms raised.
+      pose.legL = -0.62;
+      pose.legR = 0.34;
+      pose.armL = -0.95;
+      pose.armR = -0.95;
+      pose.torsoX = 0.08;
+    } else if (anim === 'swim') {
+      // Head-up front crawl: torso pitched forward, arms alternate, legs flutter.
+      this.walkPhase += dt * (6 + speed * 2);
+      const stroke = Math.sin(this.walkPhase);
+      const flutter = Math.sin(this.walkPhase * 2.4) * 0.3;
+      pose.torsoX = 0.42;
+      pose.torsoY = base - 0.06;
+      pose.armL = -Math.PI * 0.55 + stroke * 1.15;
+      pose.armR = -Math.PI * 0.55 - stroke * 1.15;
+      pose.legL = flutter;
+      pose.legR = -flutter;
+      pose.hairX = Math.sin(this.walkPhase - 0.5) * 0.18;
+    } else if (anim === 'fish') {
+      const time = performance.now() * 0.002;
+      pose.armR = -Math.PI * 0.38 + Math.sin(time) * 0.04;
+      pose.armL = -Math.PI * 0.15 + Math.sin(time) * 0.02;
+      pose.torsoY = base + Math.sin(time * 0.8) * 0.01;
+    } else if (anim === 'fish_cast') {
+      // Over-the-shoulder wind-up that releases forward.
+      const p = this.pulse();
+      pose.torsoX = -0.2 + p * 0.42;
+      pose.armR = -2.5 + p * 2.9;
+      pose.armL = -0.5 + p * 0.9;
+      pose.legL = -0.12;
+      pose.legR = 0.12;
+      pose.torsoY = base - p * 0.04;
+    } else if (anim === 'fish_reel') {
+      const time = performance.now() * 0.006;
+      const crank = Math.sin(time) * 0.16;
+      pose.torsoX = 0.12;
+      pose.armR = -1.05 + crank;
+      pose.armL = -0.92 - crank;
+      pose.legL = -0.08;
+      pose.legR = 0.08;
+    } else if (anim === 'farm_till') {
+      // Hoe swing: bend, strike, recover.
+      const p = this.pulse();
+      pose.torsoX = 0.3 + p * 0.3;
+      pose.armR = -0.6 - p * 1.5;
+      pose.armL = -0.3 - p * 0.7;
+      pose.legL = -0.16;
+      pose.legR = 0.16;
+      pose.torsoY = base - p * 0.08;
+    } else if (anim === 'farm_water') {
+      const time = performance.now() * 0.003;
+      pose.torsoX = 0.16;
+      pose.armR = -1.25 + Math.sin(time) * 0.1;
+      pose.armL = -0.35;
+      pose.legL = -0.06;
+      pose.legR = 0.1;
+    } else if (anim === 'pet') {
+      // Squat down and reach a hand out to the animal.
+      const time = performance.now() * 0.004;
+      pose.torsoX = 0.5;
+      pose.torsoY = base - 0.34;
+      pose.headY = head - 0.34;
+      pose.legL = -0.85;
+      pose.legR = -0.85;
+      pose.armR = -1.35 + Math.sin(time) * 0.12;
+      pose.armL = -0.4;
+    } else if (anim === 'cook') {
+      // Stirring a pot: both hands forward, wrist circling.
+      const time = performance.now() * 0.005;
+      pose.torsoX = 0.18;
+      pose.armR = -1.15 + Math.cos(time) * 0.14;
+      pose.armL = -1.05 + Math.sin(time) * 0.14;
+      pose.headY = head - 0.04;
+    } else if (anim === 'harvest' || anim === 'wave') {
+      // One-shot actions: ease in, hold, ease out, then return to idle.
+      const t = Math.max(0, this.actionTimer);
+      const phase = 1 - t / Math.max(this.actionDuration, 0.001);
+      const pulse = Math.sin(Math.min(1, Math.max(0, phase)) * Math.PI);
+      if (anim === 'harvest') {
+        pose.armR = -pulse * 1.15;
+        pose.armL = -pulse * 0.35;
+        pose.torsoX = pulse * 0.22;
+      } else {
+        pose.armR = -pulse * 2.3;
+        pose.armL = -0.1;
+      }
+      pose.torsoY = base - pulse * 0.03;
+    }
+
+    return pose;
+  }
+
+  /** 0..1 pulse for a timed action pose; loops on wall-clock when untimed. */
+  private pulse(): number {
+    if (this.poseHold) {
+      const t = Math.max(0, this.actionTimer);
+      const phase = 1 - t / Math.max(this.actionDuration, 0.001);
+      return Math.sin(Math.min(1, Math.max(0, phase)) * Math.PI);
+    }
+    // No timer: loop the motion so held states still read as alive.
+    const time = performance.now() * 0.0016;
+    return Math.sin(time) * 0.5 + 0.5;
+  }
+}
+
+function blendPose(a: Pose, b: Pose, t: number): Pose {
+  return {
+    legL: a.legL + (b.legL - a.legL) * t,
+    legR: a.legR + (b.legR - a.legR) * t,
+    armL: a.armL + (b.armL - a.armL) * t,
+    armR: a.armR + (b.armR - a.armR) * t,
+    torsoX: a.torsoX + (b.torsoX - a.torsoX) * t,
+    torsoY: a.torsoY + (b.torsoY - a.torsoY) * t,
+    headY: a.headY + (b.headY - a.headY) * t,
+    hairX: a.hairX + (b.hairX - a.hairX) * t,
+  };
 }

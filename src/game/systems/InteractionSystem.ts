@@ -3,8 +3,8 @@ import type { Player } from '@/game/entities/Player';
 import type { MovementSystem } from '@/game/systems/MovementSystem';
 
 // Proximity-based object detection: detects when the player is near an
-// interactable (campfire, bench, landmark, NPC) and exposes a prompt. F is the
-// primary interact key; the prompt reflects that.
+// interactable (campfire, bench, landmark, NPC) and exposes a prompt. E is the
+// primary interact key; F is kept as an alias. The prompt reflects that.
 
 export interface Interactable {
   id: string;
@@ -12,6 +12,8 @@ export interface Interactable {
   position: THREE.Vector3;
   radius: number;
   sit?: boolean;
+  /** Defaults to true; set false to keep it registered but untouchable. */
+  enabled?: boolean;
   onInteract?: () => void;
 }
 
@@ -33,6 +35,17 @@ export class InteractionSystem {
     this.interactables.push(interactable);
   }
 
+  /** Unregister an interactable (module teardown, consumed pickups). */
+  remove(id: string): void {
+    const index = this.interactables.findIndex((it) => it.id === id);
+    if (index === -1) return;
+    if (this.current === this.interactables[index]) {
+      this.current = null;
+      this.onPromptChange?.(null);
+    }
+    this.interactables.splice(index, 1);
+  }
+
   clear(): void {
     this.interactables.length = 0;
     this.current = null;
@@ -44,6 +57,25 @@ export class InteractionSystem {
     if (item) item.position.copy(position);
   }
 
+  /** Re-label an interactable whose verb changes with state (board/step out). */
+  setLabel(id: string, label: string): void {
+    const item = this.interactables.find((it) => it.id === id);
+    if (!item || item.label === label) return;
+    item.label = label;
+    if (item === this.current) this.onPromptChange?.(`[E] ${label}`);
+  }
+
+  /** Re-enable/disable an interactable without unregistering it. */
+  setEnabled(id: string, enabled: boolean): void {
+    const item = this.interactables.find((it) => it.id === id);
+    if (!item) return;
+    item.enabled = enabled;
+    if (item === this.current && !enabled) {
+      this.current = null;
+      this.onPromptChange?.(null);
+    }
+  }
+
   get active(): Interactable | null {
     return this.current;
   }
@@ -53,6 +85,7 @@ export class InteractionSystem {
     let nearest: Interactable | null = null;
     let nearestDist = Infinity;
     for (const it of this.interactables) {
+      if (it.enabled === false) continue;
       const d = it.position.distanceTo(playerPos);
       if (d <= it.radius && d < nearestDist) {
         nearest = it;
@@ -61,7 +94,7 @@ export class InteractionSystem {
     }
     if (nearest !== this.current) {
       this.current = nearest;
-      const prompt = nearest ? `[F] ${nearest.label}` : null;
+      const prompt = nearest ? `[E] ${nearest.label}` : null;
       this.onPromptChange?.(prompt);
     }
   }

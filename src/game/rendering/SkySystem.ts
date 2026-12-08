@@ -62,7 +62,6 @@ const scratch = {
 
 // Golden-hour fog stays warm misty beige instead of following the sky tint (§1.3).
 const FOG_DAY = new THREE.Color(0xd8c7b8)
-const FOG_NIGHT = new THREE.Color(0x35415f)
 
 /** Soft radial fuzz so the sun reads as glowing light, not a flat sticker. */
 function createSunTexture(): THREE.CanvasTexture {
@@ -82,12 +81,53 @@ function createSunTexture(): THREE.CanvasTexture {
   return tex
 }
 
+/**
+ * A deterministic star shell for the night sky. Points ride on the dome, so
+ * they parallax with the camera exactly like the gradient behind them.
+ */
+function createStarField(): THREE.Points {
+  const count = 520
+  const positions = new Float32Array(count * 3)
+  // Small LCG: the same sky every session, without Math.random.
+  let seed = 20261208
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296
+    return seed / 4294967296
+  }
+  for (let i = 0; i < count; i++) {
+    const theta = rand() * Math.PI * 2
+    // Bias toward the upper hemisphere; few stars sit on the horizon.
+    const y = Math.pow(rand(), 0.7)
+    const r = Math.sqrt(Math.max(0, 1 - y * y))
+    const radius = 258
+    positions[i * 3] = Math.cos(theta) * r * radius
+    positions[i * 3 + 1] = y * radius
+    positions[i * 3 + 2] = Math.sin(theta) * r * radius
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  const material = new THREE.PointsMaterial({
+    color: 0xdfe8ff,
+    size: 1.6,
+    sizeAttenuation: false,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    fog: false,
+  })
+  const points = new THREE.Points(geometry, material)
+  points.name = 'night-stars'
+  points.frustumCulled = false
+  return points
+}
+
 export class SkySystem {
   private readonly scene: THREE.Scene
   private readonly mesh: THREE.Mesh
   private readonly material: THREE.ShaderMaterial
   private readonly sunDisc: THREE.Mesh
   private readonly sunHalo: THREE.Mesh
+  private readonly stars: THREE.Points
   private readonly fog: THREE.FogExp2 | null
   private readonly camera: THREE.Camera
   private readonly top = new THREE.Color()
@@ -120,6 +160,10 @@ export class SkySystem {
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = -1000
     scene.add(this.mesh)
+
+    this.stars = createStarField()
+    this.stars.renderOrder = -999
+    this.mesh.add(this.stars)
 
     // The mountain backdrop must occlude a low sun, so these depth-test against
     // the scene like any other transparent billboard; only their own depth
@@ -157,9 +201,23 @@ export class SkySystem {
     scene.add(this.sunDisc)
   }
 
+  /** Horizon tint the water and fog should reflect. */
+  get horizonColor(): THREE.Color {
+    return this.horizon;
+  }
+
+  /** Colour of the live sun disc, used for specular highlights. */
+  get sunColor(): THREE.Color {
+    return this.sun;
+  }
+
+  /** Normalized direction from the viewer toward the sun. */
+  get sunDirection(): THREE.Vector3 {
+    return this.sunDir;
+  }
+
   /** Update gradient, sun and fog for a time-of-day fraction (0..1). */
-  setTimeOfDay(t: number): void {
-    let a = KEYS[0]!
+  setTimeOfDay(t: number): void {    let a = KEYS[0]!
     let b = KEYS[KEYS.length - 1]!
     for (let i = 0; i < KEYS.length - 1; i++) {
       if (t >= KEYS[i]!.t && t <= KEYS[i + 1]!.t) {
@@ -182,7 +240,13 @@ export class SkySystem {
     ;(this.sunHalo.material as THREE.MeshBasicMaterial).color.copy(this.sun)
     ;(this.sunHalo.material as THREE.MeshBasicMaterial).opacity = 0.22 * this.sunStrength
     this.sunDisc.visible = this.sunHalo.visible = this.sunStrength > 0.1
-    if (this.fog) this.fog.color.copy(FOG_NIGHT).lerp(FOG_DAY, this.sunStrength)
+    // Stars own the sky exactly when the sun does not.
+    const starMaterial = this.stars.material as THREE.PointsMaterial
+    starMaterial.opacity = Math.max(0, 1 - this.sunStrength * 1.35) * 0.9
+    this.stars.visible = starMaterial.opacity > 0.02
+    // Fog takes its tint from the horizon it is hiding, warmed toward the day
+    // mist so the far hills always sit inside the sky rather than in front of it.
+    if (this.fog) this.fog.color.copy(this.horizon).lerp(FOG_DAY, 0.18 + 0.35 * this.sunStrength)
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.horizon)
   }
 
@@ -204,6 +268,8 @@ export class SkySystem {
     this.mesh.removeFromParent()
     this.mesh.geometry.dispose()
     this.material.dispose()
+    this.stars.geometry.dispose()
+    ;(this.stars.material as THREE.Material).dispose()
     this.sunDisc.removeFromParent()
     this.sunDisc.geometry.dispose()
     const discMat = this.sunDisc.material as THREE.MeshBasicMaterial

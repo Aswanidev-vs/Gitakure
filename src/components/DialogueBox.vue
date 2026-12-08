@@ -15,8 +15,8 @@ const emit = defineEmits<{ close: [] }>()
 const portraitKind = computed<PortraitKind>(() => {
   const name = props.speaker.trim().toLowerCase()
   if (name === 'mika') return 'mika'
-  if (name === 'jiro') return 'elder'
-  if (name === 'kashi') return 'elderWoman'
+  if (name === 'hiroshi') return 'elder'
+  if (name === 'yuki') return 'elderWoman'
   if (name === 'haru') return 'child'
   if (name === 'devan') return 'farmer'
   if (name === 'you' || name === 'traveler') return 'traveler'

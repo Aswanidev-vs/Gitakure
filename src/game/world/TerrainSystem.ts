@@ -129,7 +129,14 @@ export class TerrainSystem {
     const h10 = this.heights[z0 * row + x1]!;
     const h01 = this.heights[z1 * row + x0]!;
     const h11 = this.heights[z1 * row + x1]!;
-    return lerp(lerp(h00, h10, tx), lerp(h01, h11, tx), tz);
+    // PlaneGeometry splits each quad along the b–d diagonal into (a,b,d) and
+    // (b,c,d), with a=(x0,z0), b=(x0,z1), c=(x1,z1), d=(x1,z0). Interpolate
+    // those same triangles instead of bilinear, which cut corners by up to
+    // 2 m on the 96-segment grid and left props floating over the crease.
+    if (tx + tz <= 1) {
+      return h00 + tx * (h10 - h00) + tz * (h01 - h00);
+    }
+    return h11 + (1 - tx) * (h01 - h11) + (1 - tz) * (h10 - h11);
   }
 
   private sampleHeight(x: number, z: number): number {
@@ -259,8 +266,10 @@ export class TerrainSystem {
       const centerMix = clamp(this.roadDistanceAt(x, z) / 3.4, 0, 1);
       color.copy(GROUND_PALETTE.pathDirt).lerp(GROUND_PALETTE.pathEdge, centerMix * 0.85);
       if (roadW > 0) color.lerp(GROUND_PALETTE.grassMid, roadW);
-    } else if (x < -10 && x > -54 && z > -15 && z < 45 && h > 0.2 && h < 6.5) {
-      const stepFrac = (h % 0.85) / 0.85;
+    } else if (x < -10 && x > -54 && z > -15 && z < 45 && h > -0.55 && h < 6.5) {
+      // Normalise the modulo: h is often negative on the terraces, and JS %
+      // would return a negative fraction that never reads as a step floor.
+      const stepFrac = (((h % 0.85) + 0.85) % 0.85) / 0.85;
       color.copy(stepFrac < 0.2 || stepFrac > 0.85 ? GROUND_PALETTE.paddyMud : GROUND_PALETTE.paddyShoot);
     } else if (bankDist < this.opts.riverHalfWidth + 0.25 && h < 0.05) {
       color.copy(GROUND_PALETTE.sand);
@@ -335,9 +344,11 @@ export class TerrainSystem {
         const centerMix = clamp(this.roadDistanceAt(x, z) / 3.4, 0, 1);
         tmp.copy(pathDirt).lerp(pathEdge, centerMix * 0.85);
         if (roadW > 0) tmp.lerp(grassMid, roadW);
-      } else if (x < -10 && x > -54 && z > -15 && z < 45 && h > 0.2 && h < 6.5) {
-        // Rice terrace area: step floors are bright green, rims are darker mud
-        const stepFrac = (h % 0.85) / 0.85;
+      } else if (x < -10 && x > -54 && z > -15 && z < 45 && h > -0.55 && h < 6.5) {
+        // Rice terrace area: step floors are bright green, rims are darker mud.
+        // Normalise the modulo: h is often negative on the terraces, and JS %
+        // would return a negative fraction that never reads as a step floor.
+        const stepFrac = (((h % 0.85) + 0.85) % 0.85) / 0.85;
         if (stepFrac < 0.2 || stepFrac > 0.85) {
           tmp.copy(paddyMud);
         } else {

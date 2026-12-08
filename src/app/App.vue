@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue';
+import { onMounted, onBeforeUnmount, ref, watch, nextTick, computed } from 'vue';
 import { Game } from '@/game/core/Game';
 import { gameBridge } from '@/game/core/GameBridge';
 import type { CameraMode, GameSettings, InventoryItem } from '@/types';
@@ -14,16 +14,21 @@ import DialogueBox from '@/components/DialogueBox.vue';
 import WorldMapModal from '@/components/WorldMapModal.vue';
 import FieldNotesModal from '@/components/FieldNotesModal.vue';
 import TouchControls from '@/components/TouchControls.vue';
+import ToastLine from '@/components/gameplay/ToastLine.vue';
+import GameplayOverlay from '@/components/gameplay/GameplayOverlay.vue';
 import type { FieldNoteEntry } from '@/game/core/GameBridge';
 import type { StickMove } from '@/utils/virtualStick';
+import { useGameplayStore } from '@/stores/gameplayStore';
 import '@/styles.css';
 
 const settingsStore = useSettingsStore();
 const settings: GameSettings = settingsStore.settings;
+const gameplay = useGameplayStore();
 
 const container = ref<HTMLDivElement | null>(null);
 const game = ref<Game | null>(null);
 const cameraMode = ref<CameraMode>(settings.camera.mode);
+const playerPos = ref({ x: 0, z: 0 });
 const fps = ref(0);
 const drawCalls = ref(0);
 const timeOfDay = ref(0.74);
@@ -45,10 +50,12 @@ const dialogueSpeaker = ref('');
 const dialogueText = ref('');
 
 const started = ref(false);
+const starting = ref(false);
 const hasSave = ref(false);
 const gameError = ref<string | null>(null);
 
 const offSnapshot = gameBridge.on('snapshot', (e) => {
+  playerPos.value = { x: e.snapshot.player.x, z: e.snapshot.player.z };
   fps.value = e.snapshot.fps;
   drawCalls.value = e.snapshot.drawCalls;
   timeOfDay.value = e.snapshot.time;
@@ -70,6 +77,22 @@ const offDialogue = gameBridge.on('dialogue', (e) => {
   dialogueText.value = e.text;
   dialogueOpen.value = true;
 });
+const offPlayState = gameBridge.on('playState', (e) => {
+  gameplay.set(e.state);
+});
+
+const vitals = computed(() => gameplay.state.stats);
+
+// Secondary path to the gameplay panels. The primary path is diegetic: walk up
+// to the bank, the pen, the hearth, the beds or the square and press E.
+const PANEL_KEYS: Record<string, string> = {
+  Digit1: 'fishing',
+  Digit2: 'farming',
+  Digit3: 'animals',
+  Digit4: 'hunting',
+  Digit5: 'cooking',
+  Digit6: 'family',
+};
 
 function toggleCamera() {
   const next: CameraMode = cameraMode.value === 'thirdPerson' ? 'firstPerson' : 'thirdPerson';
@@ -106,29 +129,68 @@ function onTouchMove(move: StickMove) {
 function onSettingsChange(next: GameSettings) {
   Object.assign(settings, plainSettings(next));
   settingsStore.settings = plainSettings(next);
+  // Settings can change camera mode outside the V key, so keep the toggle's
+  // source of truth in sync.
+  cameraMode.value = next.camera.mode;
+  // The modal is the only writer of settings; persist them here or every
+  // change is lost on reload.
+  void settingsRepo.save(plainSettings(next)).catch(() => {});
 }
 
 async function startGame(fresh: boolean) {
-  if (fresh) {
-    try {
-      await gameStateRepo.save({ position: [0, 0, 0], rotation: 0 }, { time: 0.725, day: 1, season: 'spring', weather: 'clear' });
-      // The engine is already alive behind the menu. Recreate it after writing
-      // the fresh save so a new journey cannot inherit the old in-memory run.
-      if (game.value && container.value) {
-        game.value.dispose();
-        const nextGame = new Game(container.value, settings);
-        game.value = nextGame;
-        await nextGame.start();
+  if (starting.value) return;
+  starting.value = true;
+  try {
+    if (fresh) {
+      // Keep the old save in memory: a failed rebuild must not destroy the
+      // journey. The fresh state has to be on disk before the new Game starts,
+      // because Game.start() loads its state from Dexie.
+      const backup = await gameStateRepo.load();
+      await gameStateRepo.save(
+        { position: [0, 0, 0], rotation: 0 },
+        { time: 0.725, day: 1, season: 'spring', weather: 'clear' },
+      );
+      try {
+        game.value?.dispose();
+        game.value = null;
+        if (container.value) {
+          const nextGame = new Game(container.value, plainSettings(settings));
+          game.value = nextGame;
+          await nextGame.start();
+        }
+      } catch (err) {
+        game.value?.dispose();
+        game.value = null;
+        if (backup) {
+          await gameStateRepo.save(
+            backup.player,
+            backup.world,
+            backup.inventory,
+            backup.friendships,
+            backup.discoveredLandmarks,
+            backup.gameplay,
+          );
+        }
+        throw err;
       }
-    } catch {
-      // ignore
+      hasSave.value = true;
+    } else if (!game.value && container.value) {
+      // A previous boot failed: let Continue retry instead of doing nothing.
+      const g = new Game(container.value, plainSettings(settings));
+      game.value = g;
+      await g.start();
     }
+    started.value = true;
+    gameBridge.emit({ type: 'setMenuMode', isMenu: false });
+  } catch {
+    gameError.value = 'The countryside could not open this journey.';
+  } finally {
+    starting.value = false;
   }
-  started.value = true;
-  gameBridge.emit({ type: 'setMenuMode', isMenu: false });
 }
 
 function returnToMenu() {
+  showSettings.value = false;
   started.value = false;
   gameBridge.emit({ type: 'setMenuMode', isMenu: true });
 }
@@ -142,6 +204,13 @@ function onKey(e: KeyboardEvent) {
     return;
   }
   if (e.code === 'Escape') {
+    // A gameplay panel owns Escape before the settings menu does.
+    const focus = gameplay.state.focus;
+    if (focus) {
+      gameBridge.emit({ type: 'playAction', action: `${focus}.close` });
+      e.stopImmediatePropagation();
+      return;
+    }
     if (showNotes.value) {
       showNotes.value = false;
     } else if (showMap.value) {
@@ -171,6 +240,12 @@ function onKey(e: KeyboardEvent) {
     showInventory.value = !showInventory.value;
     return;
   }
+  const panel = PANEL_KEYS[e.code];
+  if (panel && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    gameBridge.emit({ type: 'playAction', action: `${panel}.open` });
+    return;
+  }
   if (e.code === 'KeyV' && !e.repeat) {
     toggleCamera();
   } else if (e.code === 'KeyP' && !e.repeat) {
@@ -179,33 +254,24 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
-watch(
-  () => settings.camera.followDistance,
-  (d) => gameBridge.emit({ type: 'setFollowDistance', distance: d }),
-);
-watch(
-  () => settings.graphics.quality,
-  (q) => gameBridge.emit({ type: 'setQuality', settings: { ...settings.graphics, quality: q } }),
-);
-
 onMounted(async () => {
   window.addEventListener('keydown', onKey);
-  try {
-    hasSave.value = (await gameStateRepo.load()) !== null;
-    const saved = await settingsRepo.load();
-    if (saved) {
-      Object.assign(settings, plainSettings(saved));
-      settingsStore.settings = plainSettings(saved);
-    }
-  } catch {
-    // fresh
+  // Two independent IndexedDB reads; one failure must not skip the other.
+  const [saveResult, settingsResult] = await Promise.allSettled([
+    gameStateRepo.load(),
+    settingsRepo.load(),
+  ]);
+  if (saveResult.status === 'fulfilled') hasSave.value = saveResult.value !== null;
+  if (settingsResult.status === 'fulfilled' && settingsResult.value) {
+    Object.assign(settings, plainSettings(settingsResult.value));
+    settingsStore.settings = plainSettings(settingsResult.value);
   }
 
   // Boot Three.js 3D engine immediately on page load in menu mode
   await nextTick();
   if (container.value && !game.value) {
     try {
-      const g = new Game(container.value, settings);
+      const g = new Game(container.value, plainSettings(settings));
       game.value = g;
       await g.start();
     } catch {
@@ -223,6 +289,7 @@ onBeforeUnmount(() => {
   offInventory();
   offNotes();
   offDialogue();
+  offPlayState();
   game.value?.dispose();
 });
 </script>
@@ -255,8 +322,16 @@ onBeforeUnmount(() => {
       :show-time="settings.showTime"
       :show-fps="settings.showFps"
       :paused="paused && !showSettings && !showInventory && !showMap && !dialogueOpen"
+      :stamina="vitals.stamina"
+      :max-stamina="vitals.maxStamina"
+      :health="vitals.health"
+      :max-health="vitals.maxHealth"
       @open-settings="showSettings = true"
+      @open-map="showMap = true"
     />
+
+    <ToastLine v-if="started" :toast="gameplay.state.toast" />
+    <GameplayOverlay v-if="started" />
 
     <TouchControls
       v-if="started"
@@ -264,6 +339,7 @@ onBeforeUnmount(() => {
       @move="onTouchMove"
       @jump="gameBridge.emit({ type: 'jump' })"
       @interact="gameBridge.emit({ type: 'interact' })"
+      @map="showMap = true"
     />
 
     <InventoryModal
@@ -276,6 +352,8 @@ onBeforeUnmount(() => {
 
     <WorldMapModal
       :open="showMap"
+      :player-x="playerPos.x"
+      :player-z="playerPos.z"
       @close="showMap = false"
     />
 

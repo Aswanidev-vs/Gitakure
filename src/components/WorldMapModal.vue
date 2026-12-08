@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
-defineProps<{
+const props = defineProps<{
   open: boolean;
   playerX?: number;
   playerZ?: number;
@@ -10,6 +10,13 @@ defineProps<{
 const emit = defineEmits<{ close: [] }>();
 
 const zoomLevel = ref(1);
+
+// The illustrated map covers the 256 m home region; project world metres into
+// the 800x520 viewBox and keep the pin clear of the parchment edges.
+const playerPin = computed(() => ({
+  x: Math.min(776, Math.max(24, 400 + (props.playerX ?? 0) * 1.2)),
+  y: Math.min(496, Math.max(24, 260 + (props.playerZ ?? 0) * 0.9)),
+}));
 
 function toggleZoom() {
   zoomLevel.value = zoomLevel.value === 1 ? 1.35 : 1;
@@ -162,7 +169,8 @@ function toggleZoom() {
           </g>
 
           <!-- 4. Player Marker Pin (Active Position) -->
-          <g transform="translate(460, 240)" class="player-map-pin">
+          <g :transform="`translate(${playerPin.x}, ${playerPin.y})`" class="player-map-pin">
+            <title>You are here</title>
             <!-- Pulsing outer circle -->
             <circle cx="0" cy="0" r="16" fill="rgba(225, 29, 72, 0.25)" class="pin-pulse"/>
             <!-- White pill badge with red navigation arrow -->

@@ -47,7 +47,10 @@ export interface GameSettings {
   showFps: boolean;
 }
 
-export type ItemIcon = 'wood' | 'stone' | 'flower' | 'orange' | 'book' | 'mushroom' | 'tea' | 'bamboo' | 'scroll' | 'pot' | 'lantern' | 'pickaxe' | 'fish';
+export type ItemIcon =
+  | 'wood' | 'stone' | 'flower' | 'orange' | 'book' | 'mushroom' | 'tea'
+  | 'bamboo' | 'scroll' | 'pot' | 'lantern' | 'pickaxe' | 'fish'
+  | 'seed' | 'rod' | 'egg' | 'milk' | 'meat' | 'ring' | 'wool' | 'dish' | 'knife';
 
 export interface InventoryItem {
   id: string;
