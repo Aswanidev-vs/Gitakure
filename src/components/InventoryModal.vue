@@ -18,7 +18,8 @@ const filteredItems = computed(() => {
 });
 
 const selectedItem = computed(() => {
-  return items.value.find((i) => i.id === selectedItemId.value) || items.value[0];
+  const list = filteredItems.value;
+  return list.find((i) => i.id === selectedItemId.value) || list[0] || null;
 });
 
 function selectItem(id: string) {
@@ -86,18 +87,20 @@ function handleDrop() {
             </button>
           </div>
 
-          <!-- 5x2 Item Slots Grid -->
-          <div class="item-grid">
-            <div
+          <!-- Item Slots Grid -->
+          <div v-if="filteredItems.length" class="item-grid">
+            <button
               v-for="item in filteredItems"
               :key="item.id"
               :class="['item-slot', { selected: selectedItem?.id === item.id }]"
+              type="button"
               @click="selectItem(item.id)"
             >
               <ItemGlyph :kind="item.icon" class="slot-icon" />
               <span class="slot-count">{{ item.count }}</span>
-            </div>
+            </button>
           </div>
+          <p v-else class="empty-pocket">Nothing in this pocket yet</p>
         </div>
 
         <!-- Right: Selected Item Details Card -->
@@ -118,6 +121,9 @@ function handleDrop() {
             </button>
           </div>
         </div>
+        <div v-else class="item-details-card empty-details">
+          <p class="detail-desc">Explore the village or tend your crops to fill your bag</p>
+        </div>
       </div>
     </div>
   </div>
@@ -127,9 +133,7 @@ function handleDrop() {
 .inventory-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(12, 18, 16, 0.7);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(15, 13, 11, 0.72);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -139,23 +143,20 @@ function handleDrop() {
   user-select: none;
 }
 
-/* Parchment Modal Container (Image 3) */
 .parchment-inventory {
   width: min(780px, 94vw);
   background: #f6eee2;
-  border: 3px solid #e2d2ba;
-  border-radius: 22px;
+  border: 1px solid rgba(43, 33, 26, 0.32);
+  border-radius: 12px;
   padding: 24px 28px 28px;
-  box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.55),
-    inset 0 0 32px rgba(214, 188, 150, 0.35);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.48);
   color: #2b231d;
-  animation: popIn 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: popIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 @keyframes popIn {
-  from { opacity: 0; transform: scale(0.95) translateY(12px); }
-  to { opacity: 1; transform: scale(1) translateY(0); }
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .inventory-header {
@@ -163,7 +164,7 @@ function handleDrop() {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 20px;
-  border-bottom: 2px solid #ecdcc8;
+  border-bottom: 1px solid rgba(43, 33, 26, 0.18);
   padding-bottom: 12px;
 }
 
@@ -174,32 +175,38 @@ function handleDrop() {
 }
 
 .bag-icon {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   color: #43362a;
 }
 
 .inventory-title {
+  margin: 0;
   font-family: Georgia, 'Shippori Mincho', serif;
-  font-size: 32px;
-  font-weight: 700;
+  font-size: 26px;
+  font-weight: 600;
   color: #2b221a;
-  line-height: 1;
+  line-height: 1.1;
 }
 
 .close-x-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px -8px 0 0;
   background: transparent;
   border: none;
   font-size: 18px;
   color: #6a5747;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: all 0.2s;
+  border-radius: 8px;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
 .close-x-btn:hover {
-  background: rgba(0, 0, 0, 0.08);
+  background: rgba(43, 33, 26, 0.08);
   color: #1a1410;
 }
 
@@ -207,7 +214,7 @@ function handleDrop() {
 .inventory-layout {
   display: grid;
   grid-template-columns: 1.4fr 1fr;
-  gap: 28px;
+  gap: 24px;
   align-items: start;
 }
 
@@ -215,20 +222,21 @@ function handleDrop() {
 .category-tabs {
   display: flex;
   gap: 8px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
   flex-wrap: wrap;
 }
 
 .tab-pill {
+  min-height: 36px;
   padding: 6px 14px;
-  border-radius: 9999px;
-  border: 1px solid #d8c6ac;
-  background: #ede1ce;
+  border-radius: 8px;
+  border: 1px solid rgba(43, 33, 26, 0.18);
+  background: #ece0cd;
   font-size: 13.5px;
-  font-weight: 600;
-  color: #554435;
+  font-weight: 500;
+  color: #4e3f32;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 160ms ease, border-color 160ms ease;
 }
 
 .tab-pill:hover {
@@ -236,126 +244,142 @@ function handleDrop() {
 }
 
 .tab-pill.active {
-  background: #fbf5ed;
-  border-color: #ba9e7a;
-  color: #1a140f;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  background: #2b211a;
+  border-color: #2b211a;
+  color: #f6eee2;
 }
 
 /* Item Grid (5x2 slots) */
 .item-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 12px;
+  gap: 10px;
 }
 
 .item-slot {
   position: relative;
   aspect-ratio: 1;
   background: #ece0cd;
-  border: 2px solid #dac6ab;
-  border-radius: 14px;
+  border: 1px solid rgba(43, 33, 26, 0.22);
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.08);
-  transition: all 0.2s ease;
+  transition: background-color 160ms ease, border-color 160ms ease;
 }
 
 .item-slot:hover {
   background: #f2e9dc;
-  border-color: #bd9b70;
-  transform: translateY(-2px);
+  border-color: #9e7849;
 }
 
 .item-slot.selected {
   background: #fbf5ed;
   border-color: #8c673b;
-  box-shadow: 0 0 0 3px rgba(186, 142, 88, 0.35);
+  box-shadow: 0 0 0 2px rgba(214, 146, 62, 0.45);
+}
+
+.item-slot:focus-visible,
+.tab-pill:focus-visible,
+.close-x-btn:focus-visible,
+.btn-drop:focus-visible,
+.btn-use:focus-visible {
+  outline: 2px solid #d6923e;
+  outline-offset: 2px;
 }
 
 .slot-icon {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   color: #6a4e31;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.12));
 }
 
 .slot-count {
   position: absolute;
   right: 6px;
   bottom: 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
-  color: #4b3e32;
+  font-variant-numeric: tabular-nums;
+  color: #3d3126;
+}
+
+.empty-pocket {
+  margin: 24px 0;
+  font-size: 14px;
+  color: #6a5747;
 }
 
 /* Detail Card (Right side) */
 .item-details-card {
-  background: #f0e4d0;
-  border: 2px solid #dac7ad;
-  border-radius: 18px;
-  padding: 24px 20px;
+  background: #efe3cf;
+  border: 1px solid rgba(43, 33, 26, 0.18);
+  border-radius: 10px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  box-shadow: inset 0 1px 4px rgba(255, 255, 255, 0.5);
+}
+
+.empty-details {
+  min-height: 200px;
+  justify-content: center;
 }
 
 .detail-icon-box {
-  width: 96px;
-  height: 96px;
-  border-radius: 20px;
+  width: 84px;
+  height: 84px;
+  border-radius: 8px;
   background: #f8f1e5;
-  border: 2px solid #dfcfb6;
+  border: 1px solid rgba(43, 33, 26, 0.16);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 16px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  margin-bottom: 14px;
 }
 
 .detail-large-icon {
-  width: 62px;
-  height: 62px;
+  width: 54px;
+  height: 54px;
   color: #7a5a36;
 }
 
 .detail-name {
   font-family: Georgia, 'Shippori Mincho', serif;
-  font-size: 28px;
-  font-weight: 700;
+  font-size: 22px;
+  font-weight: 600;
   color: #271f18;
-  margin-bottom: 8px;
+  margin: 0 0 8px;
 }
 
 .detail-desc {
   font-size: 13.5px;
   line-height: 1.55;
-  color: #5a4b3d;
-  margin-bottom: 24px;
-  min-height: 48px;
+  color: #544538;
+  margin: 0 0 20px;
+  min-height: 44px;
 }
 
 .detail-actions {
   display: flex;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
 }
 
 .btn-drop {
   flex: 1;
+  min-height: 44px;
   padding: 10px;
-  border: 1px solid #c9b497;
-  border-radius: 10px;
+  border: 1px solid rgba(43, 33, 26, 0.24);
+  border-radius: 8px;
   background: #e2d2bb;
-  color: #3b2f24;
+  color: #2b211a;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background-color 160ms ease;
 }
 
 .btn-drop:hover {
@@ -364,26 +388,36 @@ function handleDrop() {
 
 .btn-use {
   flex: 1;
+  min-height: 44px;
   padding: 10px;
   border: none;
-  border-radius: 10px;
-  background: #5d8b58;
+  border-radius: 8px;
+  background: #4e784a;
   color: #ffffff;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(93, 139, 88, 0.35);
-  transition: all 0.2s;
+  transition: background-color 160ms ease;
 }
 
 .btn-use:hover {
-  background: #4c7747;
-  transform: translateY(-1px);
+  background: #41663d;
 }
 
 @media (max-width: 680px) {
   .inventory-layout {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .parchment-inventory,
+  .item-slot,
+  .tab-pill,
+  .btn-drop,
+  .btn-use {
+    animation: none;
+    transition: none;
   }
 }
 </style>

@@ -326,8 +326,14 @@ onBeforeUnmount(() => {
       :max-stamina="vitals.maxStamina"
       :health="vitals.health"
       :max-health="vitals.maxHealth"
+      :prompt="prompt"
+      :camera-mode="cameraMode"
       @open-settings="showSettings = true"
       @open-map="showMap = true"
+      @open-inventory="showInventory = true"
+      @open-notes="showNotes = true"
+      @toggle-camera="toggleCamera"
+      @interact="gameBridge.emit({ type: 'interact' })"
     />
 
     <ToastLine v-if="started" :toast="gameplay.state.toast" />
@@ -416,56 +422,4 @@ onBeforeUnmount(() => {
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
 }
 .game-error span { color: #d8d2bd; }
-.hud {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: 0.75rem 1rem;
-  pointer-events: none;
-  z-index: 10;
-}
-.hud-left,
-.hud-right {
-  display: flex;
-  gap: 0.5rem;
-  pointer-events: auto;
-}
-.hud-btn {
-  background: rgba(15, 26, 23, 0.6);
-  border: 1px solid rgba(180, 200, 190, 0.25);
-  color: #e8f0ea;
-  padding: 0.4rem 0.8rem;
-  border-radius: 6px;
-  font-size: 0.85rem;
-  cursor: pointer;
-  backdrop-filter: blur(6px);
-  transition: background 0.2s;
-}
-.hud-btn:hover {
-  background: rgba(40, 60, 55, 0.8);
-}
-.stat {
-  font-size: 0.75rem;
-  opacity: 0.7;
-  background: rgba(15, 26, 23, 0.5);
-  padding: 0.3rem 0.6rem;
-  border-radius: 6px;
-}
-.interaction-pill {
-  position: absolute;
-  bottom: 2rem;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(15, 26, 23, 0.75);
-  border: 1px solid rgba(180, 200, 190, 0.3);
-  padding: 0.5rem 1rem;
-  border-radius: 999px;
-  font-size: 0.9rem;
-  z-index: 10;
-  backdrop-filter: blur(6px);
-}
 </style>
