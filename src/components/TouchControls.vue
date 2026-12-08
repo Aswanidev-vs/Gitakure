@@ -8,6 +8,7 @@ const emit = defineEmits<{
   move: [move: StickMove];
   jump: [];
   interact: [];
+  map: [];
 }>();
 
 const REST: StickVector = { x: 0, y: 0, magnitude: 0, offsetX: 0, offsetY: 0 };
@@ -98,6 +99,9 @@ function toggleRun(): void {
         @pointerdown.prevent="toggleRun"
       >
         Run
+      </button>
+      <button class="touch-btn" type="button" @pointerdown.prevent="emit('map')">
+        Map
       </button>
     </div>
   </div>

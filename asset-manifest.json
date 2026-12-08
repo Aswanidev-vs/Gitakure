@@ -1,0 +1,136 @@
+{
+  "models": {
+    "kerala_diya_lantern": {
+      "path": "assets/models/props/kerala_diya_lantern.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "prop"
+    },
+    "oil_lamp": {
+      "path": "assets/models/props/oil_lamp.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "prop"
+    },
+    "brass_pot": {
+      "path": "assets/models/props/brass_pot.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "prop"
+    },
+    "fishermans_hat": {
+      "path": "assets/models/props/fishermans_hat.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "prop"
+    },
+    "fish_knife": {
+      "path": "assets/models/props/fish_knife.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "prop"
+    },
+    "bananas": {
+      "path": "assets/models/crops/bananas.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "crop"
+    },
+    "pine": {
+      "path": "glb/Pine.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "environment"
+    },
+    "tree": {
+      "path": "glb/Tree.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "environment"
+    },
+    "twisted_tree": {
+      "path": "glb/Twisted%20Tree.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "environment"
+    },
+    "bush": {
+      "path": "glb/Bush.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "environment"
+    },
+    "bush_with_flowers": {
+      "path": "glb/Bush%20with%20Flowers.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "environment"
+    },
+    "fern": {
+      "path": "glb/Fern.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "environment"
+    },
+    "flower_group": {
+      "path": "glb/Flower%20Group.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "environment"
+    },
+    "clover": {
+      "path": "glb/Clover.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "environment"
+    },
+    "tall_grass": {
+      "path": "glb/Tall%20Grass.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "environment"
+    },
+    "plant": {
+      "path": "glb/Plant.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "environment"
+    },
+    "pebble_round": {
+      "path": "glb/Pebble%20Round.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "prop"
+    },
+    "pebble_square": {
+      "path": "glb/Pebble%20Square.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "prop"
+    },
+    "rock_medium": {
+      "path": "glb/Rock%20Medium.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "prop"
+    },
+    "rock_path_round_small": {
+      "path": "glb/Rock%20Path%20Round%20Small.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "prop"
+    },
+    "rock_path_round_wide": {
+      "path": "glb/Rock%20Path%20Round%20Wide.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "prop"
+    },
+    "rock_path_square_small": {
+      "path": "glb/Rock%20Path%20Square%20Smal.glb",
+      "scale": 1.0,
+      "clips": [],
+      "category": "prop"
+    }
+  }
+}

@@ -56,8 +56,9 @@ const SPECS: readonly PropSpec[] = [
   { url: '/glb/Pine.glb', height: 6.5, maxSpan: 7, count: 13, zone: 'ring', minRadius: 30, maxRadius: 55 },
 ];
 
-// House footprints from the village layout; bushes ring these pads.
-const PADS: ReadonlyArray<{ x: number; z: number; rx: number; rz: number }> = [
+// House footprints from the village layout; bushes ring these pads and
+// scattered vegetation must not grow inside them.
+export const HOUSE_PADS: ReadonlyArray<{ x: number; z: number; rx: number; rz: number }> = [
   { x: -11, z: 8, rx: 4.5, rz: 3.5 },
   { x: 10, z: 16, rx: 4.0, rz: 3.25 },
   { x: -13, z: -14, rx: 5.0, rz: 3.75 },
@@ -292,7 +293,7 @@ export class InstancedProps {
     const out: Candidate[] = [];
     let attempts = want * 12;
     while (out.length < want && attempts-- > 0) {
-      const pad = PADS[out.length % PADS.length]!;
+      const pad = HOUSE_PADS[out.length % HOUSE_PADS.length]!;
       const angle = rng.range(0, Math.PI * 2);
       const spread = rng.range(1.02, 1.55);
       const x = pad.x + Math.cos(angle) * pad.rx * spread;

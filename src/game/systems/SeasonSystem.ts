@@ -54,7 +54,9 @@ export class SeasonSystem {
   }
 
   setSeason(s: Season): void {
-    this.index = SEASON_ORDER.indexOf(s);
+    const index = SEASON_ORDER.indexOf(s);
+    if (index === -1) return;
+    this.index = index;
     this.elapsed = 0;
     this.notify(s);
   }

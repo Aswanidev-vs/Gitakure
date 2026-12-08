@@ -121,14 +121,15 @@ export class Lighting {
       this.fill.color.setHex(0xffdfc6);
       this.fill.intensity = 0.32;
     } else if (height > -0.2) {
-      // Twilight / Dusk: deep violet ambient
+      // Twilight / Dusk: deep violet ambient, lifted just enough that the
+      // countryside stays navigable instead of collapsing into silhouette.
       this.sun.color.setHex(0xcc6655);
-      this.sun.intensity = 0.7;
-      this.hemi.intensity = 0.55;
+      this.sun.intensity = 0.95;
+      this.hemi.intensity = 0.7;
       this.hemi.color.setHex(0x755885);
       this.hemi.groundColor.setHex(0x2a2536);
       this.fill.color.setHex(0x8a6f9a);
-      this.fill.intensity = 0.3;
+      this.fill.intensity = 0.4;
     } else {
       // Night: readable moonlight. Keep the blue-hour mood, but lift the
       // ground and foliage enough that the world remains navigable instead of

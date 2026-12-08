@@ -1,0 +1,242 @@
+import * as THREE from 'three';
+import { MAT } from '@/game/procedural/materials';
+import type { FarmKind, WildKind } from './rules';
+
+// Procedural bodies for the farm animals and the wild three.
+//
+// MAT has no literal `cream` / `clay` entries: the shared palette's cream is
+// plaster (#f2e8d5) and its clay is laterite (#9c5f42), so those two carry the
+// animal look. They belong to the global palette, which means only the geometry
+// built here is ours to dispose.
+
+export interface AnimalMesh {
+  /** Origin sits on the ground, +z is forward. */
+  group: THREE.Group;
+  /** Pivot the head hangs from, so graze can lower it. */
+  head: THREE.Object3D;
+  /** Legs, back-left first; the walk cycle alternates them. */
+  legs: THREE.Mesh[];
+  geometries: THREE.BufferGeometry[];
+  /** Shoulder height in metres. */
+  height: number;
+}
+
+const CREAM = () => MAT.plaster();
+const CLAY = () => MAT.laterite();
+
+function add(
+  parent: THREE.Object3D,
+  geometry: THREE.BufferGeometry,
+  material: THREE.Material,
+  sink: THREE.BufferGeometry[],
+  position?: readonly [number, number, number],
+  rotation?: readonly [number, number, number],
+): THREE.Mesh {
+  sink.push(geometry);
+  const mesh = new THREE.Mesh(geometry, material);
+  if (position) mesh.position.set(position[0], position[1], position[2]);
+  if (rotation) mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
+  parent.add(mesh);
+  return mesh;
+}
+
+/** Four legs around a body, split evenly left/right of the spine. */
+function legsAt(
+  group: THREE.Object3D,
+  sink: THREE.BufferGeometry[],
+  hint: { radius: number; length: number; spread: number; inset: number; material: THREE.Material },
+): THREE.Mesh[] {
+  const legs: THREE.Mesh[] = [];
+  const y = hint.length / 2;
+  for (const z of [-hint.inset, hint.inset]) {
+    for (const x of [-hint.spread, hint.spread]) {
+      const leg = add(
+        group,
+        new THREE.CylinderGeometry(hint.radius, hint.radius * 0.85, hint.length, 6),
+        hint.material,
+        sink,
+        [x, y, z],
+      );
+      legs.push(leg);
+    }
+  }
+  return legs;
+}
+
+function buildChicken(): AnimalMesh {
+  const geometries: THREE.BufferGeometry[] = [];
+  const group = new THREE.Group();
+  group.name = 'animal-chicken';
+
+  const body = add(group, new THREE.CapsuleGeometry(0.17, 0.18, 4, 8), CREAM(), geometries, [0, 0.3, 0]);
+  body.rotation.x = Math.PI / 2;
+  add(group, new THREE.ConeGeometry(0.1, 0.18, 6), CREAM(), geometries, [0, 0.36, -0.2], [-Math.PI / 2, 0, 0]);
+
+  const head = new THREE.Object3D();
+  head.position.set(0, 0.36, 0.16);
+  group.add(head);
+  add(head, new THREE.SphereGeometry(0.11, 8, 6), CREAM(), geometries, [0, 0.06, 0.04]);
+  add(head, new THREE.ConeGeometry(0.045, 0.1, 6), MAT.brass(), geometries, [0, 0.05, 0.16], [Math.PI / 2, 0, 0]);
+  add(head, new THREE.BoxGeometry(0.02, 0.07, 0.06), MAT.vermillion(), geometries, [0, 0.16, 0.02]);
+
+  const legs = legsAt(group, geometries, {
+    radius: 0.022,
+    length: 0.16,
+    spread: 0.06,
+    inset: 0.02,
+    material: CLAY(),
+  });
+  return { group, head, legs, geometries, height: 0.55 };
+}
+
+function buildGoat(): AnimalMesh {
+  const geometries: THREE.BufferGeometry[] = [];
+  const group = new THREE.Group();
+  group.name = 'animal-goat';
+
+  const body = add(group, new THREE.CapsuleGeometry(0.24, 0.5, 4, 8), CREAM(), geometries, [0, 0.56, 0]);
+  body.rotation.x = Math.PI / 2;
+  add(group, new THREE.ConeGeometry(0.11, 0.2, 6), CREAM(), geometries, [0, 0.62, -0.36], [-Math.PI / 2, 0, 0]);
+
+  const head = new THREE.Object3D();
+  head.position.set(0, 0.68, 0.4);
+  group.add(head);
+  add(head, new THREE.SphereGeometry(0.15, 8, 6), CLAY(), geometries, [0, 0.02, 0.06]);
+  add(head, new THREE.ConeGeometry(0.028, 0.2, 5), MAT.woodDark(), geometries, [-0.06, 0.16, 0.0], [0, 0, 0.3]);
+  add(head, new THREE.ConeGeometry(0.028, 0.2, 5), MAT.woodDark(), geometries, [0.06, 0.16, 0.0], [0, 0, -0.3]);
+  add(head, new THREE.BoxGeometry(0.12, 0.03, 0.05), CLAY(), geometries, [-0.14, 0.06, 0.02], [0, 0, 0.25]);
+  add(head, new THREE.BoxGeometry(0.12, 0.03, 0.05), CLAY(), geometries, [0.14, 0.06, 0.02], [0, 0, -0.25]);
+
+  const legs = legsAt(group, geometries, {
+    radius: 0.042,
+    length: 0.5,
+    spread: 0.13,
+    inset: 0.22,
+    material: CLAY(),
+  });
+  return { group, head, legs, geometries, height: 0.95 };
+}
+
+function buildCow(): AnimalMesh {
+  const geometries: THREE.BufferGeometry[] = [];
+  const group = new THREE.Group();
+  group.name = 'animal-cow';
+
+  const body = add(group, new THREE.CapsuleGeometry(0.38, 0.85, 4, 10), CREAM(), geometries, [0, 1.02, 0]);
+  body.rotation.x = Math.PI / 2;
+  // Two clay patches mark her flanks without another texture.
+  add(group, new THREE.SphereGeometry(0.28, 7, 5), CLAY(), geometries, [-0.24, 1.14, -0.14]).scale.set(0.4, 0.9, 0.8);
+  add(group, new THREE.SphereGeometry(0.24, 7, 5), CLAY(), geometries, [0.26, 0.94, 0.22]).scale.set(0.4, 0.8, 0.7);
+
+  const head = new THREE.Object3D();
+  head.position.set(0, 1.16, 0.62);
+  group.add(head);
+  add(head, new THREE.SphereGeometry(0.24, 8, 6), CLAY(), geometries, [0, 0.02, 0.1]);
+  add(head, new THREE.BoxGeometry(0.22, 0.16, 0.16), CREAM(), geometries, [0, -0.06, 0.26]);
+  add(head, new THREE.ConeGeometry(0.05, 0.16, 5), CLAY(), geometries, [-0.22, 0.08, 0.06], [0, 0, 0.9]);
+  add(head, new THREE.ConeGeometry(0.05, 0.16, 5), CLAY(), geometries, [0.22, 0.08, 0.06], [0, 0, -0.9]);
+
+  const legs = legsAt(group, geometries, {
+    radius: 0.062,
+    length: 0.66,
+    spread: 0.21,
+    inset: 0.34,
+    material: MAT.woodDark(),
+  });
+  return { group, head, legs, geometries, height: 1.45 };
+}
+
+function buildDeer(): AnimalMesh {
+  const geometries: THREE.BufferGeometry[] = [];
+  const group = new THREE.Group();
+  group.name = 'wild-deer';
+
+  const body = add(group, new THREE.CapsuleGeometry(0.28, 0.62, 4, 8), CLAY(), geometries, [0, 0.94, 0]);
+  body.rotation.x = Math.PI / 2;
+  add(group, new THREE.CylinderGeometry(0.11, 0.14, 0.42, 6), CLAY(), geometries, [0, 1.12, 0.34], [0.55, 0, 0]);
+
+  const head = new THREE.Object3D();
+  head.position.set(0, 1.26, 0.46);
+  group.add(head);
+  add(head, new THREE.SphereGeometry(0.15, 8, 6), CLAY(), geometries, [0, 0.04, 0.12]);
+  add(head, new THREE.CylinderGeometry(0.02, 0.024, 0.3, 5), MAT.woodDark(), geometries, [-0.07, 0.24, 0.08], [0.25, 0, 0.2]);
+  add(head, new THREE.CylinderGeometry(0.02, 0.024, 0.3, 5), MAT.woodDark(), geometries, [0.07, 0.24, 0.08], [0.25, 0, -0.2]);
+  add(head, new THREE.BoxGeometry(0.1, 0.04, 0.06), CLAY(), geometries, [-0.13, 0.08, 0.1], [0, 0, 0.4]);
+  add(head, new THREE.BoxGeometry(0.1, 0.04, 0.06), CLAY(), geometries, [0.13, 0.08, 0.1], [0, 0, -0.4]);
+
+  const legs = legsAt(group, geometries, {
+    radius: 0.045,
+    length: 0.9,
+    spread: 0.16,
+    inset: 0.3,
+    material: MAT.woodDark(),
+  });
+  return { group, head, legs, geometries, height: 1.5 };
+}
+
+function buildBoar(): AnimalMesh {
+  const geometries: THREE.BufferGeometry[] = [];
+  const group = new THREE.Group();
+  group.name = 'wild-boar';
+
+  const body = add(group, new THREE.CapsuleGeometry(0.34, 0.58, 4, 8), MAT.barkDark(), geometries, [0, 0.72, 0]);
+  body.rotation.x = Math.PI / 2;
+  add(group, new THREE.BoxGeometry(0.16, 0.22, 0.3), MAT.barkDark(), geometries, [0, 0.9, -0.02]);
+
+  const head = new THREE.Object3D();
+  head.position.set(0, 0.8, 0.44);
+  group.add(head);
+  add(head, new THREE.SphereGeometry(0.22, 8, 6), MAT.barkDark(), geometries, [0, 0, 0.1]);
+  add(head, new THREE.BoxGeometry(0.15, 0.12, 0.16), CLAY(), geometries, [0, -0.06, 0.28]);
+  add(head, new THREE.ConeGeometry(0.022, 0.14, 5), CREAM(), geometries, [-0.07, -0.02, 0.3], [-0.5, 0, 0.2]);
+  add(head, new THREE.ConeGeometry(0.022, 0.14, 5), CREAM(), geometries, [0.07, -0.02, 0.3], [-0.5, 0, -0.2]);
+
+  const legs = legsAt(group, geometries, {
+    radius: 0.05,
+    length: 0.42,
+    spread: 0.19,
+    inset: 0.26,
+    material: MAT.woodDark(),
+  });
+  return { group, head, legs, geometries, height: 1.0 };
+}
+
+function buildPheasant(): AnimalMesh {
+  const geometries: THREE.BufferGeometry[] = [];
+  const group = new THREE.Group();
+  group.name = 'wild-pheasant';
+
+  const body = add(group, new THREE.CapsuleGeometry(0.14, 0.2, 4, 8), CLAY(), geometries, [0, 0.28, 0]);
+  body.rotation.x = Math.PI / 2;
+  // Three long tail feathers are the whole silhouette at forty paces.
+  for (const [x, yaw] of [[-0.04, 0.14], [0, 0], [0.04, -0.14]] as const) {
+    add(group, new THREE.BoxGeometry(0.025, 0.025, 0.46), MAT.vermillion(), geometries, [x, 0.32, -0.3], [0.28, yaw, 0]);
+  }
+
+  const head = new THREE.Object3D();
+  head.position.set(0, 0.36, 0.14);
+  group.add(head);
+  add(head, new THREE.SphereGeometry(0.075, 8, 6), MAT.leafDark(), geometries, [0, 0.03, 0.03]);
+  add(head, new THREE.ConeGeometry(0.03, 0.09, 5), MAT.brass(), geometries, [0, 0.02, 0.12], [Math.PI / 2, 0, 0]);
+
+  const legs = legsAt(group, geometries, {
+    radius: 0.016,
+    length: 0.2,
+    spread: 0.05,
+    inset: 0.02,
+    material: MAT.woodDark(),
+  });
+  return { group, head, legs, geometries, height: 0.5 };
+}
+
+export function buildFarmMesh(kind: FarmKind): AnimalMesh {
+  if (kind === 'goat') return buildGoat();
+  if (kind === 'cow') return buildCow();
+  return buildChicken();
+}
+
+export function buildWildMesh(kind: WildKind): AnimalMesh {
+  if (kind === 'boar') return buildBoar();
+  if (kind === 'pheasant') return buildPheasant();
+  return buildDeer();
+}

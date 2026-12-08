@@ -171,14 +171,27 @@ export class WildernessSystem {
     this.pending = queued;
 
     for (const [key, chunk] of this.chunks) {
-      if (wanted.has(key)) continue;
-      if (this.ringOf(chunk) <= WILDERNESS_UNLOAD_RADIUS) continue;
+      if (wanted.has(key)) {
+        chunk.group.visible = true;
+        continue;
+      }
+      if (this.ringOf(chunk) <= WILDERNESS_UNLOAD_RADIUS) {
+        // Keep the hysteresis cache warm, but draw only the 5×5 streamed set:
+        // rings 3-4 stay hidden until the player walks back toward them.
+        chunk.group.visible = false;
+        continue;
+      }
       this.retire(chunk);
     }
 
     for (const chunk of this.chunks.values()) {
       const ring = this.ringOf(chunk);
       if (ring >= chunk.detailRing || ring >= chunk.queuedRing) continue;
+      // A better ring supersedes the queued one: keeping both would rebuild
+      // the same chunk twice (the worse entry first).
+      if (Number.isFinite(chunk.queuedRing)) {
+        this.pendingDetail = this.pendingDetail.filter((entry) => entry.chunk !== chunk);
+      }
       chunk.queuedRing = ring;
       this.pendingDetail.push({ chunk, ring });
     }
@@ -523,6 +536,7 @@ export class WildernessSystem {
   private restore(chunk: StreamedChunk): void {
     this.retired.delete(chunk.key);
     this.chunks.set(chunk.key, chunk);
+    chunk.group.visible = true;
     this.group.add(chunk.group);
   }
 
@@ -545,6 +559,12 @@ export class WildernessSystem {
   private upgradeDetail(entry: { chunk: StreamedChunk; ring: number }): void {
     const { chunk, ring } = entry;
     if (this.chunks.get(chunk.key) !== chunk) return;
+    // A nearer upgrade may already have rebuilt this chunk while the stale
+    // entry sat in the queue; never rebuild at the same or a worse ring.
+    if (ring >= chunk.detailRing) {
+      if (chunk.queuedRing === ring) chunk.queuedRing = Number.POSITIVE_INFINITY;
+      return;
+    }
     chunk.detail.removeFromParent();
     this.disposeGeometry(chunk.detail);
     chunk.detail = this.buildDetail(chunk.cx, chunk.cz, ring, chunk.occupied);
@@ -556,6 +576,9 @@ export class WildernessSystem {
   private disposeGeometry(root: THREE.Object3D): void {
     root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
+      // InstancedMesh.dispose() frees its instance matrix buffer; the shared
+      // wilderness grass geometry is owned by the system and disposed once.
+      if (object instanceof THREE.InstancedMesh) object.dispose();
       if (object.geometry !== this.grassGeometry) object.geometry.dispose();
     });
   }

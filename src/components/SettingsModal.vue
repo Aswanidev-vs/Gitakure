@@ -10,14 +10,14 @@ const activeTab = ref<'graphics' | 'audio' | 'controls' | 'accessibility' | 'git
 
 const draft = reactive<GameSettings>(plainSettings(props.settings));
 const selectedCharacterModel = ref<'female' | 'male'>('female');
-const bloomEnabled = ref(true);
-const motionBlurEnabled = ref(false);
-const renderScale = ref(1.0);
 
 watch(
   () => props.open,
   (open) => {
-    if (open) Object.assign(draft, plainSettings(props.settings));
+    if (open) {
+      Object.assign(draft, plainSettings(props.settings));
+      selectedCharacterModel.value = props.settings.characterModel ?? 'female';
+    }
   },
 );
 
@@ -28,6 +28,7 @@ function setQuality(q: GraphicsQuality) {
 
 function setCharacter(model: 'female' | 'male') {
   selectedCharacterModel.value = model;
+  draft.characterModel = model;
   emit('characterModel', model);
   gameBridge.emit({ type: 'setCharacterModel', model });
 }
@@ -36,14 +37,12 @@ function resetDefaults() {
   setQuality('medium');
   draft.camera.mode = 'thirdPerson';
   draft.camera.followDistance = 7;
+  draft.characterModel = 'female';
   draft.audio.master = 0.8;
   draft.audio.ambience = 0.7;
   draft.audio.sfx = 0.6;
   draft.audio.music = false;
   draft.reducedMotion = false;
-  renderScale.value = 1.0;
-  bloomEnabled.value = true;
-  motionBlurEnabled.value = false;
 }
 
 function apply() {
@@ -217,40 +216,6 @@ function apply() {
                 </button>
               </div>
             </div>
-
-            <!-- Render Scale -->
-            <div class="form-row">
-              <span class="row-label">Render Scale</span>
-              <div class="slider-wrap">
-                <input
-                  v-model.number="renderScale"
-                  type="range"
-                  min="0.5"
-                  max="1.5"
-                  step="0.1"
-                  class="custom-slider"
-                />
-                <span class="slider-val">{{ renderScale.toFixed(1) }}x</span>
-              </div>
-            </div>
-
-            <!-- Bloom Toggle -->
-            <div class="form-row">
-              <span class="row-label">Bloom</span>
-              <label class="toggle-switch">
-                <input v-model="bloomEnabled" type="checkbox" />
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-
-            <!-- Motion Blur Toggle -->
-            <div class="form-row">
-              <span class="row-label">Motion Blur</span>
-              <label class="toggle-switch">
-                <input v-model="motionBlurEnabled" type="checkbox" />
-                <span class="switch-slider"></span>
-              </label>
-            </div>
           </div>
 
           <!-- 2. Audio -->
@@ -321,17 +286,18 @@ function apply() {
             <div class="controls-guide">
               <h4 class="guide-title">Keyboard Shortcuts</h4>
               <ul class="guide-list">
-                <li><kbd>W A S D</kbd> Move · hold <kbd>Shift</kbd> to run</li>
+                <li><kbd>W A S D</kbd> Move (<kbd>Shift</kbd> to run)</li>
                 <li><kbd>Space</kbd> Jump</li>
-                <li><kbd>F</kbd> Interact / talk / sit</li>
+                <li><kbd>E</kbd> / <kbd>F</kbd> Interact, talk, sit</li>
                 <li><kbd>G</kbd> Give a gift to a villager</li>
-                <li><kbd>I</kbd> or <kbd>Tab</kbd> Inventory</li>
-                <li><kbd>J</kbd> Field notes</li>
-                <li><kbd>M</kbd> World map</li>
+                <li><kbd>Tab</kbd> / <kbd>I</kbd> Open Bag</li>
+                <li><kbd>J</kbd> Field Notes</li>
+                <li><kbd>M</kbd> Valley Map</li>
                 <li><kbd>V</kbd> Switch camera view</li>
-                <li><kbd>P</kbd> Pause · <kbd>Esc</kbd> Settings</li>
-                <li><kbd>Gamepad</kbd> Stick moves · A jumps · shoulders run</li>
-                <li><kbd>Touch</kbd> On-screen stick and buttons</li>
+                <li><kbd>P</kbd> Pause game</li>
+                <li><kbd>Esc</kbd> Open Settings</li>
+                <li><kbd>Mouse</kbd> Drag to look around (up/down/360)</li>
+                <li><kbd>Touch</kbd> On-screen stick & action buttons</li>
               </ul>
             </div>
           </div>
@@ -356,13 +322,6 @@ function apply() {
               <span class="row-label">Show FPS counter</span>
               <label class="toggle-switch">
                 <input v-model="draft.showFps" type="checkbox" />
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-            <div class="form-row">
-              <span class="row-label">Always Show Weather</span>
-              <label class="toggle-switch">
-                <input v-model="draft.showWeather" type="checkbox" />
                 <span class="switch-slider"></span>
               </label>
             </div>
@@ -395,9 +354,7 @@ function apply() {
 .settings-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(12, 18, 16, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(15, 13, 11, 0.72);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -407,31 +364,28 @@ function apply() {
   user-select: none;
 }
 
-/* Parchment Modal Container (Image 3 & 10) */
 .parchment-settings-modal {
   width: min(720px, 94vw);
   background: #f6eee2;
-  border: 3px solid #e2d2ba;
-  border-radius: 22px;
-  padding: 24px 28px 26px;
-  box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.6),
-    inset 0 0 32px rgba(214, 188, 150, 0.35);
+  border: 1px solid rgba(43, 33, 26, 0.32);
+  border-radius: 12px;
+  padding: 24px 28px 24px;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.48);
   color: #2b231d;
-  animation: popIn 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: popIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 @keyframes popIn {
-  from { opacity: 0; transform: scale(0.95) translateY(12px); }
-  to { opacity: 1; transform: scale(1) translateY(0); }
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .settings-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 18px;
-  border-bottom: 2px solid #ecdcc8;
+  margin-bottom: 16px;
+  border-bottom: 1px solid rgba(43, 33, 26, 0.18);
   padding-bottom: 12px;
 }
 
@@ -448,42 +402,48 @@ function apply() {
 }
 
 .header-title {
+  margin: 0;
   font-family: Georgia, 'Shippori Mincho', serif;
-  font-size: 32px;
-  font-weight: 700;
+  font-size: 26px;
+  font-weight: 600;
   color: #2b221a;
-  line-height: 1;
+  line-height: 1.1;
 }
 
 .close-x-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px -8px 0 0;
   background: transparent;
   border: none;
   font-size: 18px;
   color: #6a5747;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: all 0.2s;
+  border-radius: 8px;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
 .close-x-btn:hover {
-  background: rgba(0, 0, 0, 0.08);
+  background: rgba(43, 33, 26, 0.08);
   color: #1a1410;
 }
 
 /* Body: Sidebar + Content */
 .settings-body {
   display: grid;
-  grid-template-columns: 190px 1fr;
+  grid-template-columns: 188px 1fr;
   gap: 24px;
-  min-height: 310px;
+  min-height: 312px;
 }
 
 .settings-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  border-right: 2px solid #ecdcc8;
+  gap: 4px;
+  border-right: 1px solid rgba(43, 33, 26, 0.16);
   padding-right: 14px;
 }
 
@@ -491,28 +451,37 @@ function apply() {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
+  min-height: 44px;
+  padding: 10px 12px;
   border: none;
-  border-radius: 12px;
+  border-radius: 8px;
   background: transparent;
   color: #554435;
   font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
-  font-size: 14.5px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
   text-align: left;
-  transition: all 0.2s;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
 .sidebar-item:hover {
-  background: #ecdcc8;
+  background: #ece0ce;
 }
 
-/* Active Highlight Pill (matches Image 3 & 10 yellow pill) */
 .sidebar-item.active {
-  background: #fbe092;
-  color: #271f18;
-  box-shadow: 0 2px 8px rgba(186, 142, 88, 0.25);
+  background: #2b211a;
+  color: #f6eee2;
+  font-weight: 600;
+}
+
+.sidebar-item:focus-visible,
+.close-x-btn:focus-visible,
+.option-pill:focus-visible,
+.btn-reset:focus-visible,
+.btn-apply:focus-visible {
+  outline: 2px solid #d6923e;
+  outline-offset: 2px;
 }
 
 .tab-icon {
@@ -523,7 +492,7 @@ function apply() {
 
 /* Right Content */
 .settings-content {
-  padding: 4px 6px;
+  padding: 4px 4px;
 }
 
 .settings-panel {
@@ -537,10 +506,11 @@ function apply() {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  min-height: 40px;
 }
 
 .row-label {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
   color: #382c22;
 }
@@ -548,23 +518,24 @@ function apply() {
 /* Pill Selectors */
 .pill-group {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   background: #ebdcc8;
-  padding: 3px;
+  padding: 4px;
   border-radius: 8px;
-  border: 1px solid #dac7ad;
+  border: 1px solid rgba(43, 33, 26, 0.16);
 }
 
 .option-pill {
-  padding: 5px 14px;
+  min-height: 32px;
+  padding: 4px 12px;
   border: none;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: #5d4d3d;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
 .option-pill:hover {
@@ -572,9 +543,9 @@ function apply() {
 }
 
 .option-pill.active {
-  background: #ffffff;
+  background: #fbf5ed;
   color: #1f1812;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
 }
 
 /* Custom Slider */
@@ -592,9 +563,10 @@ function apply() {
 
 .slider-val {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: #4d3d30;
-  min-width: 38px;
+  min-width: 40px;
   text-align: right;
 }
 
@@ -653,15 +625,16 @@ input:checked + .switch-slider:before {
 }
 
 .btn-reset {
+  min-height: 44px;
   padding: 9px 20px;
-  border: 1px solid #d2be9f;
+  border: 1px solid rgba(43, 33, 26, 0.24);
   background: #eadecd;
-  color: #4b3d30;
+  color: #2b211a;
   border-radius: 8px;
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background-color 160ms ease;
 }
 
 .btn-reset:hover {
@@ -669,21 +642,20 @@ input:checked + .switch-slider:before {
 }
 
 .btn-apply {
+  min-height: 44px;
   padding: 9px 24px;
   border: none;
-  background: #5d8b58;
+  background: #4e784a;
   color: #ffffff;
   border-radius: 8px;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(93, 139, 88, 0.35);
-  transition: all 0.2s;
+  transition: background-color 160ms ease;
 }
 
 .btn-apply:hover {
-  background: #4c7747;
-  transform: translateY(-1px);
+  background: #41663d;
 }
 
 /* Controls Guide */

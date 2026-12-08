@@ -29,15 +29,53 @@ export const ITEM_DEFS: Record<string, ItemDef> = {
   ore: { id: 'ore', name: 'Iron Ore', category: 'materials', icon: 'stone', description: 'A glittering lump of ore from the village quarry.' },
   'dish-floral-tea': { id: 'dish-floral-tea', name: 'Floral Tea', category: 'food', icon: 'tea', description: 'A calming cup of chamomile and green tea.', effect: 'You sip the floral tea. Warmth spreads through you.' },
   'dish-mushroom-skewer': { id: 'dish-mushroom-skewer', name: 'Mushroom Skewer', category: 'food', icon: 'mushroom', description: 'Roasted mushrooms on a stick.', effect: 'The skewer is hearty and delicious.' },
-  'dish-fish-soup': { id: 'dish-fish-soup', name: 'River Fish Soup', category: 'food', icon: 'fish', description: 'A warming bowl of fish and tea.', effect: 'You finish the soup, feeling restored.' },
+  'dish-fish-soup': { id: 'dish-fish-soup', name: 'River Fish Soup', category: 'food', icon: 'dish', description: 'A warming bowl of fish and tea.', effect: 'You finish the soup, feeling restored.' },
   'dish-citrus-salad': { id: 'dish-citrus-salad', name: 'Citrus Blossom Salad', category: 'food', icon: 'orange', description: 'Bright orchard fruit and petals.', effect: 'The salad tastes like a sunny afternoon.' },
+
+  // --- Tools the life-sim systems hand the player -------------------------
+  fishing_rod: { id: 'fishing_rod', name: 'Bamboo Fishing Rod', category: 'tools', icon: 'rod', description: 'A springy rod with a cork float. Cast it where the water runs deep.' },
+  hoe: { id: 'hoe', name: 'Garden Hoe', category: 'tools', icon: 'knife', description: 'Breaks the turf into a seed bed.' },
+  watering_can: { id: 'watering_can', name: 'Watering Can', category: 'tools', icon: 'pot', description: 'A dented tin can that holds a morning of rain.' },
+  knife: { id: 'knife', name: 'Field Knife', category: 'tools', icon: 'knife', description: 'For cleaning a catch or dressing a hunt.' },
+
+  // --- Seeds ---------------------------------------------------------------
+  seed_rice: { id: 'seed_rice', name: 'Paddy Seed', category: 'tools', icon: 'seed', description: 'A paper twist of rice seed from the terraces.' },
+  seed_banana: { id: 'seed_banana', name: 'Banana Sucker', category: 'tools', icon: 'seed', description: 'A young banana shoot, ready for damp soil.' },
+  seed_chili: { id: 'seed_chili', name: 'Chilli Seed', category: 'tools', icon: 'seed', description: 'Sharp little seeds. They like the sun.' },
+
+  // --- Harvests ------------------------------------------------------------
+  rice: { id: 'rice', name: 'Rice Paddy', category: 'food', icon: 'seed', description: 'Golden grain cut from the terrace.', effect: 'You chew a few grains. Warm and sweet.' },
+  banana: { id: 'banana', name: 'Banana Bunch', category: 'food', icon: 'orange', description: 'A heavy green bunch from the home garden.', effect: 'The banana is soft and honey-sweet.' },
+  chili: { id: 'chili', name: 'Green Chilli', category: 'food', icon: 'flower', description: 'A thin green pod with a bright bite.' },
+  vegetable: { id: 'vegetable', name: 'Garden Greens', category: 'food', icon: 'flower', description: 'Leafy greens, still cool from the shade.' },
+
+  // --- Farm animals & hunting ---------------------------------------------
+  egg: { id: 'egg', name: 'Hen Egg', category: 'food', icon: 'egg', description: 'Warm from the nesting box.' },
+  milk: { id: 'milk', name: 'Fresh Milk', category: 'food', icon: 'milk', description: 'A pail of milk from the morning milking.', effect: 'You drink the milk. It tastes of grass and rain.' },
+  wool: { id: 'wool', name: 'Soft Wool', category: 'materials', icon: 'wool', description: 'A tuft combed from a patient goat.' },
+  meat: { id: 'meat', name: 'Game Meat', category: 'food', icon: 'meat', description: 'Clean cuts from a hunt. It wants a fire.' },
+  feather: { id: 'feather', name: 'Pheasant Feather', category: 'materials', icon: 'wool', description: 'A long barred feather, good for fletching.' },
+
+  // --- Cooking -------------------------------------------------------------
+  'dish-grilled-fish': { id: 'dish-grilled-fish', name: 'Banana-Leaf Grilled Fish', category: 'food', icon: 'dish', description: 'River fish steamed in a banana leaf with chilli.', effect: 'The fish is flaking and fragrant. You feel strong again.' },
+  'dish-rice-bowl': { id: 'dish-rice-bowl', name: 'Paddy Rice Bowl', category: 'food', icon: 'dish', description: 'New rice, plain and perfect.', effect: 'The rice settles you like a held breath.' },
+  'dish-veggie-stew': { id: 'dish-veggie-stew', name: 'Garden Stew', category: 'food', icon: 'dish', description: 'Greens and chilli simmered slowly.', effect: 'The stew warms you through.' },
+  'dish-omelette': { id: 'dish-omelette', name: 'Country Omelette', category: 'food', icon: 'dish', description: 'Eggs beaten with wild herbs.', effect: 'A soft, golden omelette. You feel looked after.' },
+  'dish-milk-tea': { id: 'dish-milk-tea', name: 'Masala Milk Tea', category: 'food', icon: 'tea', description: 'Tea, milk and a pinch of spice.', effect: 'The tea is sweet and steaming. The day softens.' },
+
+  // --- Family --------------------------------------------------------------
+  ring: { id: 'ring', name: 'Simple Silver Ring', category: 'tools', icon: 'ring', description: 'A plain band. It means something when you offer it.' },
+  keepsake: { id: 'keepsake', name: 'Family Keepsake', category: 'materials', icon: 'scroll', description: 'A small thing worth handing down.' },
 };
 
 // A traveller's small kit, not a warehouse: gathering something should still
-// feel like adding to the pack.
+// feel like adding to the pack. The tools are handed over at the start so every
+// life-sim verb is playable within a minute of beginning.
 const STARTING_COUNTS: Record<string, number> = {
   wood: 2, stone: 1, flower: 2, orange: 1, book: 1,
   mushroom: 1, tea: 2, bamboo: 1, scroll: 1, pot: 1,
+  fishing_rod: 1, hoe: 1, watering_can: 1, knife: 1,
+  seed_rice: 3, seed_banana: 1, seed_chili: 2,
 };
 
 /** Game-side inventory: item counts, collection and consumption. */

@@ -15,8 +15,8 @@ const emit = defineEmits<{ close: [] }>()
 const portraitKind = computed<PortraitKind>(() => {
   const name = props.speaker.trim().toLowerCase()
   if (name === 'mika') return 'mika'
-  if (name === 'jiro') return 'elder'
-  if (name === 'kashi') return 'elderWoman'
+  if (name === 'hiroshi') return 'elder'
+  if (name === 'yuki') return 'elderWoman'
   if (name === 'haru') return 'child'
   if (name === 'devan') return 'farmer'
   if (name === 'you' || name === 'traveler') return 'traveler'
@@ -60,7 +60,8 @@ const portraitKind = computed<PortraitKind>(() => {
           <span class="speaker-name">{{ speaker }}</span>
           <p class="dialogue-text">{{ text }}</p>
           <div class="advance-indicator" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <kbd>E</kbd>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M6 9l6 6 6-6" />
             </svg>
           </div>
@@ -146,15 +147,15 @@ const portraitKind = computed<PortraitKind>(() => {
   position: relative;
   z-index: 2;
   flex: 1;
-  min-height: 104px;
+  min-height: 112px;
   margin: 0 92px 18px -14px;
-  padding: 16px 24px 20px 40px;
-  background: #fbf5eb;
-  border: 3px solid #dfcfb8;
-  border-radius: 18px;
+  padding: 16px 24px 28px 40px;
+  background: #f6eee2;
+  border: 1px solid rgba(43, 33, 26, 0.3);
+  border-radius: 12px;
   box-shadow:
-    0 16px 48px rgba(0, 0, 0, 0.45),
-    inset 0 0 24px rgba(224, 198, 160, 0.3);
+    0 12px 36px rgba(0, 0, 0, 0.38),
+    inset 0 0 0 4px rgba(223, 207, 184, 0.35);
   font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
   color: #2b211a;
 }
@@ -162,34 +163,46 @@ const portraitKind = computed<PortraitKind>(() => {
 .speaker-name {
   display: inline-block;
   margin-bottom: 6px;
-  color: #9a5a2e;
+  color: #8f4e22;
   font-family: Georgia, 'Shippori Mincho', serif;
   font-size: 17px;
   font-weight: 600;
 }
 
 .dialogue-text {
-  font-size: 16.5px;
+  font-size: 16px;
   line-height: 1.6;
   font-weight: 500;
   color: #2b211a;
   margin: 0;
-  padding-right: 18px;
+  padding-right: 48px;
 }
 
 .advance-indicator {
   position: absolute;
   right: 16px;
-  bottom: 10px;
-  width: 20px;
-  height: 20px;
-  color: #8c6a46;
-  animation: blinkBounce 1.2s infinite ease-in-out;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #7a5c3d;
+}
+
+.advance-indicator kbd {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(43, 33, 26, 0.24);
+  background: rgba(255, 255, 255, 0.55);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: #4b3929;
 }
 
 .advance-indicator svg {
-  width: 100%;
-  height: 100%;
+  width: 16px;
+  height: 16px;
+  animation: blinkBounce 1.4s infinite ease-in-out;
 }
 
 @keyframes slideUp {

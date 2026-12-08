@@ -51,16 +51,18 @@ export class VillageGenerator {
 
     // Four minka at the documented footprints (spec §7.3).
     const houseSpots: Array<{
-      x: number; z: number; y: number; w: number; d: number;
+      x: number; z: number; w: number; d: number;
       style: 'japanese' | 'kerala'; rot: number; secondFloor?: boolean;
     }> = [
-      { x: -11, z: 8, y: 0.35, w: 9, d: 7, style: 'japanese', rot: 0.25 },
-      { x: 10, z: 16, y: 0.35, w: 8, d: 6.5, style: 'kerala', rot: -0.35 },
-      { x: -13, z: -14, y: 0.35, w: 10, d: 7.5, style: 'japanese', rot: 0.15, secondFloor: true },
-      { x: 11, z: -18, y: 0.35, w: 8.5, d: 6.5, style: 'kerala', rot: -0.2 },
+      { x: -11, z: 8, w: 9, d: 7, style: 'japanese', rot: 0.25 },
+      { x: 10, z: 16, w: 8, d: 6.5, style: 'kerala', rot: -0.35 },
+      { x: -13, z: -14, w: 10, d: 7.5, style: 'japanese', rot: 0.15, secondFloor: true },
+      { x: 11, z: -18, w: 8.5, d: 6.5, style: 'kerala', rot: -0.2 },
     ];
     for (const spot of houseSpots) {
-      const y = Math.max(spot.y, this.terrain.heightAt(spot.x, spot.z));
+      // Seat the pad on the rendered terrain: a fixed pad height floats a
+      // house wherever the ground happens to be lower.
+      const y = this.terrain.heightAt(spot.x, spot.z);
       const house = createHouse({
         width: spot.w,
         depth: spot.d,
@@ -81,7 +83,7 @@ export class VillageGenerator {
     const toriiX = -1;
     const toriiZ = -38;
     const torii = createTorii({ seed: 42, width: 5.2, height: 4.8, postThickness: 0.3 });
-    torii.position.set(toriiX, Math.max(0.2, this.terrain.heightAt(toriiX, toriiZ)), toriiZ);
+    torii.position.set(toriiX, this.terrain.heightAt(toriiX, toriiZ), toriiZ);
     torii.rotation.y = 0.05;
     this.group.add(torii);
     // The gate is walkable between its posts; collide only with the posts.
@@ -91,38 +93,43 @@ export class VillageGenerator {
     }
 
     // Four-tiered pagoda silhouette framed behind the torii (spec §4.3).
+    // x=0 is inside the river channel at this z, so stand it on the east bank.
+    const pagodaZ = -72;
+    const pagodaX = this.terrain.riverCenterAt(pagodaZ) + this.terrain.opts.riverHalfWidth + 2;
     const pagoda = createPagoda({ tiers: 4, height: 14 });
-    pagoda.position.set(0, 2.5, -72);
+    pagoda.position.set(pagodaX, this.terrain.heightAt(pagodaX, pagodaZ), pagodaZ);
     this.group.add(pagoda);
 
     // Kavu-Jinja Sacred Sanctuary Pavilion directly behind the main Torii (-1, -48)
     const shrinePavilion = createShrineSanctuary({ scale: 1.05 });
-    const shrineMainY = Math.max(0.2, this.terrain.heightAt(-1, -48));
+    const shrineMainY = this.terrain.heightAt(-1, -48);
     shrinePavilion.position.set(-1, shrineMainY, -48);
     this.group.add(shrinePavilion);
     this.addBoxCollider(-1, shrineMainY, -48, 2.5, 2.8, 2.4);
 
     // Taiko-bashi arch bridge spanning the eastern creek toward the sakura grove.
     const bridgeBaseY = Math.max(0.2, this.terrain.heightAt(18 + 3.4, -2) - 0.1);
-    const bridge = createBridge({ length: 6.5, width: 2.6, arch: 0.85, seed: 43 });
+    // Span the full 7.6 m creek carve, not just its inner 6.5 m.
+    const bridge = createBridge({ length: 8, width: 2.6, arch: 0.85, seed: 43 });
     bridge.position.set(18, bridgeBaseY, -2);
     bridge.rotation.y = 0;
     this.group.add(bridge);
-    this.registerBridgePhysics(18, bridgeBaseY, -2, 6.5, 2.6, 0.85, 0);
+    this.registerBridgePhysics(18, bridgeBaseY, -2, 8, 2.6, 0.85, 0);
 
     // Warm stone lanterns at the documented road positions (spec §7.3).
     const lanternSpots = [
-      { x: -3.5, z: 6, y: 0 },
-      { x: 3.5, z: -10, y: 0 },
-      { x: -4.5, z: -35, y: 0.2 },
-      { x: 2.5, z: -35, y: 0.2 },
+      { x: -3.5, z: 6 },
+      { x: 3.5, z: -10 },
+      { x: -4.5, z: -35 },
+      { x: 2.5, z: -35 },
     ];
     for (const spot of lanternSpots) {
       const lantern = createStoneLantern({ withLight: true });
-      lantern.position.set(spot.x, Math.max(spot.y, this.terrain.heightAt(spot.x, spot.z)), spot.z);
+      const lanternY = this.terrain.heightAt(spot.x, spot.z);
+      lantern.position.set(spot.x, lanternY, spot.z);
       lantern.rotation.y = Math.atan2(-spot.x, -spot.z); // face the road/village center
       this.group.add(lantern);
-      this.addBoxCollider(spot.x, Math.max(spot.y, this.terrain.heightAt(spot.x, spot.z)), spot.z, 0.32, 1.7, 0.32);
+      this.addBoxCollider(spot.x, lanternY, spot.z, 0.32, 1.7, 0.32);
     }
 
     // Campfire: a clearing a short walk from the houses.
@@ -147,13 +154,14 @@ export class VillageGenerator {
     benchLantern.scale.setScalar(0.86);
     this.group.add(benchLantern);
 
-    // Secondary riverside props stay by the existing carved channel.
-    const creekX = this.terrain.riverCenterAt(cz + 6);
-    const creekZ = cz + 6;
-    const creekY = this.terrain.heightAt(creekX, creekZ);
+    // Riverside props sit on the main river: the dock on the east bank, the
+    // boat on the water surface (y = -0.55).
+    const dockZ = 6;
+    const riverX = this.terrain.riverCenterAt(dockZ);
+    const dockX = riverX + this.terrain.opts.riverHalfWidth + 0.5;
 
     // Riverside wooden dock / pier
-    const dock = this.buildDock(creekX + 1.5, creekZ + 6);
+    const dock = this.buildDock(dockX, dockZ);
     this.group.add(dock);
 
     // Paddy plot near the village.
@@ -161,9 +169,9 @@ export class VillageGenerator {
     paddy.position.set(cx + 12, this.terrain.heightAt(cx + 12, cz + 2), cz + 2);
     this.group.add(paddy);
 
-    // River boat moored by the dock
+    // River boat moored by the dock, floating at the river surface
     const boat = createRiverBoat({ seed: 3 });
-    boat.position.set(creekX + 2.8, creekY + 0.1, creekZ + 6.5);
+    boat.position.set(riverX + 1.5, -0.55, dockZ + 0.5);
     boat.rotation.y = -0.3;
     this.group.add(boat);
 
@@ -239,11 +247,12 @@ export class VillageGenerator {
     const southZ = 28;
     const southBridgeX = this.terrain.riverCenterAt(southZ);
     const southBaseY = Math.max(-0.05, this.terrain.heightAt(southBridgeX + 6, southZ) - 0.15);
-    const southBridge = createBridge({ length: 11, width: 2.6, arch: 1.2, seed: 88 });
+    // The main channel is 14 m wide; an 11 m deck stopped short of both banks.
+    const southBridge = createBridge({ length: 14.5, width: 2.6, arch: 1.2, seed: 88 });
     southBridge.position.set(southBridgeX, southBaseY, southZ);
     southBridge.rotation.y = 0;
     this.group.add(southBridge);
-    this.registerBridgePhysics(southBridgeX, southBaseY, southZ, 11, 2.6, 1.2, 0);
+    this.registerBridgePhysics(southBridgeX, southBaseY, southZ, 14.5, 2.6, 1.2, 0);
 
     return {
       group: this.group,
@@ -300,7 +309,8 @@ export class VillageGenerator {
     for (const sx of [-1.4, 1.4]) {
       for (const sz of [-0.7, 0.7]) {
         const post = new THREE.Mesh(box(0.12, 1.6, 0.12), MAT.woodDark());
-        post.position.set(sx, -0.95, sz);
+        // Top of the 1.6 m post meets the deck at +0.35.
+        post.position.set(sx, -0.45, sz);
         dock.add(post);
       }
     }

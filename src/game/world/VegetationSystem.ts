@@ -10,6 +10,7 @@ import { createBush, createRock } from '@/game/procedural/props';
 import { MAT } from '@/game/procedural/materials';
 import { cone, transform, mergeColored, vertexColorMaterial, blob } from '@/game/procedural/geometry';
 import { loadModel, instantiate } from '@/game/assets/AssetManager';
+import { HOUSE_PADS } from './InstancedProps';
 
 // Overhauled vegetation layer for lush Studio Ghibli landscape:
 // Uses GPU InstancedMesh for thousands of grass blades and wildflower meadows
@@ -113,18 +114,24 @@ export class VegetationSystem {
     }
 
     // 5. KERALA TROPICAL PALMS (along the winding riverbanks)
-    const palmPts = this.terrain.scatter(rng, 12, 10, 64);
-    for (const p of palmPts) {
+    // Palms belong on the ~9 m bank band, which uniform disc scatter almost
+    // never hits, so walk the centreline and step out to either bank.
+    for (let i = 0; i < 12; i++) {
+      const pz = rng.range(-64, 64);
+      const side = rng.chance(0.5) ? 1 : -1;
+      const px = this.terrain.riverCenterAt(pz) + side * (this.terrain.opts.riverHalfWidth + rng.range(0.5, 2.5));
+      const py = this.terrain.heightAt(px, pz);
+      if (py < -0.2) continue; // still in the wet channel
+      // Favor riverside planting, but keep the bench vista clear of trunks.
+      if (Math.abs(px - this.terrain.riverCenterAt(pz)) > 9) continue;
+      if (px > -6 && px < 14 && pz > -18 && pz < 9) continue;
       const curvature = rng.range(0.15, 0.45);
       const scale = 0.85 + rng.next() * 0.35;
-      // Favor riverside planting, but keep the bench vista clear of trunks.
-      if (Math.abs(p.x - Math.sin(p.z * 0.045) * 7.5) >= 18) continue;
-      if (p.x > -6 && p.x < 14 && p.z > -18 && p.z < 9) continue;
-      const palm = createCoconutPalm({ seed: (p.x * 7) | 0, curvature });
-      palm.position.set(p.x, p.y, p.z);
+      const palm = createCoconutPalm({ seed: (px * 7) | 0, curvature });
+      palm.position.set(px, py, pz);
       palm.scale.setScalar(scale);
       this.group.add(palm);
-      this.trunks.push({ x: p.x, z: p.z, radius: 0.22, top: p.y + 4.5 * scale });
+      this.trunks.push({ x: px, z: pz, radius: 0.22, top: py + 4.5 * scale });
     }
 
     // 6. BAMBOO GROVES (dense clumping near village margins)
@@ -134,9 +141,18 @@ export class VegetationSystem {
     ];
     for (const cluster of bambooClusterCenters) {
       for (let i = 0; i < 4; i++) {
-        const bx = cluster.cx + rng.range(-2.5, 2.5);
-        const bz = cluster.cz + rng.range(-2.5, 2.5);
-        const by = this.terrain.heightAt(bx, bz);
+        let bx = 0;
+        let bz = 0;
+        let by = 0;
+        let placed = false;
+        for (let attempt = 0; attempt < 12 && !placed; attempt++) {
+          bx = cluster.cx + rng.range(-2.5, 2.5);
+          bz = cluster.cz + rng.range(-2.5, 2.5);
+          by = this.terrain.heightAt(bx, bz);
+          // Never root a grove in a house or in the creek/river bed.
+          placed = by > -0.2 && !this.inHousePad(bx, bz) && !this.inWater(bx, bz);
+        }
+        if (!placed) continue;
         const b = createBamboo({ seed: (bx * 13 + bz) | 0 });
         b.position.set(bx, by, bz);
         b.rotation.y = rng.range(0, Math.PI * 2);
@@ -413,6 +429,19 @@ export class VegetationSystem {
     return this.loaded;
   }
 
+  /** True when (x,z) falls inside one of the authored house pads. */
+  private inHousePad(x: number, z: number): boolean {
+    return HOUSE_PADS.some(
+      (pad) => Math.abs(x - pad.x) < pad.rx + 0.6 && Math.abs(z - pad.z) < pad.rz + 0.6,
+    );
+  }
+
+  /** True inside the carved main river or the village creek channel. */
+  private inWater(x: number, z: number): boolean {
+    if (Math.abs(x - this.terrain.riverCenterAt(z)) < this.terrain.opts.riverHalfWidth + 0.5) return true;
+    return z > -26 && z < 22 && Math.abs(x - this.terrain.creekCenterAt(z)) < 3.8 + 0.5;
+  }
+
   dispose(): void {
     // GLB clones share geometry/materials owned by the AssetManager cache.
     this.group.remove(this.glbGroup);
@@ -422,7 +451,9 @@ export class VegetationSystem {
     this.ownedMaterials = [];
 
     for (const mesh of this.instancedMeshes) {
-      mesh.geometry?.dispose();
+      // InstancedMesh.dispose() releases the instance matrix buffer; geometry
+      // is disposed by the traversal below.
+      mesh.dispose();
     }
     this.instancedMeshes = [];
     this.group.traverse((o) => {

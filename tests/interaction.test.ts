@@ -22,7 +22,7 @@ describe('InteractionSystem object detection', () => {
 
     system.update(new THREE.Vector3(9, 0, 0));
     expect(system.active?.id).toBe('b');
-    expect(prompt).toHaveBeenLastCalledWith('[F] Admire the blossoms');
+    expect(prompt).toHaveBeenLastCalledWith('[E] Admire the blossoms');
   });
 
   it('clears the prompt when no object is within range', () => {
@@ -30,7 +30,7 @@ describe('InteractionSystem object detection', () => {
     system.add({ id: 'a', label: 'Rest by the campfire', position: new THREE.Vector3(0, 0, 0), radius: 2 });
 
     system.update(new THREE.Vector3(0, 0, 0));
-    expect(prompt).toHaveBeenLastCalledWith('[F] Rest by the campfire');
+    expect(prompt).toHaveBeenLastCalledWith('[E] Rest by the campfire');
     system.update(new THREE.Vector3(20, 0, 0));
     expect(system.active).toBeNull();
     expect(prompt).toHaveBeenLastCalledWith(null);

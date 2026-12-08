@@ -41,13 +41,18 @@ export interface GameSettings {
   graphics: GraphicsSettings;
   audio: AudioSettings;
   camera: CameraSettings;
+  /** Which player rig to wear; defaults to the kimono girl. */
+  characterModel?: 'female' | 'male';
   reducedMotion: boolean;
   showTime: boolean;
   showWeather: boolean;
   showFps: boolean;
 }
 
-export type ItemIcon = 'wood' | 'stone' | 'flower' | 'orange' | 'book' | 'mushroom' | 'tea' | 'bamboo' | 'scroll' | 'pot' | 'lantern' | 'pickaxe' | 'fish';
+export type ItemIcon =
+  | 'wood' | 'stone' | 'flower' | 'orange' | 'book' | 'mushroom' | 'tea'
+  | 'bamboo' | 'scroll' | 'pot' | 'lantern' | 'pickaxe' | 'fish'
+  | 'seed' | 'rod' | 'egg' | 'milk' | 'meat' | 'ring' | 'wool' | 'dish' | 'knife';
 
 export interface InventoryItem {
   id: string;
@@ -82,10 +87,11 @@ export const DEFAULT_SETTINGS: GameSettings = {
     pixelRatioCap: 1.5,
     shadows: false,
     antialias: true,
-    maxPixelCount: 3840 * 2160,
+    maxPixelCount: 1920 * 1080,
   },
   audio: { master: 0.8, ambience: 0.7, sfx: 0.8, music: false },
   camera: { mode: 'thirdPerson', followDistance: 5, fov: 50 },
+  characterModel: 'female',
   reducedMotion: false,
   showTime: true,
   showWeather: true,

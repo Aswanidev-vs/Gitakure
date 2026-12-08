@@ -12,7 +12,16 @@ export interface CameraControllerOptions {
   fov: number;
   /** World-up offset of the player's focus point. */
   focusHeight?: number;
+  /** Terrain sampler, so the camera can never sink into a hill. */
+  groundHeight?: (x: number, z: number) => number;
 }
+
+/** Clearance kept between the camera and the terrain below it. */
+const GROUND_CLEARANCE = 0.45;
+/** Seconds over which a mode switch eases instead of cutting. */
+const MODE_BLEND_SECONDS = 0.5;
+/** Re-run the wall raycast every Nth update; the result is cached between. */
+const OCCLUSION_INTERVAL = 4;
 
 // Default camera yaw (spec §11: fixed orientation, no uncontrolled rotation).
 // 0 places the camera on the +Z axis looking toward -Z, keeping world-axis WASD
@@ -37,6 +46,11 @@ export class CameraController {
   private desiredPos = new THREE.Vector3();
   private desiredTarget = new THREE.Vector3();
   private raycaster = new THREE.Raycaster();
+  private readonly groundHeight: ((x: number, z: number) => number) | null;
+  /** Remaining seconds of eased mode transition. */
+  private modeBlend = 0;
+  private occlusionFrame = 0;
+  private occlusionDistance = Infinity;
 
   // User-controlled orbit (third-person) around the player.
   private yaw = DEFAULT_CAMERA_YAW;
@@ -46,6 +60,7 @@ export class CameraController {
     this.mode = opts.mode;
     this.followDistance = opts.followDistance;
     this.focusHeight = opts.focusHeight ?? 1.3;
+    this.groundHeight = opts.groundHeight ?? null;
     // Blueprint framing stays in the 45–50° band regardless of saved settings (§6).
     this.camera = new THREE.PerspectiveCamera(clamp(opts.fov, 45, 50), aspect, 0.1, 500);
     this.camera.position.copy(this.currentPos);
@@ -57,11 +72,15 @@ export class CameraController {
   }
 
   setMode(mode: CameraMode): void {
+    if (this.mode === mode) return;
     this.mode = mode;
+    this.modeBlend = MODE_BLEND_SECONDS;
+    this.occlusionDistance = Infinity;
+    this.occlusionFrame = 0;
   }
 
   toggleMode(): CameraMode {
-    this.mode = this.mode === 'thirdPerson' ? 'firstPerson' : 'thirdPerson';
+    this.setMode(this.mode === 'thirdPerson' ? 'firstPerson' : 'thirdPerson');
     return this.mode;
   }
 
@@ -170,12 +189,14 @@ export class CameraController {
         target.y + this.focusHeight + Math.sin(lookPitch) * 4,
         target.z - Math.cos(this.yaw) * cp * 4,
       );
-      this.currentPos.x = damp(this.currentPos.x, eye.x, 18, dt);
-      this.currentPos.y = damp(this.currentPos.y, eye.y, 18, dt);
-      this.currentPos.z = damp(this.currentPos.z, eye.z, 18, dt);
-      this.currentTarget.x = damp(this.currentTarget.x, ahead.x, 18, dt);
-      this.currentTarget.y = damp(this.currentTarget.y, ahead.y, 18, dt);
-      this.currentTarget.z = damp(this.currentTarget.z, ahead.z, 18, dt);
+      const rate = this.modeBlend > 0 ? 7 : 18;
+      this.currentPos.x = damp(this.currentPos.x, eye.x, rate, dt);
+      this.currentPos.y = damp(this.currentPos.y, eye.y, rate, dt);
+      this.currentPos.z = damp(this.currentPos.z, eye.z, rate, dt);
+      this.currentTarget.x = damp(this.currentTarget.x, ahead.x, rate, dt);
+      this.currentTarget.y = damp(this.currentTarget.y, ahead.y, rate, dt);
+      this.currentTarget.z = damp(this.currentTarget.z, ahead.z, rate, dt);
+      this.clampToGround(this.currentPos);
     } else {
       // Third-person: elevated follow the player can orbit (drag) and zoom
       // (wheel). When pitching upward (pitch < 0), clamp camera above ground
@@ -189,30 +210,46 @@ export class CameraController {
       const idealPos = new THREE.Vector3().copy(focus).add(this.thirdPersonOffset());
       idealPos.y = Math.max(idealPos.y, target.y + 0.35);
 
-      // Camera collision: pull in if something blocks the view.
+      // Camera collision: pull in if something blocks the view. Raycasting the
+      // merged village costs more than a frame allows, so it runs every Nth
+      // update and the last clear distance is reused in between.
       if (colliders && colliders.length > 0) {
-        const dir = new THREE.Vector3().subVectors(idealPos, focus);
-        const dist = dir.length();
-        dir.normalize();
-        this.raycaster.set(focus, dir);
-        this.raycaster.far = dist;
-        const hits = this.raycaster.intersectObjects(colliders, true);
-        if (hits.length > 0) {
-          const allowed = Math.max(1.5, hits[0]!.distance - 0.3);
-          idealPos.copy(focus).addScaledVector(dir, allowed);
+        if (this.occlusionFrame === 0) {
+          const dir = new THREE.Vector3().subVectors(idealPos, focus);
+          const dist = dir.length();
+          dir.normalize();
+          this.raycaster.set(focus, dir);
+          this.raycaster.far = dist;
+          const hits = this.raycaster.intersectObjects(colliders, true);
+          this.occlusionDistance = hits.length > 0 ? Math.max(1.4, hits[0]!.distance - 0.3) : Infinity;
+        }
+        this.occlusionFrame = (this.occlusionFrame + 1) % OCCLUSION_INTERVAL;
+        if (Number.isFinite(this.occlusionDistance)) {
+          const dir = new THREE.Vector3().subVectors(idealPos, focus).normalize();
+          idealPos.copy(focus).addScaledVector(dir, this.occlusionDistance);
         }
       }
 
-      this.currentPos.x = damp(this.currentPos.x, idealPos.x, 6, dt);
-      this.currentPos.y = damp(this.currentPos.y, idealPos.y, 6, dt);
-      this.currentPos.z = damp(this.currentPos.z, idealPos.z, 6, dt);
+      const rate = this.modeBlend > 0 ? 4 : 6;
+      this.currentPos.x = damp(this.currentPos.x, idealPos.x, rate, dt);
+      this.currentPos.y = damp(this.currentPos.y, idealPos.y, rate, dt);
+      this.currentPos.z = damp(this.currentPos.z, idealPos.z, rate, dt);
       this.currentTarget.x = damp(this.currentTarget.x, lookFocus.x, 8, dt);
       this.currentTarget.y = damp(this.currentTarget.y, lookFocus.y, 8, dt);
       this.currentTarget.z = damp(this.currentTarget.z, lookFocus.z, 8, dt);
+      this.clampToGround(this.currentPos);
     }
 
+    if (this.modeBlend > 0) this.modeBlend = Math.max(0, this.modeBlend - dt);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentTarget);
+  }
+
+  /** Keep the eye above whatever ground is under it. */
+  private clampToGround(position: THREE.Vector3): void {
+    if (!this.groundHeight) return;
+    const floor = this.groundHeight(position.x, position.z) + GROUND_CLEARANCE;
+    if (position.y < floor) position.y = floor;
   }
 
   /** Snap immediately (no damping) — used on first frame / teleport. */
@@ -239,5 +276,12 @@ export class CameraController {
     }
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentTarget);
+  }
+
+  /** Skip the eased transition (teleport, first frame, mode snap). */
+  settle(): void {
+    this.modeBlend = 0;
+    this.occlusionDistance = Infinity;
+    this.occlusionFrame = 0;
   }
 }

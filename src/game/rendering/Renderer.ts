@@ -9,6 +9,10 @@ export class Renderer {
   private readonly container: HTMLElement;
   private settings: GraphicsSettings;
   private maxPixelCount: number;
+  /** Pixel ratio the quality preset and pixel budget allow, before adaptation. */
+  private baseRatio = 1;
+  /** Adaptive resolution multiplier in (0, 1]; 1 means native preset ratio. */
+  private renderScale = 1;
 
   constructor(container: HTMLElement, settings: GraphicsSettings) {
     this.container = container;
@@ -76,13 +80,37 @@ export class Renderer {
   }
 
   /**
-   * Cap the drawing buffer so total pixels stay within budget.
+   * Step the internal drawing buffer down or back up.
+   *
+   * The canvas keeps its CSS size, so the page chrome stays crisp and the world
+   * is simply shaded at a lower resolution while the device is struggling.
+   * Returns true when the ratio actually changed, so the caller can resize the
+   * composer to match.
+   */
+  setRenderScale(scale: number): boolean {
+    const clamped = Math.max(0.4, Math.min(1, scale));
+    if (Math.abs(clamped - this.renderScale) < 0.005) return false;
+    this.renderScale = clamped;
+    this.instance.setPixelRatio(this.baseRatio * clamped);
+    return true;
+  }
+
+  /**
+   * Cap the drawing buffer so total pixels stay within budget, then re-apply
+   * the adaptive scale on top.
    *
    * Three.js owns the pixel ratio and the canvas CSS size; this only lowers the
    * ratio when the buffer would exceed the budget, so the canvas keeps filling
-   * its container instead of being sized in device pixels.
+   * its container instead of being sized in device pixels. Unlike the old cap it
+   * is allowed to go below 1: a 4K display on the low preset must be able to
+   * render fewer pixels than its CSS size, or the budget is not a budget.
    */
   private applyPixelCap(): void {
+    this.baseRatio = this.computeBaseRatio();
+    this.instance.setPixelRatio(this.baseRatio * this.renderScale);
+  }
+
+  private computeBaseRatio(): number {
     const canvas = this.instance.domElement;
     const cssW = canvas.clientWidth || this.container.clientWidth;
     const cssH = canvas.clientHeight || this.container.clientHeight;
@@ -90,12 +118,10 @@ export class Renderer {
     if (cssW > 0 && cssH > 0) {
       const count = cssW * cssH * wanted * wanted;
       if (count > this.maxPixelCount) {
-        const scale = Math.sqrt(this.maxPixelCount / count);
-        this.instance.setPixelRatio(Math.max(1, wanted * scale));
-        return;
+        return Math.max(0.5, wanted * Math.sqrt(this.maxPixelCount / count));
       }
     }
-    this.instance.setPixelRatio(wanted);
+    return wanted;
   }
 
   applySettings(settings: GraphicsSettings): void {

@@ -28,6 +28,11 @@ export function loadModel(url: string): Promise<LoadedModel> {
     );
   });
   cache.set(url, promise);
+  // A failed load must not stay cached forever: the next caller should be
+  // able to retry instead of inheriting the rejection.
+  promise.catch(() => {
+    if (cache.get(url) === promise) cache.delete(url);
+  });
   return promise;
 }
 

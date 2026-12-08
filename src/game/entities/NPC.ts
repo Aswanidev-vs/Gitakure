@@ -335,6 +335,11 @@ export class NPC {
   }
 
   private readonly body: CylinderCollider = { x: 0, z: 0, radius: 0.34, top: 0 };
+  private readonly dirScratch = new THREE.Vector3();
+  private readonly sideScratch = new THREE.Vector3();
+  private readonly secondScratch = new THREE.Vector3();
+  private scheduledX = Number.NaN;
+  private scheduledZ = Number.NaN;
 
   get collisionBody(): CylinderCollider {
     // One object per villager, refreshed in place: the per-tick blocker list is
@@ -351,11 +356,11 @@ export class NPC {
     if (this.schedule.length === 0) return;
     let entry = this.schedule[0]!;
     for (const e of this.schedule) if (e.start <= t) entry = e;
-    const pos = new THREE.Vector3(entry.x, this.home.y, entry.z);
-    if (!this.scheduledPos || !this.scheduledPos.equals(pos)) {
-      this.scheduledPos = pos;
-      this.waitTimer = 0;
-    }
+    if (entry.x === this.scheduledX && entry.z === this.scheduledZ) return;
+    this.scheduledX = entry.x;
+    this.scheduledZ = entry.z;
+    this.scheduledPos = new THREE.Vector3(entry.x, this.home.y, entry.z);
+    this.waitTimer = 0;
   }
 
   /**
@@ -378,6 +383,10 @@ export class NPC {
     collision?: CollisionResolver,
     dynamicCylinders: readonly CylinderCollider[] = [],
   ): void {
+    // Follow the ground (or bridge deck) instead of freezing at spawn height.
+    if (collision) {
+      this.group.position.y = collision.surfaceHeightAt(this.group.position.x, this.group.position.z);
+    }
     if (this.isTalking) {
       this.waitTimer -= dt;
       if (this.waitTimer <= 0) {
@@ -408,7 +417,7 @@ export class NPC {
     }
 
     // Move toward target
-    const dir = new THREE.Vector3().subVectors(this.target, this.group.position);
+    const dir = this.dirScratch.subVectors(this.target, this.group.position);
     dir.y = 0;
     const dist = dir.length();
     if (dist < 0.3) {
@@ -427,13 +436,13 @@ export class NPC {
     const moved = this.nextPosition.distanceToSquared(this.group.position);
     const intended = Math.min(this.speed * dt, dist);
     if (moved < Math.max(0.00001, intended * intended * 0.08)) {
-      const side = new THREE.Vector3(-dir.z, 0, dir.x);
+      const side = this.sideScratch.set(-dir.z, 0, dir.x);
       const sideStep = Math.min(this.speed * dt, dist * 0.45);
       const first = this.nextPosition.copy(this.group.position).addScaledVector(side, sideStep);
       collision?.resolvePosition(first, this.collisionRadius, this.collisionHeight, dynamicCylinders);
       const firstProgress = first.distanceToSquared(this.target);
 
-      const second = new THREE.Vector3().copy(this.group.position).addScaledVector(side, -sideStep);
+      const second = this.secondScratch.copy(this.group.position).addScaledVector(side, -sideStep);
       collision?.resolvePosition(second, this.collisionRadius, this.collisionHeight, dynamicCylinders);
       const secondProgress = second.distanceToSquared(this.target);
 
@@ -448,6 +457,9 @@ export class NPC {
         return;
       }
     }
+    this.nextPosition.y = collision
+      ? collision.surfaceHeightAt(this.nextPosition.x, this.nextPosition.z)
+      : this.nextPosition.y;
     this.group.position.copy(this.nextPosition);
 
     // Smooth turn towards movement direction
@@ -476,8 +488,15 @@ export class NPC {
 
   dispose(): void {
     this.group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.geometry?.dispose();
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.geometry?.dispose();
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        for (const value of Object.values(mat)) {
+          if (value instanceof THREE.Texture) value.dispose();
+        }
+        mat.dispose();
       }
     });
     this.group.clear();
