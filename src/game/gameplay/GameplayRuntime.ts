@@ -1,6 +1,13 @@
-import { emptyPlayState, type PlayState, type ToastState, type ToastTone } from '@/types/gameplay';
+import {
+  emptyPlayState,
+  gamePhaseFromTime,
+  type PlayState,
+  type ToastState,
+  type ToastTone,
+} from '@/types/gameplay';
 import type { GameplayContext, GameplayModule, WorldClock } from './types';
 import type { PlayerStats } from './PlayerStats';
+import type { GameDirector, SavedDirector } from './GameDirector';
 
 // Registry and message router for every gameplay module.
 //
@@ -12,12 +19,14 @@ const TOAST_SECONDS = 3.4;
 export interface RuntimeOptions {
   stats: PlayerStats;
   clock: () => WorldClock;
+  director: GameDirector;
 }
 
 export class GameplayRuntime {
   private readonly modules = new Map<string, GameplayModule>();
   private readonly stats: PlayerStats;
   private readonly clock: () => WorldClock;
+  readonly director: GameDirector;
   private ctx: GameplayContext | null = null;
   private toastState: ToastState | null = null;
   private toastLeft = 0;
@@ -26,6 +35,7 @@ export class GameplayRuntime {
   constructor(options: RuntimeOptions) {
     this.stats = options.stats;
     this.clock = options.clock;
+    this.director = options.director;
   }
 
   attach(ctx: GameplayContext): void {
@@ -114,6 +124,7 @@ export class GameplayRuntime {
     const modules: Record<string, unknown> = {};
     for (const [id, module] of this.modules) modules[id] = module.ui();
     const clock = this.clock();
+    const progress = this.director.state();
     return {
       ...base,
       stats: this.stats.state(),
@@ -123,11 +134,21 @@ export class GameplayRuntime {
       timeOfDay: clock.timeOfDay,
       day: clock.day,
       season: clock.season,
+      phase: gamePhaseFromTime(clock.timeOfDay),
+      goal: progress.goal,
+      recentAction: progress.recentAction,
+      daySummary: progress.daySummary,
+      unlocks: progress.unlocks,
+      worldChanges: progress.worldChanges,
     };
   }
 
   serialize(): Record<string, unknown> {
-    const out: Record<string, unknown> = { stats: this.stats.serialize(), modules: {} };
+    const out: Record<string, unknown> = {
+      stats: this.stats.serialize(),
+      modules: {},
+      director: this.director.serialize(),
+    };
     const modules: Record<string, unknown> = {};
     for (const [id, module] of this.modules) {
       if (module.serialize) modules[id] = module.serialize();
@@ -136,9 +157,10 @@ export class GameplayRuntime {
     return out;
   }
 
-  load(saved: { stats?: unknown; modules?: Record<string, unknown> } | undefined): void {
+  load(saved: { stats?: unknown; modules?: Record<string, unknown>; director?: SavedDirector | null } | undefined): void {
     if (!saved) return;
     if (saved.stats) this.stats.load(saved.stats as never);
+    if (saved.director) this.director.load(saved.director);
     for (const [id, data] of Object.entries(saved.modules ?? {})) {
       this.modules.get(id)?.load?.(data);
     }

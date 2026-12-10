@@ -180,7 +180,7 @@ describe('child naming and hints', () => {
 describe('FamilySystem commands', () => {
   it('registers exactly one hearth interactable', () => {
     const h = boot(['Aoi', 'Yuki', 'Haru', 'Devan']);
-    expect(h.added).toEqual(['village-hearth|Visit the neighbours|2.6']);
+    expect(h.added).toEqual(['village-hearth|Visit the neighbours|1.6']);
   });
 
   it('opens, talks for two points a visit, and closes', () => {

@@ -40,6 +40,8 @@ export class WorldManager {
   private particles: SeasonalParticles | null = null;
   private fireflies: FireflySystem;
   private riverLanterns: Array<{ group: THREE.Group; phase: number; age: number }> = [];
+  /** Durable quest consequences: planted beds, keyed so they never duplicate. */
+  private readonly plantedBeds = new Map<string, THREE.Group>();
 
   constructor(seed = 1) {
     this.group.name = 'world';
@@ -125,6 +127,28 @@ export class WorldManager {
     this.creekWater.setMood(horizon, sun, sunDir);
   }
 
+  /** Make a request's consequence visible: three seeded beds by the paddy.
+   * Idempotent so a reload or a second delivery cannot stack beds. */
+  plantSeedBed(id: string, x: number, z: number): void {
+    if (this.plantedBeds.has(id)) return;
+    const group = new THREE.Group();
+    group.name = `planted-bed-${id}`;
+    for (let col = -1; col <= 1; col++) {
+      const soil = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.16, 2.1), MAT.dirt());
+      soil.position.set(col * 1.5, 0.08, 0);
+      soil.receiveShadow = true;
+      group.add(soil);
+      for (let row = -1; row <= 1; row++) {
+        const sprout = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.42, 5), MAT.leafLight());
+        sprout.position.set(col * 1.5, 0.36, row * 0.6);
+        group.add(sprout);
+      }
+    }
+    group.position.set(x, this.heightAt(x, z), z);
+    this.group.add(group);
+    this.plantedBeds.set(id, group);
+  }
+
   /** Expanding ring on whichever water body is nearest the event. */
   addWaterRipple(x: number, z: number, strength = 1): void {
     this.water.addRipple(x, z, strength);
@@ -200,6 +224,13 @@ export class WorldManager {
       });
     }
     this.riverLanterns = [];
+    for (const bed of this.plantedBeds.values()) {
+      bed.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.geometry?.dispose();
+      });
+      bed.removeFromParent();
+    }
+    this.plantedBeds.clear();
     this.fireflies.dispose();
     this.terrain.dispose();
     this.water.dispose();

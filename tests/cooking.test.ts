@@ -262,19 +262,20 @@ function harness(): Harness {
 }
 
 describe('cooking system', () => {
-  it('builds the hearth at the campfire and registers the interactable', () => {
+  it('builds the hearth beside the campfire and registers the interactable', () => {
     const { system, ctx, interactables, scene } = harness();
     expect(system.id).toBe('cooking');
 
     const hearth = interactables.find((item) => item.id === 'cooking-hearth');
     expect(hearth).toBeDefined();
     expect(hearth!.label).toBe('Cook a meal');
-    expect(hearth!.radius).toBe(2.8);
-    expect(hearth!.position.distanceTo(ctx.campfirePosition)).toBeCloseTo(0);
+    expect(hearth!.radius).toBe(2.0);
+    // Beside the fire, not on top of its rest anchor: both must be reachable.
+    expect(hearth!.position.distanceTo(ctx.campfirePosition)).toBeCloseTo(3.5);
 
     const group = scene.getObjectByName('cooking-hearth');
     expect(group).toBeDefined();
-    expect(group!.position.distanceTo(ctx.campfirePosition)).toBeCloseTo(0);
+    expect(group!.position.distanceTo(ctx.campfirePosition)).toBeCloseTo(3.5);
     // Tripod legs, cord, pot body, rim, bail, steam puff.
     expect(group!.children.length).toBe(3 + 1 + 1 + 1 + 1 + 1);
   });

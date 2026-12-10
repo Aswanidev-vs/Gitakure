@@ -18,7 +18,7 @@ export function timeOfDayFromFraction(t: number): TimeOfDay {
 }
 
 export class TimeSystem {
-  time = 0.725; // start at golden hour
+  time = 0.25; // new journeys begin in the morning
   day = 1;
   private listener: ((time: number, day: number, phase: TimeOfDay) => void) | null = null;
 

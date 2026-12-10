@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import type { CameraMode } from '@/types';
+import type { GoalState } from '@/types/gameplay';
 import type { MapMarker } from '@/game/map/mapData';
 import Minimap from './Minimap.vue';
 
@@ -17,9 +18,10 @@ const props = defineProps<{
   maxStamina?: number;
   health?: number;
   maxHealth?: number;
-  prompt?: string | null;
   cameraMode?: CameraMode;
   mapMarkers?: readonly MapMarker[];
+  goal?: GoalState | null;
+  daySummary?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -28,8 +30,9 @@ const emit = defineEmits<{
   'open-inventory': [];
   'open-notes': [];
   'toggle-camera': [];
-  interact: [];
 }>();
+
+const showHint = ref(false);
 
 const formattedTime = computed(() => {
   const totalMinutes = Math.floor(props.timeOfDay * 24 * 60);
@@ -73,14 +76,6 @@ const healthPct = computed(() => {
 
 const staminaTone = computed(() => (staminaPct.value <= 20 ? 'low' : staminaPct.value <= 55 ? 'mid' : 'good'));
 
-const promptParts = computed(() => {
-  const raw = props.prompt?.trim();
-  if (!raw) return null;
-  const match = /^\[([A-Za-z0-9]+)\]\s*(.+)$/.exec(raw);
-  if (match) return { key: match[1]!, label: match[2]! };
-  return { key: 'E', label: raw };
-});
-
 const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '3rd'));
 </script>
 
@@ -97,6 +92,24 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
         <span v-if="showFps" class="fps-readout">{{ Math.round(fps) }} fps</span>
       </div>
     </div>
+
+    <!-- Current note: one intention, not a quest log. Parchment here is the
+         field-note material; the rest of the HUD stays quiet glass. -->
+    <section v-if="goal || daySummary" class="hud-card current-note" aria-label="Current note">
+      <div class="note-pin" aria-hidden="true"></div>
+      <template v-if="goal">
+        <p class="note-kicker">Today · {{ goal.status === 'complete' ? 'Done' : 'Now' }}</p>
+        <h2 class="note-title">{{ goal.title }}</h2>
+        <p class="note-progress" v-if="goal.target > 1">
+          {{ goal.id === 'devan-seed' ? 'Seed' : 'Step' }} {{ goal.progress }} of {{ goal.target }}
+        </p>
+        <button class="note-hint-toggle" type="button" :aria-expanded="showHint" @click="showHint = !showHint">
+          {{ showHint ? 'Hide hint' : 'A hint' }}
+        </button>
+        <p v-if="showHint" class="note-hint">{{ goal.hint }}</p>
+      </template>
+      <p v-if="daySummary" class="note-summary">{{ daySummary }}</p>
+    </section>
 
     <!-- Top-center: Paused status indicator -->
     <div v-if="paused" class="hud-card paused" role="status">
@@ -145,16 +158,7 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
       </div>
     </div>
 
-    <!-- Bottom-center: Interactive Context Prompt -->
-    <button
-      v-if="promptParts"
-      class="hud-card interact-pill"
-      type="button"
-      @click="emit('interact')"
-    >
-      <kbd class="keycap keycap-accent">{{ promptParts.key }}</kbd>
-      <span class="interact-label">{{ promptParts.label }}</span>
-    </button>
+    <!-- The one interaction prompt is the world label beside its target. -->
 
     <!-- Bottom-right: Unified Utility Dock -->
     <nav class="hud-dock" aria-label="Quick tools">
@@ -264,6 +268,93 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
 .fps-readout {
   font-variant-numeric: tabular-nums;
   color: rgba(246, 238, 226, 0.56);
+}
+
+/* Current field note */
+.current-note {
+  top: 88px;
+  left: 16px;
+  width: 252px;
+  padding: 12px 14px 10px 18px;
+  background: rgba(246, 238, 226, 0.95);
+  border: 1px solid #dfcfb8;
+  border-left: 3px solid #d6923e;
+  border-radius: 6px;
+  color: #2b211a;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+  pointer-events: auto;
+}
+
+.note-pin {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d6923e;
+}
+
+.note-kicker {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #8a6330;
+}
+
+.note-title {
+  margin: 0;
+  font-family: Georgia, 'Shippori Mincho', serif;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #2b211a;
+}
+
+.note-progress {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #5e665a;
+}
+
+.note-hint-toggle {
+  margin: 6px 0 0;
+  padding: 4px 0;
+  border: none;
+  border-bottom: 1px solid rgba(93, 127, 103, 0.45);
+  background: transparent;
+  color: #5d7f67;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.note-hint-toggle:hover {
+  color: #3d5b47;
+}
+
+.note-hint-toggle:focus-visible {
+  outline: 2px solid #d6923e;
+  outline-offset: 2px;
+}
+
+.note-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #4a4238;
+}
+
+.note-summary {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid rgba(43, 33, 26, 0.16);
+  font-size: 12px;
+  line-height: 1.45;
+  color: #5e665a;
 }
 
 /* Top-center Paused chip */
@@ -377,35 +468,6 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
   text-align: right;
 }
 
-/* Bottom-center Interaction Prompt */
-.interact-pill {
-  left: 50%;
-  bottom: 76px;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 8px 16px;
-  color: #f6eee2;
-  font-family: inherit;
-  font-size: 13.5px;
-  font-weight: 500;
-  cursor: pointer;
-  pointer-events: auto;
-  transition: background-color 160ms ease, border-color 160ms ease;
-}
-
-.interact-pill:hover {
-  background: rgba(38, 30, 23, 0.92);
-  border-color: rgba(214, 146, 62, 0.65);
-}
-
-.interact-pill:focus-visible {
-  outline: 2px solid var(--hud-accent);
-  outline-offset: 2px;
-}
-
 /* Bottom-right Unified Utility Dock */
 .hud-dock {
   position: absolute;
@@ -473,13 +535,6 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
   color: rgba(246, 238, 226, 0.9);
 }
 
-.keycap-accent {
-  background: #d6923e;
-  border-color: #e8b36c;
-  color: #21170e;
-  font-weight: 700;
-}
-
 @media (max-width: 820px) {
   .dock-btn .keycap {
     display: none;
@@ -495,7 +550,7 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
   .hud-dock { right: 12px; bottom: 12px; }
   .dock-btn { min-width: 44px; min-height: 44px; justify-content: center; padding: 8px; }
   .dock-text { display: none; }
-  .interact-pill { bottom: 84px; }
+  .current-note { top: 76px; width: 220px; }
 }
 
 @media (pointer: coarse) {
@@ -505,7 +560,6 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
 @media (prefers-reduced-motion: reduce) {
   .clock,
   .vital-fill,
-  .interact-pill,
   .dock-btn {
     transition: none;
   }

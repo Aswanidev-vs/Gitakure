@@ -21,6 +21,45 @@ export interface PlayerStatsState {
 /** Which module currently holds the player's attention (open panel / minigame). */
 export type PlayFocus = string | null;
 
+/** The four soft-pressure phases of a village day. */
+export type GamePhase = 'morning' | 'afternoon' | 'evening' | 'night';
+
+export function gamePhaseFromTime(t: number): GamePhase {
+  if (t < 0.45) return 'morning';
+  if (t < 0.7) return 'afternoon';
+  if (t < 0.8) return 'evening';
+  return 'night';
+}
+
+/** The one current intention shown in the field-note card. */
+export interface GoalState {
+  id: string;
+  title: string;
+  hint: string;
+  progress: number;
+  target: number;
+  status: 'active' | 'complete' | 'delayed' | 'expired';
+  placeId?: string;
+  villagerId?: string;
+}
+
+/** A resolved verb. `changed` names the state slices the UI should re-read. */
+export interface ActionResult {
+  action: string;
+  success: boolean;
+  text: string;
+  changed: string[];
+  nextGoalId?: string;
+}
+
+/** A durable change to the world, applied by WorldManager and saved. */
+export interface WorldChange {
+  id: string;
+  kind: 'plantBed' | 'lantern' | 'recipe' | 'route' | 'keepsake';
+  label: string;
+  at?: { x: number; z: number };
+}
+
 export interface PlayState {
   /** Player vitals driven by cooking, rest, exertion and hunger. */
   stats: PlayerStatsState;
@@ -33,6 +72,13 @@ export interface PlayState {
   timeOfDay: number;
   day: number;
   season: string;
+  phase: GamePhase;
+  /** One gentle intention. Null when the player has chosen to simply wander. */
+  goal: GoalState | null;
+  recentAction: ActionResult | null;
+  daySummary: string | null;
+  unlocks: string[];
+  worldChanges: WorldChange[];
 }
 
 export function emptyPlayState(): PlayState {
@@ -41,8 +87,14 @@ export function emptyPlayState(): PlayState {
     modules: {},
     toast: null,
     focus: null,
-    timeOfDay: 0.725,
+    timeOfDay: 0.25,
     day: 1,
     season: 'spring',
+    phase: 'morning',
+    goal: null,
+    recentAction: null,
+    daySummary: null,
+    unlocks: [],
+    worldChanges: [],
   };
 }

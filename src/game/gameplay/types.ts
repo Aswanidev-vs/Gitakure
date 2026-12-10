@@ -8,9 +8,11 @@ import type { WaterField } from '@/game/physics/WaterField';
 import type { AnimState } from '@/game/animations/AnimationStateMachine';
 import type { Rng } from '@/utils/rng';
 import type { Season } from '@/types';
-import type { ToastTone } from '@/types/gameplay';
+import type { ActionResult, ToastTone } from '@/types/gameplay';
 import type { PlayerStats } from './PlayerStats';
 import type { FriendshipSystem } from '@/game/systems/FriendshipSystem';
+import type { GameDirector } from './GameDirector';
+import type { FeedbackSystem } from '@/game/systems/FeedbackSystem';
 
 export interface Villager {
   name: string;
@@ -48,16 +50,22 @@ export interface GameplayContext {
   villagers(): Villager[];
   /** Shared friendship ledger, so gifts and family progress agree. */
   readonly friendship: FriendshipSystem;
+  /** The one current intention. Modules never own progression themselves. */
+  readonly director: GameDirector;
+  /** Animation, sound, effect and text response for one action. */
+  readonly feedback: FeedbackSystem;
 
   /** Terrain height at a point. */
   heightAt(x: number, z: number): number;
   /** Spawn a water ripple ring at a world position (splash, oar, raindrop). */
   ripple(x: number, z: number, strength?: number): void;
-  /** Register an `[E]` interactable with the world. */
+  /** Register an `[F]` interactable with the world. */
   addInteractable(item: Interactable): void;
   removeInteractable(id: string): void;
   /** Drive the player's animation state machine. */
   setAnim(state: AnimState, duration?: number): void;
+  /** Record a verb's consequence and let the director advance the current goal. */
+  reportAction(action: string, payload?: Record<string, unknown>): ActionResult;
   /** Short, non-blocking world message. */
   toast(text: string, tone?: ToastTone): void;
   /** Ask the runtime to re-publish the UI state. */

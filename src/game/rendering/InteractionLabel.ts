@@ -13,7 +13,7 @@ export class InteractionLabel {
   private readonly labelScene = new THREE.Scene();
   private text: string | null = null;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, onActivate?: () => void) {
     this.renderer = new CSS2DRenderer();
     this.renderer.domElement.style.position = 'absolute';
     this.renderer.domElement.style.inset = '0';
@@ -25,6 +25,14 @@ export class InteractionLabel {
     this.element.className = 'world-prompt';
     this.element.setAttribute('role', 'status');
     this.element.style.display = 'none';
+    if (onActivate) {
+      // One prompt surface, also usable by mouse: the diegetic label is the
+      // only prompt, and clicking it is the same command as pressing F.
+      this.element.style.pointerEvents = 'auto';
+      this.element.style.cursor = 'pointer';
+      this.element.title = 'Interact (F)';
+      this.element.addEventListener('click', onActivate);
+    }
 
     this.object = new CSS2DObject(this.element);
     this.object.center.set(0.5, 1);

@@ -41,8 +41,11 @@ import { AnimationStateMachine, ONE_SHOT_STATES, type AnimState } from '@/game/a
 import { WaterField } from '@/game/physics/WaterField';
 import { PlayerStats } from '@/game/gameplay/PlayerStats';
 import { GameplayRuntime } from '@/game/gameplay/GameplayRuntime';
+import { GameDirector } from '@/game/gameplay/GameDirector';
 import { PlayerController } from '@/game/gameplay/PlayerController';
 import type { GameplayContext, WorldClock } from '@/game/gameplay/types';
+import { FeedbackSystem, type FeedbackCue } from '@/game/systems/FeedbackSystem';
+import { InputContext } from '@/game/input/InputContext';
 import { assetLoader } from '@/game/assets/AssetLoader';
 import { FishingSystem } from '@/game/gameplay/fishing/FishingSystem';
 import { FarmingSystem } from '@/game/gameplay/farming/FarmingSystem';
@@ -51,6 +54,9 @@ import { HuntingSystem } from '@/game/gameplay/animals/HuntingSystem';
 import { CookingSystem } from '@/game/gameplay/cooking/CookingSystem';
 import { FamilySystem } from '@/game/gameplay/family/FamilySystem';
 import { STATIC_MAP_MARKERS, type MapMarker } from '@/game/map/mapData';
+
+/** A new journey begins, and a rest wakes, at 6 a.m. */
+const MORNING_TIME = 0.25;
 
 /**
  * Game — top-level Three.js orchestrator. Owns the renderer, scene, camera,
@@ -90,6 +96,9 @@ export class Game {
   private playerController: PlayerController | null = null;
   private readonly animations = new AnimationStateMachine();
   private readonly stats = new PlayerStats();
+  private readonly director = new GameDirector();
+  private readonly inputContext = new InputContext();
+  private readonly feedback: FeedbackSystem;
   private playRuntime!: GameplayRuntime;
   private readonly waterField: WaterField;
   private playEmitTimer = 0;
@@ -99,8 +108,13 @@ export class Game {
   /** Set by dispose(); an in-flight start()/build must not touch a dead game. */
   private disposed = false;
   private starting = false;
-  private resumeTime = 0.725;
+  private resumeTime = 0.25;
   private resumeDay = 1;
+  /** Tracks the second F press at the campfire, which ends the day. */
+  private campfireSat = false;
+  /** Two packets a day, so the stall is a source with a real limit. */
+  private marketStock = 2;
+  private lastKnownDay = 1;
   private composer: EffectComposer | null = null;
   private gtao: GTAOPass | null = null;
   private lastSaveTime = 0;
@@ -119,8 +133,6 @@ export class Game {
   private loadedSavedState = false;
   private suspendedByPage = false;
   private manuallyPaused = false;
-  private lastInteraction: string | null = null;
-  private lastSentPrompt: string | null = null;
   /** Saved gameplay state, applied once the modules are registered. */
   private pendingGameplay: unknown = null;
   /** Last time-of-day the sky, clouds and lights were rebuilt for. */
@@ -172,7 +184,7 @@ export class Game {
     // textures bake in with the hardware's filtering limit.
     setSurfaceAnisotropy(this.renderer.maxAnisotropy);
     this.sky = new SkySystem(this.sceneManager.scene, this.camera.camera);
-    this.interactionLabel = new InteractionLabel(this.container);
+    this.interactionLabel = new InteractionLabel(this.container, () => this.handleCommand({ type: 'interact' }));
     this.clouds = new CloudSystem(this.sceneManager.scene);
     this.worldManager = new WorldManager(1);
     this.sceneManager.scene.add(this.worldManager.group);
@@ -180,6 +192,13 @@ export class Game {
     this.playRuntime = new GameplayRuntime({
       stats: this.stats,
       clock: () => this.clock(),
+      director: this.director,
+    });
+    this.feedback = new FeedbackSystem({
+      sound: (cue) => this.playFeedbackSound(cue),
+      pose: (cue) => this.playFeedbackPose(cue),
+      ripple: (x, z) => this.worldManager.addWaterRipple(x, z, 0.6),
+      text: (text, tone) => this.playRuntime.toast(text, tone),
     });
 
     // Living-world systems.
@@ -200,7 +219,7 @@ export class Game {
     this.weatherSystem.setReducedMotion(settings.reducedMotion);
 
     this.playerState = { position: [0, 0, 0], rotation: 0 };
-    this.world = { time: 0.725, day: 1, season: 'spring', weather: 'clear' };
+    this.world = { time: 0.25, day: 1, season: 'spring', weather: 'clear' };
 
     this.loop.onRender(() => this.render(this.dtSeconds()));
     this.loop.onTick((dt) => this.update(dt));
@@ -484,7 +503,6 @@ export class Game {
     // Interaction system: sit by the campfire / bench.
     this.interactions = new InteractionSystem(this.player, this.movement);
     this.interactions.setPromptListener((prompt) => {
-      this.lastInteraction = prompt;
       this.interactionLabel.set(prompt, this.interactions?.active?.position);
     });
 
@@ -513,16 +531,17 @@ export class Game {
       id: 'campfire',
       label: 'Rest by the campfire',
       position: this.worldManager.campfirePosition.clone().add(new THREE.Vector3(0, 0.5, 0)),
-      radius: 2.5,
+      radius: 2.2,
       sit: true,
       onInteract: () => {
         this.markDiscovered('campfire');
-        if (this.movement?.isSitting) {
-          this.timeSystem.setTime(0.25);
-          this.world.day = this.timeSystem.day + 1;
-          this.timeSystem.day = this.world.day;
-          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You wake with the sunrise, fully rested.' });
+        // The first press sits; the second one, when the player is ready, rests.
+        if (!this.campfireSat) {
+          this.campfireSat = true;
+          return;
         }
+        this.campfireSat = false;
+        this.restAtCampfire();
       },
     });
 
@@ -642,8 +661,29 @@ export class Game {
       'You brush the moss from the old stone.');
     addLandmark('paddy', 'Pluck tender tea leaves', -20, 10, 2.4,
       'You pick a handful of young leaves from the terraces.', 'tea');
-    addLandmark('market', 'Browse the market stall', 10, 16, 2.4,
-      'You buy a sweet citrus fruit and a packet of seeds.', 'seed');
+    this.note('market', 'The market stall', 'A small stall selling paddy seed. Its packets renew each morning.');
+    this.interactions.add({
+      id: 'market',
+      label: 'Buy a packet of paddy seed',
+      // On the open square south of the village centre: the old anchor sat
+      // inside a building's collider, so the stall could never be reached.
+      position: new THREE.Vector3(18, this.worldManager.heightAt(18, -6) + 0.5, -6),
+      radius: 2.4,
+      onInteract: () => {
+        this.markDiscovered('market');
+        if (this.marketStock <= 0) {
+          this.bridge.send({ type: 'dialogue', speaker: 'Merchant', text: 'That is the last packet for today. Come back in the morning.' });
+          return;
+        }
+        this.marketStock--;
+        this.inventory.add('seed');
+        this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+        const result = this.reportAction('gather', { item: 'seed' });
+        this.feedback.play('gather', { x: 18, z: -6 });
+        if (this.marketStock <= 0) this.interactions?.setEnabled('market', false);
+        if (!result.success) this.bridge.send({ type: 'dialogue', speaker: 'Merchant', text: result.text });
+      },
+    });
     // The one item the family progression needs and the world did not yet sell.
     this.note('silversmith', 'The silversmith stall', 'A plain band of silver, wrapped in cloth, kept for one question.');
     this.interactions.add({
@@ -666,6 +706,20 @@ export class Game {
       'You pocket a smooth stone from the bank.', 'stone');
     addLandmark('mushrooms', 'Gather forest mushrooms', 3, -5, 2,
       'A cluster of earthy mushrooms hides in the moss.', 'mushroom');
+    // The seeded beds Devan's request plants. Registered now so its anchor sits
+    // beside the field; enabled only once the beds actually exist.
+    this.interactions.add({
+      id: 'devan-beds',
+      label: 'Look at the new beds',
+      position: new THREE.Vector3(-10, this.worldManager.heightAt(-10, -14) + 0.5, -14),
+      radius: 2.4,
+      enabled: false,
+      onInteract: () => {
+        const result = this.reportAction('inspect');
+        this.feedback.play('talk', { x: -10, z: -14 });
+        this.bridge.send({ type: 'dialogue', speaker: 'You', text: result.text });
+      },
+    });
 
     // Peaceful NPCs: 5 villager archetypes placed per npc.md §2.
     const npcRng = new Rng(4242);
@@ -716,15 +770,30 @@ export class Game {
         radius: 2.4,
         onInteract: () => {
           this.markDiscovered(`npc-${def.name}`);
-          if (this.player) {
-            const dialogue = npc.talkTo(this.player.group.position, {
-              timeOfDay: this.world.time,
-              weather: this.weatherSystem.current,
-              friendship: this.friendships.pointsWith(def.name),
-            });
-            this.player?.playAction('wave', 1.1);
-            this.bridge.send({ type: 'dialogue', speaker: def.name, text: dialogue });
+          if (!this.player) return;
+          if (def.name === 'Devan' && this.director.currentGoal?.id === 'devan-seed') {
+            const goal = this.director.currentGoal;
+            const at = { x: npc.group.position.x, z: npc.group.position.z };
+            if (goal.progress >= goal.target && this.inventory.count('seed') >= 2) {
+              this.inventory.remove('seed', 2);
+              this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+              const result = this.reportAction('deliver', { villagerId: 'Devan', item: 'seed' }, false);
+              this.feedback.play('deliver', at);
+              this.bridge.send({ type: 'dialogue', speaker: 'Devan', text: result.text });
+            } else {
+              const result = this.reportAction('talk', { villagerId: 'Devan' }, false);
+              this.feedback.play('talk', at);
+              this.bridge.send({ type: 'dialogue', speaker: 'Devan', text: result.text });
+            }
+            return;
           }
+          const dialogue = npc.talkTo(this.player.group.position, {
+            timeOfDay: this.world.time,
+            weather: this.weatherSystem.current,
+            friendship: this.friendships.pointsWith(def.name),
+          });
+          this.player.playAction('wave', 1.1);
+          this.bridge.send({ type: 'dialogue', speaker: def.name, text: dialogue });
         },
       });
     }
@@ -809,11 +878,14 @@ export class Game {
       benchPosition: this.worldManager.benchPosition.clone(),
       villagers: () => this.npcs.map((npc) => ({ name: npc.name, position: npc.group.position })),
       friendship: this.friendships,
+      director: this.director,
+      feedback: this.feedback,
       heightAt: (x, z) => this.worldManager.heightAt(x, z),
       ripple: (x, z, strength = 1) => this.worldManager.addWaterRipple(x, z, strength),
       addInteractable: (item) => this.interactions?.add(item),
       removeInteractable: (id) => this.interactions?.remove(id),
       setAnim: (state, duration) => this.setAnimState(state, duration),
+      reportAction: (action, payload) => this.reportAction(action, payload),
       toast: (text, tone) => this.playRuntime.toast(text, tone),
       refreshUi: () => this.bridge.send({ type: 'playState', state: this.playRuntime.state() }),
       clock: () => this.clock(),
@@ -835,6 +907,58 @@ export class Game {
     this.player?.setAnimState(state);
   }
 
+  private playFeedbackSound(cue: FeedbackCue): void {
+    if (cue === 'gather') this.audioSystem.playPickup();
+    else if (cue === 'talk') this.audioSystem.playWaterChime();
+    else if (cue === 'deliver') this.audioSystem.playDeliver();
+    else this.audioSystem.playBell();
+  }
+
+  private playFeedbackPose(cue: FeedbackCue): void {
+    if (cue === 'gather') this.player?.playAction('harvest');
+    else if (cue === 'rest') this.setAnimState('idle');
+    else this.player?.playAction('wave');
+  }
+
+  /** Record a verb in the director, apply any durable world change it caused,
+   * and publish the new goal state. Modules never write UI state directly. */
+  private reportAction(action: string, payload: Record<string, unknown> = {}, announce = true) {
+    const result = this.director.reportAction(action, payload);
+    this.director.syncDay(this.timeSystem.day);
+    if (result.changed.includes('world')) this.applyWorldChanges();
+    if (announce && result.text) this.playRuntime.toast(result.text, result.success ? 'success' : 'warn');
+    this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
+    return result;
+  }
+
+  /** Re-apply saved consequences after the world exists. Idempotent. */
+  private applyWorldChanges(): void {
+    for (const change of this.director.state().worldChanges) {
+      if (change.kind !== 'plantBed' || !change.at) continue;
+      this.worldManager.plantSeedBed(change.id, change.at.x, change.at.z);
+      this.interactions?.setEnabled('devan-beds', true);
+    }
+  }
+
+  /** Resting always passes the day; the director only decides whether it
+   * advances the current intention. */
+  private restAtCampfire(): void {
+    this.world.day = this.timeSystem.day + 1;
+    this.timeSystem.day = this.world.day;
+    this.timeSystem.setTime(MORNING_TIME);
+    this.world.time = MORNING_TIME;
+    this.stats.sleep();
+    this.applyTimeOfDay(MORNING_TIME, true);
+    this.director.syncDay(this.world.day);
+    const result = this.reportAction('rest');
+    this.feedback.play('rest');
+    this.bridge.send({
+      type: 'dialogue',
+      speaker: 'You',
+      text: result.success ? result.text : 'You wake with the sunrise, fully rested.',
+    });
+  }
+
   private registerGameplay(): void {
     this.playRuntime.attach(this.gameplayContext());
     // Order is the order they appear in the state snapshot, not a dependency
@@ -846,9 +970,11 @@ export class Game {
     this.playRuntime.register(new CookingSystem());
     this.playRuntime.register(new FamilySystem());
     if (this.pendingGameplay) {
-      this.playRuntime.load(this.pendingGameplay as { modules?: Record<string, unknown> });
+      this.playRuntime.load(this.pendingGameplay as Parameters<GameplayRuntime['load']>[0]);
       this.pendingGameplay = null;
     }
+    this.director.syncDay(this.world.day);
+    this.applyWorldChanges();
     this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
   }
 
@@ -930,7 +1056,9 @@ export class Game {
   }
 
   private onInteractKey = (e: KeyboardEvent): void => {
-    // F is the primary interact key; E is kept as a legacy alias.
+    // F is the primary interact key; E is kept as a legacy alias. A focused
+    // panel, dialogue or modal gets first refusal on the key.
+    if (this.inputContext.locked || this.playRuntime.focus) return;
     if ((e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
       this.interactions?.interact();
     }
@@ -938,6 +1066,7 @@ export class Game {
 
   private onGiftKey = (e: KeyboardEvent): void => {
     if (e.code !== 'KeyG' || e.repeat) return;
+    if (this.inputContext.locked || this.playRuntime.focus) return;
     const active = this.interactions?.active;
     if (!active?.id.startsWith('npc-')) {
       this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'Get closer to a villager to offer a gift.' });
@@ -1034,6 +1163,13 @@ export class Game {
     this.world.time = this.timeSystem.time;
     this.world.day = this.timeSystem.day;
     this.world.weather = this.weatherSystem.current;
+    if (this.world.day !== this.lastKnownDay) {
+      this.lastKnownDay = this.world.day;
+      this.marketStock = 2;
+      this.interactions?.setEnabled('market', true);
+      this.campfireSat = false;
+    }
+    this.director.syncDay(this.world.day);
 
     // World ambience (water shader, grass sway, instanced props, seasonal drift).
     if (this.player) {
@@ -1252,13 +1388,6 @@ export class Game {
       this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
       this.bridge.send({ type: 'inventory', items: this.inventory.list() });
     }
-
-    // Emit interaction prompt changes.
-    const prompt = this.lastInteraction;
-    if (prompt !== this.lastSentPrompt) {
-      this.lastSentPrompt = prompt;
-      this.bridge.send({ type: 'interaction', prompt });
-    }
   }
 
   /**
@@ -1330,10 +1459,14 @@ export class Game {
         this.movement?.setVirtualInput(cmd.x, cmd.z, cmd.run);
         break;
       case 'jump':
-        this.movement?.requestJump();
+        if (!this.inputContext.locked && !this.playRuntime.focus) this.movement?.requestJump();
         break;
       case 'interact':
-        this.interactions?.interact();
+        if (!this.inputContext.locked && !this.playRuntime.focus) this.interactions?.interact();
+        break;
+      case 'setInputContext':
+        if (cmd.active) this.inputContext.push(cmd.owner);
+        else this.inputContext.pop(cmd.owner);
         break;
       case 'playAction':
         if (this.playRuntime.handleAction(cmd.action, cmd.payload)) {
@@ -1430,10 +1563,7 @@ export class Game {
 
   private spawnNextKeepsake(): void {
     const villageCenter = this.worldManager.village.group.position;
-    const placement = this.githubWorld.spawnNext(villageCenter);
-    if (placement) {
-      this.lastInteraction = `[E] ${placement.milestone.label}`;
-    }
+    this.githubWorld.spawnNext(villageCenter);
   }
 
   private onResize = (): void => {
@@ -1494,6 +1624,7 @@ export class Game {
     this.campfire?.dispose();
     this.playRuntime.dispose();
     this.animations.dispose();
+    this.inputContext.clear();
     this.context = null;
     this.boat?.dispose();
     this.boat = null;
