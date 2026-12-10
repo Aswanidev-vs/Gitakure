@@ -32,12 +32,11 @@ const cameraMode = ref<CameraMode>(settings.camera.mode);
 const mapMarkers = ref<MapMarker[]>([...STATIC_MAP_MARKERS]);
 const fps = ref(0);
 const drawCalls = ref(0);
-const timeOfDay = ref(0.74);
+const timeOfDay = ref(0.25);
 const day = ref(1);
 const season = ref('spring');
 const weather = ref('clear');
 const characterGender = ref<'female' | 'male'>(settings.characterModel ?? 'female');
-const prompt = ref<string | null>(null);
 const inventoryItems = ref<InventoryItem[]>([]);
 const notesEntries = ref<FieldNoteEntry[]>([]);
 const paused = ref(false);
@@ -64,9 +63,6 @@ const offSnapshot = gameBridge.on('snapshot', (e) => {
   season.value = e.snapshot.season;
   weather.value = e.snapshot.weather;
 });
-const offInteraction = gameBridge.on('interaction', (e) => {
-  prompt.value = e.prompt;
-});
 const offInventory = gameBridge.on('inventory', (e) => {
   inventoryItems.value = e.items;
 });
@@ -83,9 +79,11 @@ const offPlayState = gameBridge.on('playState', (e) => {
 });
 
 const vitals = computed(() => gameplay.state.stats);
+const currentGoal = computed(() => gameplay.state.goal);
+const daySummary = computed(() => gameplay.state.daySummary);
 
 // Secondary path to the gameplay panels. The primary path is diegetic: walk up
-// to the bank, the pen, the hearth, the beds or the square and press E.
+// to the bank, the pen, the hearth, the beds or the square and press F.
 const PANEL_KEYS: Record<string, string> = {
   Digit1: 'fishing',
   Digit2: 'farming',
@@ -106,12 +104,19 @@ function togglePause() {
   gameBridge.emit({ type: 'setPaused', paused: paused.value });
 }
 
-// Opening a panel should stop the world, not leave the player walking blind
-// behind it. Remember whether the pause came from a panel so closing it does
-// not override a deliberate P pause.
+// One owner for every surface that takes focus: a panel, a dialogue or a
+// modal. The world pauses and the engine's F/G/jump keys stand down while it
+// holds. Remember whether the pause came from here so closing does not undo a
+// deliberate P pause.
+const gameplayFocus = computed(() => gameplay.state.focus);
+const uiOwnsInput = computed(() =>
+  showSettings.value || showInventory.value || showMap.value || showNotes.value ||
+  dialogueOpen.value || !!gameplayFocus.value,
+);
+
 let pausedByModal = false;
-watch([showSettings, showInventory, showMap, showNotes], ([settings, inventory, map, notes]) => {
-  const open = settings || inventory || map || notes;
+watch(uiOwnsInput, (open) => {
+  gameBridge.emit({ type: 'setInputContext', owner: 'ui', active: open });
   if (open && !paused.value) {
     paused.value = true;
     pausedByModal = true;
@@ -164,7 +169,7 @@ async function startGame(fresh: boolean) {
       const backup = await gameStateRepo.load();
       await gameStateRepo.save(
         { position: [0, 0, 0], rotation: 0 },
-        { time: 0.725, day: 1, season: 'spring', weather: 'clear' },
+        { time: 0.25, day: 1, season: 'spring', weather: 'clear' },
       );
       try {
         game.value?.dispose();
@@ -242,22 +247,25 @@ function onKey(e: KeyboardEvent) {
     }
     return;
   }
-  if (!started.value) return;
-  if ((e.code === 'KeyM') && !e.repeat) {
+  if (!started.value || !e.code || e.repeat) return;
+  // The key that opened a surface also closes it; while anything owns focus,
+  // no other shortcut reaches the world underneath.
+  if (e.code === 'KeyM' && (showMap.value || !uiOwnsInput.value)) {
     e.preventDefault();
     showMap.value = !showMap.value;
     return;
   }
-  if (e.code === 'KeyJ' && !e.repeat) {
+  if (e.code === 'KeyJ' && (showNotes.value || !uiOwnsInput.value)) {
     e.preventDefault();
     showNotes.value = !showNotes.value;
     return;
   }
-  if ((e.code === 'KeyI' || e.code === 'Tab') && !e.repeat) {
+  if ((e.code === 'KeyI' || e.code === 'Tab') && (showInventory.value || !uiOwnsInput.value)) {
     e.preventDefault();
     showInventory.value = !showInventory.value;
     return;
   }
+  if (uiOwnsInput.value) return;
   const panel = PANEL_KEYS[e.code];
   if (panel && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
@@ -304,7 +312,6 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey);
   offSnapshot();
-  offInteraction();
   offInventory();
   offNotes();
   offDialogue();
@@ -345,15 +352,15 @@ onBeforeUnmount(() => {
       :max-stamina="vitals.maxStamina"
       :health="vitals.health"
       :max-health="vitals.maxHealth"
-      :prompt="prompt"
       :camera-mode="cameraMode"
       :map-markers="mapMarkers"
+      :goal="currentGoal"
+      :day-summary="daySummary"
       @open-settings="showSettings = true"
       @open-map="showMap = true"
       @open-inventory="showInventory = true"
       @open-notes="showNotes = true"
       @toggle-camera="toggleCamera"
-      @interact="gameBridge.emit({ type: 'interact' })"
     />
 
     <ToastLine v-if="started" :toast="gameplay.state.toast" />
@@ -361,7 +368,7 @@ onBeforeUnmount(() => {
 
     <TouchControls
       v-if="started"
-      :disabled="showSettings || showInventory || showMap || dialogueOpen"
+      :disabled="showSettings || showInventory || showMap || dialogueOpen || !!gameplayFocus"
       @move="onTouchMove"
       @jump="gameBridge.emit({ type: 'jump' })"
       @interact="gameBridge.emit({ type: 'interact' })"

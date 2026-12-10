@@ -3,8 +3,12 @@ import type { Player } from '@/game/entities/Player';
 import type { MovementSystem } from '@/game/systems/MovementSystem';
 
 // Proximity-based object detection: detects when the player is near an
-// interactable (campfire, bench, landmark, NPC) and exposes a prompt. E is the
-// primary interact key; F is kept as an alias. The prompt reflects that.
+// interactable (campfire, bench, landmark, NPC) and exposes one prompt. F is the
+// primary interact key; E is kept as an alias.
+
+/** Metres of "stickiness" for the current target, so overlapping anchors do
+ * not flicker when the player stands between two of them. */
+const HYSTERESIS = 0.6;
 
 export interface Interactable {
   id: string;
@@ -14,6 +18,8 @@ export interface Interactable {
   sit?: boolean;
   /** Defaults to true; set false to keep it registered but untouchable. */
   enabled?: boolean;
+  /** Small tie-breaker between overlapping anchors. Distance still dominates. */
+  priority?: number;
   onInteract?: () => void;
 }
 
@@ -62,7 +68,7 @@ export class InteractionSystem {
     const item = this.interactables.find((it) => it.id === id);
     if (!item || item.label === label) return;
     item.label = label;
-    if (item === this.current) this.onPromptChange?.(`[E] ${label}`);
+    if (item === this.current) this.onPromptChange?.(`[F] ${label}`);
   }
 
   /** Re-enable/disable an interactable without unregistering it. */
@@ -80,22 +86,26 @@ export class InteractionSystem {
     return this.current;
   }
 
-  /** Update proximity detection; call each tick with player position. */
+  /** Update proximity detection; call each tick with player position.
+   * Priority breaks ties, and the current target keeps a small advantage so a
+   * station sharing a spot with another anchor does not steal the prompt on
+   * every tiny movement. */
   update(playerPos: THREE.Vector3): void {
-    let nearest: Interactable | null = null;
-    let nearestDist = Infinity;
+    let best: Interactable | null = null;
+    let bestScore = -Infinity;
     for (const it of this.interactables) {
       if (it.enabled === false) continue;
       const d = it.position.distanceTo(playerPos);
-      if (d <= it.radius && d < nearestDist) {
-        nearest = it;
-        nearestDist = d;
+      if (d > it.radius) continue;
+      const score = (it.priority ?? 0) - d + (it === this.current ? HYSTERESIS : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = it;
       }
     }
-    if (nearest !== this.current) {
-      this.current = nearest;
-      const prompt = nearest ? `[E] ${nearest.label}` : null;
-      this.onPromptChange?.(prompt);
+    if (best !== this.current) {
+      this.current = best;
+      this.onPromptChange?.(best ? `[F] ${best.label}` : null);
     }
   }
 

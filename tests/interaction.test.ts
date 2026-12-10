@@ -22,7 +22,7 @@ describe('InteractionSystem object detection', () => {
 
     system.update(new THREE.Vector3(9, 0, 0));
     expect(system.active?.id).toBe('b');
-    expect(prompt).toHaveBeenLastCalledWith('[E] Admire the blossoms');
+    expect(prompt).toHaveBeenLastCalledWith('[F] Admire the blossoms');
   });
 
   it('clears the prompt when no object is within range', () => {
@@ -30,7 +30,7 @@ describe('InteractionSystem object detection', () => {
     system.add({ id: 'a', label: 'Rest by the campfire', position: new THREE.Vector3(0, 0, 0), radius: 2 });
 
     system.update(new THREE.Vector3(0, 0, 0));
-    expect(prompt).toHaveBeenLastCalledWith('[E] Rest by the campfire');
+    expect(prompt).toHaveBeenLastCalledWith('[F] Rest by the campfire');
     system.update(new THREE.Vector3(20, 0, 0));
     expect(system.active).toBeNull();
     expect(prompt).toHaveBeenLastCalledWith(null);
@@ -43,5 +43,27 @@ describe('InteractionSystem object detection', () => {
 
     system.update(new THREE.Vector3(0, 0, 0));
     expect(system.active?.id).toBe('near');
+  });
+
+  it('lets an overlapping station win only when the player is actually at it', () => {
+    const { system } = make();
+    system.add({ id: 'campfire', label: 'Rest by the campfire', position: new THREE.Vector3(0, 0, 0), radius: 2.5 });
+    system.add({ id: 'hearth', label: 'Cook at the hearth', position: new THREE.Vector3(1.8, 0, 0), radius: 1.0 });
+
+    system.update(new THREE.Vector3(0, 0, 0));
+    expect(system.active?.id).toBe('campfire');
+    system.update(new THREE.Vector3(1.8, 0, 0));
+    expect(system.active?.id).toBe('hearth');
+  });
+
+  it('holds the current target through a small movement instead of flickering', () => {
+    const { system } = make();
+    system.add({ id: 'campfire', label: 'Rest by the campfire', position: new THREE.Vector3(0, 0, 0), radius: 2.5 });
+    system.add({ id: 'hearth', label: 'Cook at the hearth', position: new THREE.Vector3(1.8, 0, 0), radius: 1.2 });
+
+    system.update(new THREE.Vector3(1.1, 0, 0));
+    const first = system.active?.id;
+    system.update(new THREE.Vector3(1.25, 0, 0));
+    expect(system.active?.id).toBe(first);
   });
 });

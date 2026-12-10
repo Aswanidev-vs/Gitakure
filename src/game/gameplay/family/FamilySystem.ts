@@ -36,7 +36,7 @@ export const CHILD_POINTS = 80;
 
 export const HEARTH_ID = 'village-hearth';
 export const HEARTH_LABEL = 'Visit the neighbours';
-export const HEARTH_RADIUS = 2.6;
+export const HEARTH_RADIUS = 1.6;
 
 export function tierFor(points: number): FamilyTier {
   const safe = Number.isFinite(points) ? Math.max(0, points) : 0;

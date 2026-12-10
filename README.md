@@ -111,7 +111,7 @@ All visual elements, character models, and interface screens are built programma
 - **Main Menu & Cinematic Vista:** Live Three.js engine boots immediately in menu mode with procedural calico companion cat (`Cat.ts`), glowing stone lantern, arched wooden bridge, and riverside bench.
 - **Dynamic Character Models & Expressions:** Canvas-textured anime faces (`CharacterFactory.ts`), female and male archetypes with customizable hair styles, accessories (sakura flower clip, obi sash), and procedural animations (walk bob, idle breathing, sit).
 - **Parchment Settings & Inventory HUD:** Styled after classic Japanese countryside journals with graphics quality pills, sound sliders, 5 inventory categories, SVG icons, and item actions.
-- **Living NPCs & Dialogue System:** 5 unique villager archetypes (Elder Grandfather, Elder Grandmother, Village Boy, Maiden Mika, Farmer Devan) with interactive dialogue triggered via proximity `[E] Interact`.
+- **Living NPCs & Dialogue System:** 5 unique villager archetypes (Elder Grandfather, Elder Grandmother, Village Boy, Maiden Mika, Farmer Devan) with interactive dialogue triggered via proximity `[F] Interact`.
 - **Illustrated World Map:** SVG-rendered watercolor map displaying village locations, rice paddies, winding river, and real-time player position.
 - **Atmospheric Golden-Hour Lighting:** Directional honey-amber sunlight with rose-lavender sky ambient and soil bounce light.
 

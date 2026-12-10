@@ -23,8 +23,11 @@ import type { CookingUiSlice } from './ui';
 // meshes, the 4.5 s timer and the panel's command surface.
 
 const HEARTH_ID = 'cooking-hearth';
+/** The pot stands beside the fire, not on top of its rest anchor: two stations
+ * at one point meant one of them could never be prompted. */
+const HEARTH_OFFSET = new THREE.Vector3(3.5, 0, 0);
 const HEARTH_LABEL = 'Cook a meal';
-const HEARTH_RADIUS = 2.8;
+const HEARTH_RADIUS = 2.0;
 
 /** Tripod geometry, in metres, relative to the campfire. */
 const FOOT_RADIUS = 0.95;
@@ -63,7 +66,7 @@ export class CookingSystem implements GameplayModule {
     ctx.addInteractable({
       id: HEARTH_ID,
       label: HEARTH_LABEL,
-      position: ctx.campfirePosition.clone(),
+      position: ctx.campfirePosition.clone().add(HEARTH_OFFSET),
       radius: HEARTH_RADIUS,
       onInteract: () => this.openHearth(),
     });
@@ -163,7 +166,7 @@ export class CookingSystem implements GameplayModule {
   private build(ctx: GameplayContext): void {
     const group = new THREE.Group();
     group.name = 'cooking-hearth';
-    group.position.copy(ctx.campfirePosition);
+    group.position.copy(ctx.campfirePosition).add(HEARTH_OFFSET);
 
     const wood = MAT.woodDark();
     const brass = MAT.brass();

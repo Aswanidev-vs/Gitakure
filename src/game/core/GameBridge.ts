@@ -30,7 +30,6 @@ export type GameEvent =
   | { type: 'ready' }
   | { type: 'snapshot'; snapshot: GameSnapshot }
   | { type: 'error'; message: string }
-  | { type: 'interaction'; prompt: string | null }
   | { type: 'inventory'; items: InventoryItem[] }
   | { type: 'dialogue'; speaker: string; text: string }
   | { type: 'notes'; entries: FieldNoteEntry[] }
@@ -46,6 +45,7 @@ export type GameCommand =
   | { type: 'setQuality'; settings: GameSettings['graphics'] }
   | { type: 'setAudio'; settings: GameSettings['audio'] }
   | { type: 'setPaused'; paused: boolean }
+  | { type: 'setInputContext'; owner: string; active: boolean }
   | { type: 'moveInput'; x: number; z: number; run: boolean }
   | { type: 'jump' }
   | { type: 'interact' }

@@ -215,6 +215,48 @@ export class AudioSystem {
     });
   }
 
+  /** Soft two-note confirmation for taking a resource. */
+  playPickup(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    [523.25, 659.25].forEach((freq, index) => {
+      if (!this.ctx || !this.sfx) return;
+      const at = t + index * 0.07;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, at);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, at);
+      gain.gain.linearRampToValueAtTime(0.12, at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0008, at + 0.32);
+      osc.connect(gain);
+      gain.connect(this.sfx);
+      osc.start(at);
+      osc.stop(at + 0.34);
+    });
+  }
+
+  /** Warm rising pair for handing something over or ending a day. */
+  playDeliver(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    [587.33, 880].forEach((freq, index) => {
+      if (!this.ctx || !this.sfx) return;
+      const at = t + index * 0.11;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, at);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, at);
+      gain.gain.linearRampToValueAtTime(0.15, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, at + 0.6);
+      osc.connect(gain);
+      gain.connect(this.sfx);
+      osc.start(at);
+      osc.stop(at + 0.62);
+    });
+  }
+
   /** Resume the AudioContext after a user gesture. */
   resume(): void {
     void this.ctx?.resume();
