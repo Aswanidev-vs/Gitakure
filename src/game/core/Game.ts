@@ -119,6 +119,8 @@ export class Game {
   private campfireSat = false;
   /** Two packets a day, so the stall is a source with a real limit. */
   private marketStock = 2;
+  /** Day each villager last granted the daily conversation point. */
+  private readonly npcTalkDay = new Map<string, number>();
   private lastKnownDay = 1;
   private composer: EffectComposer | null = null;
   private gtao: GTAOPass | null = null;
@@ -813,6 +815,12 @@ export class Game {
               this.bridge.send({ type: 'dialogue', speaker: 'Devan', text: result.text });
             }
             return;
+          }
+          // A real conversation, once a day, counts — the panel talk in
+          // FamilySystem is the deeper version of the same moment.
+          if (this.npcTalkDay.get(def.name) !== this.world.day) {
+            this.npcTalkDay.set(def.name, this.world.day);
+            this.friendships.gift(def.name, 'tea', 1);
           }
           const dialogue = npc.talkTo(this.player.group.position, {
             timeOfDay: this.world.time,

@@ -3,7 +3,20 @@
 
 const GIFT_ITEMS = new Set(['flower', 'orange', 'mushroom', 'tea', 'wood', 'stone']);
 
-export type FriendLevel = 'stranger' | 'acquaintance' | 'friend' | 'close friend';
+export type FriendLevel = 'stranger' | 'acquaintance' | 'friend' | 'close friend' | 'partner';
+
+/**
+ * Canonical thresholds, shared with FamilySystem's TIERS so the gift text,
+ * NPC dialogue and the family panel all describe the same relationship.
+ * (This used to run a second, much faster scale — "close friend" at 4
+ * points while the panel still said Stranger.)
+ */
+const LEVEL_MINS: ReadonlyArray<{ level: FriendLevel; min: number }> = [
+  { level: 'partner', min: 70 },
+  { level: 'close friend', min: 45 },
+  { level: 'friend', min: 25 },
+  { level: 'acquaintance', min: 10 },
+];
 
 export class FriendshipSystem {
   private points = new Map<string, number>();
@@ -20,9 +33,7 @@ export class FriendshipSystem {
 
   level(name: string): FriendLevel {
     const p = this.points.get(name) ?? 0;
-    if (p >= 8) return 'close friend';
-    if (p >= 4) return 'friend';
-    if (p >= 1) return 'acquaintance';
+    for (const row of LEVEL_MINS) if (p >= row.min) return row.level;
     return 'stranger';
   }
 

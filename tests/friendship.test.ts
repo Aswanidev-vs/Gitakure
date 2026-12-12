@@ -7,14 +7,21 @@ describe('FriendshipSystem', () => {
     expect(FriendshipSystem.isGift('book')).toBe(false);
   });
 
-  it('levels up friendships as gifts are given', () => {
+  it('levels up on the shared family thresholds (10/25/45/70)', () => {
     const f = new FriendshipSystem();
     expect(f.level('Aoi')).toBe('stranger');
-    f.gift('Aoi', 'flower');
+    // One small gift is a beginning, not yet an acquaintance.
+    f.gift('Aoi', 'flower', 2);
+    expect(f.level('Aoi')).toBe('stranger');
+    f.gift('Aoi', 'tea', 8);
     expect(f.level('Aoi')).toBe('acquaintance');
-    for (let i = 0; i < 3; i++) f.gift('Aoi', 'tea');
+    f.gift('Aoi', 'tea', 15);
     expect(f.level('Aoi')).toBe('friend');
-    expect(f.pointsWith('Aoi')).toBe(4);
+    f.gift('Aoi', 'tea', 20);
+    expect(f.level('Aoi')).toBe('close friend');
+    f.gift('Aoi', 'tea', 25);
+    expect(f.level('Aoi')).toBe('partner');
+    expect(f.pointsWith('Aoi')).toBe(70);
     expect(f.gift('Aoi', 'book')).toBe(false);
   });
 
