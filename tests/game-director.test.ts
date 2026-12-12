@@ -82,8 +82,20 @@ describe('GameDirector first-day loop', () => {
 
     const inspect = director.reportAction('inspect');
     expect(inspect.success).toBe(true);
-    expect(director.currentGoal).toBeNull();
+    // Intentions keep arriving gently after the first day.
+    expect(director.currentGoal?.id).toBe('cat-fish');
     expect(director.state().daySummary).toContain('Day 2');
+
+    // Feeding the cat its fish closes the loop and offers the evening rest.
+    const fed = director.reportAction('deliver', { villagerId: 'Cat', item: 'fish' });
+    expect(fed.success).toBe(true);
+    expect(director.currentGoal?.id).toBe('rest');
+
+    // Resting again skips the already-seen beds and returns to the cat.
+    director.syncDay(3);
+    const rest = director.reportAction('rest');
+    expect(rest.success).toBe(true);
+    expect(director.currentGoal?.id).toBe('cat-fish');
   });
 
   it('round-trips through a save without losing the world change', () => {

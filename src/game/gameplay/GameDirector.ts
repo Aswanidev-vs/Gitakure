@@ -41,6 +41,13 @@ const GOALS: Record<string, GoalDefinition> = {
     placeId: 'paddy',
     villagerId: 'Devan',
   },
+  'cat-fish': {
+    title: 'A fish for the cat',
+    hint: 'The bench cat has been hopeful lately. Catch a fish by the river and feed it to her.',
+    target: 1,
+    placeId: 'bench',
+    villagerId: 'Cat',
+  },
 };
 
 const BEDS: WorldChange = {
@@ -54,6 +61,7 @@ export interface SavedDirector {
   day: number;
   talkedToDevan: boolean;
   gatheredSeed: number;
+  bedsSeen?: boolean;
   goal: GoalState | null;
   recentAction: ActionResult | null;
   daySummary: string | null;
@@ -65,6 +73,7 @@ export class GameDirector {
   private day = 1;
   private talkedToDevan = false;
   private gatheredSeed = 0;
+  private bedsSeen = false;
   private goal: GoalState | null = null;
   private recentAction: ActionResult | null = null;
   private daySummary: string | null = null;
@@ -155,6 +164,14 @@ export class GameDirector {
         result.nextGoalId = 'rest';
         this.activate('rest');
       }
+    } else if (action === 'deliver' && villagerId === 'Cat' && payload.item === 'fish' && this.goal?.id === 'cat-fish') {
+      this.goal.status = 'complete';
+      this.daySummary = `Day ${this.day} — the cat has eaten, and pads closer than usual.`;
+      result.success = true;
+      result.text = 'The cat accepts the fish with great seriousness.';
+      result.changed.push('goal', 'daySummary');
+      result.nextGoalId = 'rest';
+      this.activate('rest');
     } else if (action === 'rest' && this.goal?.id === 'rest') {
       // The engine already advanced the day before reporting; the summary
       // reads the synced day rather than counting its own clock.
@@ -163,8 +180,8 @@ export class GameDirector {
       result.success = true;
       result.text = 'You wake to a softer light. The valley is one day older.';
       result.changed.push('goal', 'daySummary');
-      result.nextGoalId = 'check-beds';
-      this.activate('check-beds');
+      result.nextGoalId = this.bedsSeen ? 'cat-fish' : 'check-beds';
+      this.activate(result.nextGoalId);
     } else if (action === 'inspect') {
       if (this.goal?.id === 'check-beds') {
         this.goal.status = 'complete';
@@ -172,8 +189,11 @@ export class GameDirector {
         result.success = true;
         result.text = 'Tiny green shoots stand in rows. Devan says there will be rice by the monsoon.';
         result.changed.push('goal', 'daySummary');
-        // The day's thread is finished; the player is free to wander again.
-        this.goal = null;
+        this.bedsSeen = true;
+        // Gentle intentions keep arriving after the first day; ignoring any
+        // of them is always allowed — the card simply waits.
+        result.nextGoalId = 'cat-fish';
+        this.activate('cat-fish');
       } else if (this.worldChanges.has(BEDS.id)) {
         result.success = true;
         result.text = 'The seedlings stand straight in the rain-soft soil.';
@@ -192,6 +212,7 @@ export class GameDirector {
       day: this.day,
       talkedToDevan: this.talkedToDevan,
       gatheredSeed: this.gatheredSeed,
+      bedsSeen: this.bedsSeen,
       goal: snapshot.goal,
       recentAction: snapshot.recentAction,
       daySummary: snapshot.daySummary,
@@ -205,6 +226,7 @@ export class GameDirector {
     this.day = saved.day ?? 1;
     this.talkedToDevan = saved.talkedToDevan === true;
     this.gatheredSeed = saved.gatheredSeed ?? 0;
+    this.bedsSeen = saved.bedsSeen === true;
     this.goal = saved.goal ? { ...saved.goal } : null;
     this.recentAction = saved.recentAction ? { ...saved.recentAction } : null;
     this.daySummary = saved.daySummary ?? null;

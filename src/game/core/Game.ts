@@ -575,12 +575,17 @@ export class Game {
     this.note('house', 'The riverside cottage', 'A warm door and a quiet room to rest in.');
     this.interactions.add({
       id: 'house',
-      label: 'Enter the cottage',
-      position: new THREE.Vector3(18, this.worldManager.heightAt(18, -10) + 0.5, -10),
+      label: 'Rest in the cottage',
+      // At the cottage door (the old anchor sat 15 m from the building).
+      position: new THREE.Vector3(28.5, this.worldManager.heightAt(28.5, -13) + 0.5, -13),
       radius: 2.5,
       onInteract: () => {
         this.markDiscovered('house');
-        this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'The door is warm. You step inside and rest for a moment.' });
+        // A real rest: the quiet room gives back what the day took.
+        this.stats.restore(40);
+        this.stats.heal(20);
+        this.audioSystem.playWaterChime();
+        this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You rest a while on the warm tatami. The quiet gives something back.' });
       },
     });
 
@@ -612,11 +617,15 @@ export class Game {
     addLandmark('sakura-river', 'Gather riverside petals', 22, -10, 2.6,
       'You gather a handful of rose-coloured petals.', 'flower');
     addLandmark('sakura-hill', 'Rest beneath the sakura', -18, -26, 2.6,
-      'The blossoms hush the village noise. You stay a while.');
+      'The blossoms hush the village noise. You stay a while, and your breath slows.',
+      undefined,
+      () => { this.stats.restore(15); });
     addLandmark('sakura-grove', 'Walk through the blossoms', 16, -32, 2.6,
       'A soft pink canopy arches over the path.');
     addLandmark('torii', 'Offer a prayer at the shrine', -1, -38, 2.8,
-      'You bow beneath the old gate. The quiet restores you.');
+      'You bow beneath the old gate. The quiet restores you.',
+      undefined,
+      () => { this.stats.restore(25); this.stats.heal(10); this.audioSystem.playBell(); });
     addLandmark('bridge', 'Float a glowing lantern from the bridge', 18, -2, 2.6,
       'You set a warm lotus lantern adrift upon the stream.',
       undefined,
@@ -859,6 +868,7 @@ export class Game {
         this.markDiscovered('cat');
         this.cat?.pet();
         if (this.inventory.has('fish') && this.inventory.remove('fish', 1)) {
+          this.reportAction('deliver', { villagerId: 'Cat', item: 'fish' }, false);
           this.bridge.send({ type: 'inventory', items: this.inventory.list() });
           this.bridge.send({ type: 'dialogue', speaker: 'Cat', text: 'The cat accepts the fish, purrs deeply, and pads closer to your heels.' });
         } else {
