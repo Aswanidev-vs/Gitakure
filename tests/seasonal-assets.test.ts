@@ -101,6 +101,26 @@ describe('SeasonalFoliage', () => {
     expect(twice.color.getHex()).toBe(once.color.getHex());
   });
 
+  it('brightens ground toward frost in winter and darkens it in the monsoon', () => {
+    const seasons = new SeasonSystem();
+    const foliage = new SeasonalFoliage(seasons);
+    const ground = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true });
+    foliage.register(ground, 'ground');
+
+    seasons.setSeason('winter');
+    foliage.apply(true);
+    const winter = ground.color.clone();
+    // Frost multiplier exceeds 1 in blue-green: the land visibly pales.
+    expect(winter.b).toBeGreaterThan(1.05);
+    expect(winter.r).toBeGreaterThan(1.0);
+
+    seasons.setSeason('monsoon');
+    foliage.apply(true);
+    // Wet earth darkens below the neutral white base.
+    expect(ground.color.r).toBeLessThan(1.0);
+    expect(ground.color.r).toBeLessThan(winter.r);
+  });
+
   it('eases toward the new season over several frames instead of snapping', () => {
     const seasons = new SeasonSystem();
     seasons.setSeason('summer');

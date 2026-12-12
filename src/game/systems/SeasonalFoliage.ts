@@ -1,13 +1,26 @@
 import * as THREE from 'three';
 import type { SeasonSystem } from '@/game/systems/SeasonSystem';
 
-export type FoliageKind = 'sakura' | 'broadleaf' | 'foliage' | 'grass';
+export type FoliageKind = 'sakura' | 'broadleaf' | 'foliage' | 'grass' | 'ground';
 
 const KIND_WEIGHT: Record<FoliageKind, number> = {
   sakura: 0.55,
   broadleaf: 0.45,
   foliage: 0.35,
   grass: 0.22,
+  ground: 0.8,
+};
+
+/**
+ * Ground tints are multipliers over vertex colours, so channels may exceed 1:
+ * winter frost brightens (values >1), monsoon wet earth darkens and cools.
+ */
+const GROUND_TINT: Record<string, [number, number, number]> = {
+  spring: [1.03, 1.0, 0.96],
+  summer: [1.0, 1.0, 1.0],
+  monsoon: [0.82, 0.95, 0.92],
+  autumn: [1.08, 0.98, 0.8],
+  winter: [1.12, 1.18, 1.28],
 };
 
 const EASE_RATE = 1.6;
@@ -16,6 +29,7 @@ type FoliageMaterial = THREE.MeshToonMaterial | THREE.MeshStandardMaterial;
 
 interface Entry {
   material: FoliageMaterial;
+  kind: FoliageKind;
   baseColor: THREE.Color;
   target: THREE.Color;
   weight: number;
@@ -30,6 +44,7 @@ export class SeasonalFoliage {
   private readonly seasons: SeasonSystem;
   private readonly entries = new Map<string, Entry>();
   private readonly tint = new THREE.Color();
+  private readonly groundTint = new THREE.Color(1, 1, 1);
   private readonly onSeason: () => void;
   private disposed = false;
 
@@ -47,6 +62,7 @@ export class SeasonalFoliage {
     const strength = Math.max(0, opts?.strength ?? 1);
     const entry: Entry = {
       material,
+      kind,
       baseColor: material.color.clone(),
       target: material.color.clone(),
       weight: Math.min(1, strength * KIND_WEIGHT[kind]),
@@ -88,9 +104,11 @@ export class SeasonalFoliage {
 
   private refreshTint(): void {
     this.tint.copy(this.seasons.foliageTint());
+    const g = GROUND_TINT[this.seasons.season] ?? [1, 1, 1];
+    this.groundTint.setRGB(g[0]!, g[1]!, g[2]!);
   }
 
   private retarget(entry: Entry): void {
-    entry.target.copy(entry.baseColor).lerp(this.tint, entry.weight);
+    entry.target.copy(entry.baseColor).lerp(entry.kind === 'ground' ? this.groundTint : this.tint, entry.weight);
   }
 }

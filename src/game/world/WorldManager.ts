@@ -118,6 +118,11 @@ export class WorldManager {
     this.seasonal.register(MAT.palmFrond(), 'foliage');
     this.seasonal.register(MAT.bamboo(), 'foliage');
     this.seasonal.register(MAT.bambooNode(), 'foliage');
+    // The land itself follows the season too: frost-bright in winter, warm
+    // straw in autumn, darkened wet earth in the monsoon. Both ground
+    // materials (home terrain + streamed tiles) share the ground kind.
+    this.seasonal.register(this.terrain.mesh.material as THREE.MeshStandardMaterial, 'ground');
+    this.seasonal.register(this.wilderness.groundMaterial, 'ground');
     this.registerGrassTint();
     this.seasonal.apply(true);
   }

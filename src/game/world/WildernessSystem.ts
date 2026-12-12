@@ -62,7 +62,8 @@ export class WildernessSystem {
 
   private readonly chunks = new Map<string, StreamedChunk>();
   private readonly retired = new Map<string, StreamedChunk>();
-  private readonly groundMaterial = new THREE.MeshStandardMaterial({
+  /** Shared by every streamed tile; registered with SeasonalFoliage as ground. */
+  readonly groundMaterial = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.98,
     metalness: 0,
