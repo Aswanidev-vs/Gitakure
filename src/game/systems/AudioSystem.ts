@@ -6,7 +6,8 @@ import type { Weather } from '@/types';
 // Layers: wind (filtered noise), water (filtered noise + LFO), birds (daytime
 // chirps), crickets (night chirps), rain (high-passed noise). Responds to
 // time-of-day and weather. Separate master/ambience/sfx volume controls.
-// Music is optional (not implemented here — a simple pad could be added).
+// Music is a quiet generative pad (two detuned sines through a slow-breathing
+// lowpass), off unless the player enables it in settings.
 
 export class AudioSystem {
   private ctx: AudioContext | null = null;
@@ -47,6 +48,7 @@ export class AudioSystem {
     this.buildWind();
     this.buildWater();
     this.buildRain();
+    this.buildMusic();
     this.started = true;
   }
 
@@ -118,6 +120,37 @@ export class AudioSystem {
     this.layers.rain = { gain, nodes: [src, filter, gain] };
   }
 
+  /** Quiet generative pad: G3 + D4 sines breathing through a lowpass. */
+  private buildMusic(): void {
+    if (!this.ctx || !this.sfx) return;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 520;
+    filter.Q.value = 0.4;
+    const gain = this.ctx.createGain();
+    gain.gain.value = this.settings.music ? 0.055 : 0;
+    const lfo = this.ctx.createOscillator();
+    lfo.frequency.value = 0.07;
+    const lfoGain = this.ctx.createGain();
+    lfoGain.gain.value = 170;
+    lfo.connect(lfoGain);
+    lfoGain.connect(filter.frequency);
+    lfo.start();
+    const nodes: AudioNode[] = [filter, gain, lfo, lfoGain];
+    for (const freq of [196, 293.66, 392]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      osc.detune.value = (Math.random() - 0.5) * 7;
+      osc.connect(filter);
+      osc.start();
+      nodes.push(osc);
+    }
+    filter.connect(gain);
+    gain.connect(this.sfx);
+    this.layers.music = { gain, nodes };
+  }
+
   private chirp(freq: number, duration: number, gainValue: number): void {
     if (!this.ctx || !this.sfx) return;
     const t = this.ctx.currentTime;
@@ -168,6 +201,10 @@ export class AudioSystem {
     if (this.master) this.master.gain.value = settings.master;
     if (this.ambience) this.ambience.gain.value = settings.ambience;
     if (this.sfx) this.sfx.gain.value = settings.sfx;
+    const musicGain = this.layers.music?.gain;
+    if (musicGain && this.ctx) {
+      musicGain.gain.setTargetAtTime(settings.music ? 0.055 : 0, this.ctx.currentTime, 0.8);
+    }
   }
 
   /** Resonant brass Suzu temple bell chime with shimmer overtones. */

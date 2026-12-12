@@ -43,6 +43,7 @@ export type GameCommand =
   | { type: 'setCharacterModel'; model: 'female' | 'male' }
   | { type: 'setCameraMode'; mode: CameraMode }
   | { type: 'setFollowDistance'; distance: number }
+  | { type: 'setFov'; fov: number }
   | { type: 'setQuality'; settings: GameSettings['graphics'] }
   | { type: 'setAudio'; settings: GameSettings['audio'] }
   | { type: 'setPaused'; paused: boolean }

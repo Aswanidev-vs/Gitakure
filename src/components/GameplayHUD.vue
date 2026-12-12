@@ -13,6 +13,7 @@ const props = defineProps<{
   fps: number;
   showTime: boolean;
   showFps: boolean;
+  showWeather?: boolean;
   paused?: boolean;
   stamina?: number;
   maxStamina?: number;
@@ -88,7 +89,7 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
         <span class="season-name">{{ seasonLabel }}</span>
       </div>
       <div class="almanac-weather">
-        <span>{{ weatherLabel }}</span>
+        <span v-if="showWeather !== false">{{ weatherLabel }}</span>
         <span v-if="showFps" class="fps-readout">{{ Math.round(fps) }} fps</span>
       </div>
     </div>

@@ -368,6 +368,7 @@ onBeforeUnmount(() => {
       :fps="fps"
       :show-time="settings.showTime"
       :show-fps="settings.showFps"
+      :show-weather="settings.showWeather"
       :paused="paused && !showSettings && !showInventory && !showMap && !dialogueOpen"
       :stamina="vitals.stamina"
       :max-stamina="vitals.maxStamina"

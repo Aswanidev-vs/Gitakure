@@ -366,6 +366,7 @@ export class Game {
     this.audioSystem.setSettings(this.settings.audio);
     this.weatherSystem.setReducedMotion(this.settings.reducedMotion);
     this.camera.setFollowDistance(this.settings.camera.followDistance);
+    this.camera.setFov(this.settings.camera.fov);
     this.camera.setMode(this.settings.camera.mode);
     this.applyComposerSize();
   }
@@ -1477,6 +1478,10 @@ export class Game {
       case 'setFollowDistance':
         this.camera.setFollowDistance(cmd.distance);
         this.settings.camera.followDistance = cmd.distance;
+        break;
+      case 'setFov':
+        this.camera.setFov(cmd.fov);
+        this.settings.camera.fov = cmd.fov;
         break;
       case 'setQuality': {
         // The preset is the single source of truth for the pixel caps. A save
