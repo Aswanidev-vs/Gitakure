@@ -1,24 +1,11 @@
 import * as THREE from 'three'
 import { Rng } from '@/utils/rng'
+import type { AtmosphereSample } from './AtmosphereClock'
 
 // Painted cloud billboards that hang above the mountain ridge. Each cloud is a
 // single soft-textured plane, so the whole sky costs a handful of draw calls
 // while giving the sunset something to sit in — matching the streaky pink
 // clouds in the reference menu art.
-
-type CloudKey = { t: number; color: number; opacity: number }
-
-const KEYS: CloudKey[] = [
-  { t: 0.0, color: 0x6b769c, opacity: 0.3 },
-  { t: 0.22, color: 0xffc9b0, opacity: 0.62 },
-  { t: 0.32, color: 0xfff3e4, opacity: 0.78 },
-  { t: 0.5, color: 0xfff6ea, opacity: 0.7 },
-  { t: 0.68, color: 0xffd2b8, opacity: 0.68 },
-  { t: 0.74, color: 0xffb9ae, opacity: 0.78 },
-  { t: 0.82, color: 0xb98ba3, opacity: 0.5 },
-  { t: 0.9, color: 0x707092, opacity: 0.36 },
-  { t: 1.0, color: 0x6b769c, opacity: 0.3 },
-]
 
 /** A soft cumulus blob: shaded base first, then bright overlapping crowns. */
 function createCloudTexture(seed: number): THREE.CanvasTexture {
@@ -80,7 +67,6 @@ export class CloudSystem {
   private readonly textures: THREE.CanvasTexture[]
   private readonly materials: THREE.MeshBasicMaterial[]
   private readonly meshes: THREE.Mesh[] = []
-  private readonly scratch = new THREE.Color()
   private readonly color = new THREE.Color()
   private opacity = 0.8
 
@@ -112,21 +98,10 @@ export class CloudSystem {
     scene.add(this.group)
   }
 
-  /** Tint and fade the clouds to match the time-of-day sky. */
-  setTimeOfDay(t: number): void {
-    let a = KEYS[0]!
-    let b = KEYS[KEYS.length - 1]!
-    for (let i = 0; i < KEYS.length - 1; i++) {
-      if (t >= KEYS[i]!.t && t <= KEYS[i + 1]!.t) {
-        a = KEYS[i]!
-        b = KEYS[i + 1]!
-        break
-      }
-    }
-    const span = b.t - a.t || 1
-    const k = THREE.MathUtils.clamp((t - a.t) / span, 0, 1)
-    this.color.copy(this.scratch.setHex(a.color)).lerp(this.scratch.setHex(b.color), k)
-    this.opacity = THREE.MathUtils.lerp(a.opacity, b.opacity, k)
+  /** Tint and fade the clouds from the shared atmosphere sample (weather-aware). */
+  applyAtmosphere(at: AtmosphereSample): void {
+    this.color.copy(at.cloudColor)
+    this.opacity = at.cloudOpacity
     for (const mat of this.materials) {
       mat.color.copy(this.color)
       mat.opacity = this.opacity

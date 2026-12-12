@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { sunDirection } from './sunMath';
+import type { AtmosphereSample } from './AtmosphereClock';
 
 // One main directional (sun) light + hemisphere ambient, per spec §18.
 // No image-based lighting on purpose: the PMREM RoomEnvironment rode on top of
@@ -86,12 +86,12 @@ export class Lighting {
     if (this.renderer) this.renderer.shadowMap.needsUpdate = true;
   }
 
-  /** Update sun position/color/intensity for a time-of-day fraction (0..1). */
-  setTimeOfDay(t: number): void {
-    // Match the sky dome: same sun direction drives light and visible disc.
-    const angle = t * Math.PI * 2 - Math.PI / 2;
-    const height = Math.sin(angle);
-    const dir = sunDirection(t, this.sunDirScratch);
+  /**
+   * Apply one sampled atmosphere state. Palette and direction come from the
+   * shared AtmosphereClock, so light and sky can never disagree again.
+   */
+  applyAtmosphere(at: AtmosphereSample): void {
+    const dir = this.sunDirScratch.copy(at.sunDir);
     // Never let the key light drop far below the horizon, or it would light
     // upward-facing surfaces from underneath at night.
     if (dir.y < -0.2) dir.setY(-0.2).normalize();
@@ -102,46 +102,13 @@ export class Lighting {
     this.sun.position.copy(this.anchor).addScaledVector(dir, SUN_DISTANCE);
     this.fill.position.copy(this.anchor).addScaledVector(FILL_DIR, FILL_DISTANCE);
 
-    if (height > 0.2) {
-      // Day: bright warm white sunlight + clear blue sky ambient
-      this.sun.color.setHex(0xfff5dd);
-      this.sun.intensity = 2.15;
-      this.hemi.intensity = 0.92;
-      this.hemi.color.setHex(0xc8e4ff);
-      this.hemi.groundColor.setHex(0x6d8a52);
-      this.fill.color.setHex(0xffe4c8);
-      this.fill.intensity = 0.36;
-    } else if (height > -0.05) {
-      // Golden hour: warm amber key + cool lavender sky fill (§1.1, §1.3).
-      this.sun.color.setHex(0xffcc88);
-      this.sun.intensity = 2.6;
-      this.hemi.intensity = 0.9;
-      this.hemi.color.setHex(0x8faadc);
-      this.hemi.groundColor.setHex(0x5e5240);
-      this.fill.color.setHex(0xffdfc6);
-      this.fill.intensity = 0.32;
-    } else if (height > -0.2) {
-      // Twilight / Dusk: deep violet ambient, lifted just enough that the
-      // countryside stays navigable instead of collapsing into silhouette.
-      this.sun.color.setHex(0xcc6655);
-      this.sun.intensity = 0.95;
-      this.hemi.intensity = 0.7;
-      this.hemi.color.setHex(0x755885);
-      this.hemi.groundColor.setHex(0x2a2536);
-      this.fill.color.setHex(0x8a6f9a);
-      this.fill.intensity = 0.4;
-    } else {
-      // Night: readable moonlight. Keep the blue-hour mood, but lift the
-      // ground and foliage enough that the world remains navigable instead of
-      // collapsing into black silhouettes.
-      this.sun.color.setHex(0x9bbcff);
-      this.sun.intensity = 0.72;
-      this.hemi.intensity = 0.58;
-      this.hemi.color.setHex(0x6079ab);
-      this.hemi.groundColor.setHex(0x293b40);
-      this.fill.color.setHex(0x7894c2);
-      this.fill.intensity = 0.3;
-    }
+    this.sun.color.copy(at.sunColor);
+    this.sun.intensity = at.sunIntensity;
+    this.hemi.color.copy(at.hemiColor);
+    this.hemi.groundColor.copy(at.hemiGround);
+    this.hemi.intensity = at.hemiIntensity;
+    this.fill.color.copy(at.fillColor);
+    this.fill.intensity = at.fillIntensity;
   }
 
   /**

@@ -14,6 +14,7 @@ import { SceneManager } from '@/game/rendering/SceneManager';
 import { CameraController } from '@/game/rendering/CameraController';
 import { Lighting } from '@/game/rendering/Lighting';
 import { SkySystem } from '@/game/rendering/SkySystem';
+import { AtmosphereClock } from '@/game/rendering/AtmosphereClock';
 import { InteractionLabel } from '@/game/rendering/InteractionLabel';
 import { CloudSystem } from '@/game/rendering/CloudSystem';
 import { WorldManager } from '@/game/world/WorldManager';
@@ -75,6 +76,9 @@ export class Game {
   private readonly lighting: Lighting;
   private readonly sky: SkySystem;
   private readonly clouds: CloudSystem;
+  /** The single atmosphere sample every visual consumer reads from. */
+  private readonly atmosphere = new AtmosphereClock();
+  private ambientWeather: string | null = null;
   private readonly worldManager: WorldManager;
   private player: Player | null = null;
   private campfire: Campfire | null = null;
@@ -1154,14 +1158,17 @@ export class Game {
     e.preventDefault();
   };
 
-  /** Push a time-of-day change to lights, sky and clouds, throttled. */
+  /** Push a time-of-day change to lights, sky and clouds, throttled. One
+   * atmosphere sample feeds them all (and the water), so they cannot drift. */
   private applyTimeOfDay(time: number, force = false): void {
-    if (!force && Math.abs(time - this.ambientTime) < 0.0005) return;
+    const weather = this.weatherSystem.current;
+    if (!force && Math.abs(time - this.ambientTime) < 0.0005 && weather === this.ambientWeather) return;
     this.ambientTime = time;
-    this.lighting.setTimeOfDay(time);
-    this.sky.setTimeOfDay(time);
-    this.clouds.setTimeOfDay(time);
-    // The water reflects the live sky keys, so it is updated on the same clock.
+    this.ambientWeather = weather;
+    const at = this.atmosphere.update(time, weather);
+    this.lighting.applyAtmosphere(at);
+    this.sky.applyAtmosphere(at);
+    this.clouds.applyAtmosphere(at);
     this.worldManager.setWaterMood(this.sky.horizonColor, this.sky.sunColor, this.sky.sunDirection);
   }
 
