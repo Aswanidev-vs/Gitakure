@@ -127,7 +127,7 @@ export class GameDirector {
         result.changed.push('goal');
       }
       result.success = true;
-    } else if (action === 'gather' && payload.item === 'seed' && this.goal?.id === 'devan-seed') {
+    } else if (action === 'gather' && payload.item === 'seed_rice' && this.goal?.id === 'devan-seed') {
       if (this.gatheredSeed < GOALS['devan-seed']!.target) {
         this.gatheredSeed++;
         this.goal.progress = this.gatheredSeed;
@@ -138,7 +138,7 @@ export class GameDirector {
       } else {
         result.text = 'You have enough seed for Devan already.';
       }
-    } else if (action === 'deliver' && villagerId === 'Devan' && payload.item === 'seed' && this.goal?.id === 'devan-seed') {
+    } else if (action === 'deliver' && villagerId === 'Devan' && payload.item === 'seed_rice' && this.goal?.id === 'devan-seed') {
       if (!this.talkedToDevan) {
         result.text = 'Devan has not told you what he needs yet.';
       } else if (this.gatheredSeed < GOALS['devan-seed']!.target) {

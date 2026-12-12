@@ -119,6 +119,14 @@ watch(
               </span>
             </span>
           </button>
+          <button
+            v-if="recipe.ready > 0"
+            class="eat"
+            type="button"
+            @click="send('eat', recipe.id)"
+          >
+            Eat one{{ recipe.ready > 1 ? ` (${recipe.ready} ready)` : '' }}
+          </button>
         </li>
       </ul>
 
@@ -307,6 +315,32 @@ watch(
 .ghost:hover {
   border-color: var(--amber);
   background: rgba(246, 238, 226, 0.06);
+}
+
+/* Eating a finished dish: secondary to cooking, so it sits under the row. */
+.eat {
+  margin-top: 4px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--hair-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--parchment);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.eat:hover {
+  border-color: var(--amber);
+  background: rgba(246, 238, 226, 0.06);
+}
+
+.eat:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 
 .recipes {

@@ -129,6 +129,12 @@ describe('cooking recipes', () => {
     expect(rows.find((row) => row.id === 'dish-omelette')?.description.length).toBeGreaterThan(0);
   });
 
+  it('counts finished dishes in the pack so the panel can offer Eat', () => {
+    const rows = recipeRows(new Basket({ 'dish-rice-bowl': 2 }));
+    expect(rows.find((row) => row.id === 'dish-rice-bowl')?.ready).toBe(2);
+    expect(rows.find((row) => row.id === 'dish-omelette')?.ready).toBe(0);
+  });
+
   it('falls back to the item effect for the eating toast', () => {
     const rice = recipeById('dish-rice-bowl')!;
     expect(dishFlavour(rice)).toBe(ITEM_DEFS['dish-rice-bowl']!.effect);

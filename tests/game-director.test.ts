@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { GameDirector } from '@/game/gameplay/GameDirector';
 
 function collectSeed(director: GameDirector, count = 2): void {
-  for (let i = 0; i < count; i++) director.reportAction('gather', { item: 'seed' });
+  for (let i = 0; i < count; i++) director.reportAction('gather', { item: 'seed_rice' });
 }
 
 describe('GameDirector first-day loop', () => {
@@ -27,7 +27,7 @@ describe('GameDirector first-day loop', () => {
     expect(director.currentGoal?.progress).toBe(2);
     expect(director.currentGoal?.hint).toContain('Return');
 
-    const deliver = director.reportAction('deliver', { villagerId: 'Devan', item: 'seed' });
+    const deliver = director.reportAction('deliver', { villagerId: 'Devan', item: 'seed_rice' });
     expect(deliver.success).toBe(true);
     expect(deliver.nextGoalId).toBe('rest');
     expect(deliver.changed).toContain('world');
@@ -38,12 +38,12 @@ describe('GameDirector first-day loop', () => {
 
   it('delays delivery rather than silently consuming an unearned request', () => {
     const director = new GameDirector();
-    const early = director.reportAction('deliver', { villagerId: 'Devan', item: 'seed' });
+    const early = director.reportAction('deliver', { villagerId: 'Devan', item: 'seed_rice' });
     expect(early.success).toBe(false);
     expect(director.state().worldChanges).toHaveLength(0);
 
     director.reportAction('talk', { villagerId: 'Devan' });
-    const short = director.reportAction('deliver', { villagerId: 'Devan', item: 'seed' });
+    const short = director.reportAction('deliver', { villagerId: 'Devan', item: 'seed_rice' });
     expect(short.success).toBe(false);
     expect(short.text).toContain('2 more');
   });
@@ -58,7 +58,7 @@ describe('GameDirector first-day loop', () => {
     const director = new GameDirector();
     director.reportAction('talk', { villagerId: 'Devan' });
     collectSeed(director);
-    director.reportAction('deliver', { villagerId: 'Devan', item: 'seed' });
+    director.reportAction('deliver', { villagerId: 'Devan', item: 'seed_rice' });
 
     // The engine owns the clock: it advances the day, then reports the rest.
     director.syncDay(2);
@@ -76,7 +76,7 @@ describe('GameDirector first-day loop', () => {
 
     director.reportAction('talk', { villagerId: 'Devan' });
     collectSeed(director);
-    director.reportAction('deliver', { villagerId: 'Devan', item: 'seed' });
+    director.reportAction('deliver', { villagerId: 'Devan', item: 'seed_rice' });
     director.syncDay(2);
     director.reportAction('rest');
 
@@ -90,7 +90,7 @@ describe('GameDirector first-day loop', () => {
     const director = new GameDirector();
     director.reportAction('talk', { villagerId: 'Devan' });
     collectSeed(director);
-    director.reportAction('deliver', { villagerId: 'Devan', item: 'seed' });
+    director.reportAction('deliver', { villagerId: 'Devan', item: 'seed_rice' });
 
     const restored = new GameDirector();
     restored.load(JSON.parse(JSON.stringify(director.serialize())));

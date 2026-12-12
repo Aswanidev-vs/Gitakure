@@ -52,6 +52,7 @@ import { FarmingSystem } from '@/game/gameplay/farming/FarmingSystem';
 import { AnimalSystem } from '@/game/gameplay/animals/AnimalSystem';
 import { HuntingSystem } from '@/game/gameplay/animals/HuntingSystem';
 import { CookingSystem } from '@/game/gameplay/cooking/CookingSystem';
+import { recipeById } from '@/game/gameplay/cooking/recipes';
 import { FamilySystem } from '@/game/gameplay/family/FamilySystem';
 import { STATIC_MAP_MARKERS, type MapMarker } from '@/game/map/mapData';
 
@@ -676,9 +677,11 @@ export class Game {
           return;
         }
         this.marketStock--;
-        this.inventory.add('seed');
+        // Paddy seed is the farming item `seed_rice`; the older `seed` item
+        // ("Sakura Seeds") stays in old saves but is no longer sold here.
+        this.inventory.add('seed_rice');
         this.bridge.send({ type: 'inventory', items: this.inventory.list() });
-        const result = this.reportAction('gather', { item: 'seed' });
+        const result = this.reportAction('gather', { item: 'seed_rice' });
         this.feedback.play('gather', { x: 18, z: -6 });
         if (this.marketStock <= 0) this.interactions?.setEnabled('market', false);
         if (!result.success) this.bridge.send({ type: 'dialogue', speaker: 'Merchant', text: result.text });
@@ -774,10 +777,10 @@ export class Game {
           if (def.name === 'Devan' && this.director.currentGoal?.id === 'devan-seed') {
             const goal = this.director.currentGoal;
             const at = { x: npc.group.position.x, z: npc.group.position.z };
-            if (goal.progress >= goal.target && this.inventory.count('seed') >= 2) {
-              this.inventory.remove('seed', 2);
+            if (goal.progress >= goal.target && this.inventory.count('seed_rice') >= 2) {
+              this.inventory.remove('seed_rice', 2);
               this.bridge.send({ type: 'inventory', items: this.inventory.list() });
-              const result = this.reportAction('deliver', { villagerId: 'Devan', item: 'seed' }, false);
+              const result = this.reportAction('deliver', { villagerId: 'Devan', item: 'seed_rice' }, false);
               this.feedback.play('deliver', at);
               this.bridge.send({ type: 'dialogue', speaker: 'Devan', text: result.text });
             } else {
@@ -1514,9 +1517,16 @@ export class Game {
         }
         break;
       case 'useItem': {
-        const text = this.inventory.use(cmd.id);
+        // A cooked dish is eaten, not just described: route it through the
+        // hearth's eat command so Use restores stamina/health like the panel.
+        if (recipeById(cmd.id)) {
+          this.playRuntime.handleAction('cooking.eat', cmd.id);
+          this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
+        } else {
+          const text = this.inventory.use(cmd.id);
+          if (text) this.bridge.send({ type: 'dialogue', speaker: 'You', text });
+        }
         this.bridge.send({ type: 'inventory', items: this.inventory.list() });
-        if (text) this.bridge.send({ type: 'dialogue', speaker: 'You', text });
         break;
       }
       case 'dropItem':

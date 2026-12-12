@@ -124,6 +124,7 @@ export function recipeRows(pantry: Pantry): RecipeRow[] {
     description: recipe.description,
     ingredients: ingredientRows(recipe, pantry),
     canCook: canCook(recipe, pantry),
+    ready: pantry.count(recipe.id),
   }));
 }
 
