@@ -29,6 +29,8 @@ export class WeatherSystem {
   private rain: THREE.Points;
   private rainVelocities: Float32Array;
   private rainIntensity = 0; // 0..1 eased
+  /** Fog density eased toward the weather target, so transitions never snap. */
+  private fog = FOG_DENSITY.clear;
   private reducedMotion = false;
   private listener: ((w: Weather) => void) | null = null;
 
@@ -68,6 +70,23 @@ export class WeatherSystem {
     return this.weather;
   }
 
+  /**
+   * Jump the cycle to a weather state (save restore, debug command). Parks the
+   * cycle on the first entry that names this weather; without this the tick
+   * overwrote the saved value with the system's own clear start state.
+   */
+  setWeather(w: Weather): void {
+    const index = WEATHER_CYCLE.findIndex((entry) => entry.weather === w);
+    if (index === -1) return;
+    this.cycleIndex = index;
+    this.elapsed = 0;
+    this.fog = FOG_DENSITY[w];
+    if (w !== this.weather) {
+      this.weather = w;
+      this.listener?.(w);
+    }
+  }
+
   update(dt: number, cameraPos: THREE.Vector3): void {
     this.elapsed += dt;
     const entry = WEATHER_CYCLE[this.cycleIndex]!;
@@ -80,6 +99,10 @@ export class WeatherSystem {
         this.listener?.(next);
       }
     }
+
+    // Ease fog toward the weather target (no one-frame snap between states).
+    const fogTarget = FOG_DENSITY[this.weather];
+    this.fog += (fogTarget - this.fog) * Math.min(1, dt * 0.6);
 
     // Ease rain intensity toward the target.
     const raining = this.weather === 'lightRain' || this.weather === 'heavyRain';
@@ -121,7 +144,7 @@ export class WeatherSystem {
   }
 
   fogDensity(): number {
-    return FOG_DENSITY[this.weather];
+    return this.fog;
   }
 
   dispose(): void {

@@ -60,4 +60,21 @@ export class SeasonSystem {
     this.elapsed = 0;
     this.notify(s);
   }
+
+  /** Seconds into the current season, for persistence. */
+  get elapsedSeconds(): number {
+    return this.elapsed;
+  }
+
+  /** Restore a saved season mid-flight instead of restarting its clock. */
+  restore(s: Season, elapsedSeconds: number): void {
+    const index = SEASON_ORDER.indexOf(s);
+    if (index === -1) return;
+    this.index = index;
+    this.elapsed = Math.min(
+      Math.max(0, Number.isFinite(elapsedSeconds) ? elapsedSeconds : 0),
+      SEASON_DURATION - 0.001,
+    );
+    this.notify(s);
+  }
 }

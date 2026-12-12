@@ -229,6 +229,7 @@ export class Game {
     window.addEventListener('blur', this.onPageBlur);
     window.addEventListener('focus', this.onPageFocus);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
+    window.addEventListener('pagehide', this.onPageSave);
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
@@ -396,7 +397,10 @@ export class Game {
           for (const id of savedState.discoveredLandmarks ?? []) this.discoveredLandmarks.add(id);
           // Without this the fresh SeasonSystem overwrites the saved season
           // on the first tick and the next autosave persists "spring".
-          this.seasonSystem.setSeason(savedState.world.season);
+          this.seasonSystem.restore(savedState.world.season, savedState.world.seasonElapsed ?? 0);
+          // Same for weather: the tick mirrors the system's own state into
+          // world.weather, so the saved weather must land in the system first.
+          this.weatherSystem.setWeather(savedState.world.weather);
         }
       } catch {
         // Dexie unavailable — start fresh.
@@ -917,10 +921,18 @@ export class Game {
     else this.audioSystem.playBell();
   }
 
+  /** Seconds until the reaction expression relaxes back to neutral. */
+  private expressionLeft = 0;
+
   private playFeedbackPose(cue: FeedbackCue): void {
     if (cue === 'gather') this.player?.playAction('harvest');
     else if (cue === 'rest') this.setAnimState('idle');
     else this.player?.playAction('wave');
+    // The face answers too: a brief reaction, then back to neutral. (This API
+    // had no production callers before the feedback seam existed.)
+    const expr = cue === 'deliver' ? 'happy' : cue === 'rest' ? 'neutral' : 'smile';
+    this.player?.setExpression(expr);
+    this.expressionLeft = cue === 'rest' ? 0 : 1.6;
   }
 
   /** Record a verb in the director, apply any durable world change it caused,
@@ -1157,6 +1169,10 @@ export class Game {
   private update(dt: number): void {
     if (!this.running) return;
     this.elapsedTime += dt;
+    if (this.expressionLeft > 0) {
+      this.expressionLeft -= dt;
+      if (this.expressionLeft <= 0) this.player?.setExpression('neutral');
+    }
 
     // Time of day (drives lighting + audio + snapshot). The sun moves ~1/600
     // of a day per second, so rebuilding the sky every fixed tick is wasted
@@ -1183,6 +1199,7 @@ export class Game {
     // Season + weather.
     this.seasonSystem.update(dt);
     this.world.season = this.seasonSystem.season;
+    this.world.seasonElapsed = this.seasonSystem.elapsedSeconds;
     const camPos = this.camera.camera.position;
     this.weatherSystem.update(dt, camPos);
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
@@ -1286,7 +1303,7 @@ export class Game {
       this.lastSaveTime += dt;
       if (this.lastSaveTime >= 15) {
         this.lastSaveTime = 0;
-        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.friendships.serialize(), [...this.discoveredLandmarks], this.playRuntime.serialize()).catch(() => {});
+        this.saveNow();
       }
     }
   }
@@ -1500,8 +1517,9 @@ export class Game {
         this.world.season = cmd.season as WorldState['season'];
         break;
       case 'setWeather':
-        // Weather cycles automatically; setting is a debug override for now.
-        this.world.weather = cmd.weather as WorldState['weather'];
+        // Route through the system (not just world.weather): the tick mirrors
+        // system state back every frame, so a world-only write was a no-op.
+        this.weatherSystem.setWeather(cmd.weather as WorldState['weather']);
         break;
       case 'teleport':
         this.movement?.cancelJump();
@@ -1536,7 +1554,7 @@ export class Game {
         }
         break;
       case 'saveState':
-        void gameStateRepo.save(this.playerState, this.world, this.inventory.serialize(), this.friendships.serialize(), [...this.discoveredLandmarks], this.playRuntime.serialize()).catch(() => {});
+        this.saveNow();
         void settingsRepo.save(this.settings).catch(() => {});
         break;
       case 'connectGithub':
@@ -1597,9 +1615,30 @@ export class Game {
     else this.resumeFromPage();
   };
 
+  /** Persist the current journey. Used by the 15 s autosave, the explicit
+   * save command, and unload/hide so closing the tab loses nothing. */
+  private saveNow(): void {
+    if (this.isMenuMode || this.disposed) return;
+    void gameStateRepo
+      .save(
+        this.playerState,
+        this.world,
+        this.inventory.serialize(),
+        this.friendships.serialize(),
+        [...this.discoveredLandmarks],
+        this.playRuntime.serialize(),
+      )
+      .catch(() => {});
+  }
+
+  private onPageSave = (): void => {
+    this.saveNow();
+  };
+
   private suspendForPage(): void {
     if (!this.running || this.suspendedByPage) return;
     this.suspendedByPage = true;
+    this.saveNow();
     this.movement?.cancelJump();
     this.loop.stop();
   }
@@ -1619,6 +1658,7 @@ export class Game {
     window.removeEventListener('blur', this.onPageBlur);
     window.removeEventListener('focus', this.onPageFocus);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    window.removeEventListener('pagehide', this.onPageSave);
     window.removeEventListener('keydown', this.onInteractKey);
     window.removeEventListener('keydown', this.onGiftKey);
     window.removeEventListener('pointerdown', this.onFirstGesture);
