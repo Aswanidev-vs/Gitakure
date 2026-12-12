@@ -79,8 +79,27 @@ describe('Village collision detection', () => {
       expect(c.max.z).toBeGreaterThan(c.min.z);
       const centre = new THREE.Vector3().addVectors(c.min, c.max).multiplyScalar(0.5);
       expect(centre.x).toBeGreaterThan(-40);
-      expect(centre.z).toBeGreaterThan(-40);
+      // The pagoda collider at z=-72 is a tall landmark, not a house.
+      expect(centre.z).toBeGreaterThan(-80);
     }
+  });
+
+  it('collides with the village fences and the pagoda base', () => {
+    const inside = (x: number, z: number) =>
+      village.colliders.some((c) => x > c.min.x && x < c.max.x && z > c.min.z && z < c.max.z);
+    // Fence segments (VillageGenerator.buildVillageFences): vertical at x=14,
+    // horizontals at z=-18 and z=-4.
+    expect(inside(14, -5)).toBe(true);
+    expect(inside(23, -18)).toBe(true);
+    expect(inside(8.5, -4)).toBe(true);
+    const pagodaZ = -72;
+    const pagodaX = terrain.riverCenterAt(pagodaZ) + terrain.opts.riverHalfWidth + 2;
+    expect(inside(pagodaX, pagodaZ)).toBe(true);
+  });
+
+  it('registers the dock deck as walkable instead of pass-through', () => {
+    const dock = village.walkableArches.find((a) => a.arch === 0 && a.halfLen === 1.6);
+    expect(dock).toBeDefined();
   });
 
   it('keeps the ground around the campfire walkable', () => {
