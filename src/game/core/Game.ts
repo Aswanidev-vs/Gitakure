@@ -958,9 +958,12 @@ export class Game {
   }
 
   private playFeedbackSound(cue: FeedbackCue): void {
-    if (cue === 'gather') this.audioSystem.playPickup();
-    else if (cue === 'talk') this.audioSystem.playWaterChime();
-    else if (cue === 'deliver') this.audioSystem.playDeliver();
+    if (cue === 'gather' || cue === 'pet' || cue === 'feed') this.audioSystem.playPickup();
+    else if (cue === 'talk' || cue === 'water') this.audioSystem.playWaterChime();
+    else if (cue === 'deliver' || cue === 'catch') this.audioSystem.playDeliver();
+    else if (cue === 'bite') this.audioSystem.playPluck();
+    else if (cue === 'splash') this.audioSystem.playSplash();
+    else if (cue === 'till') this.audioSystem.playThud();
     else this.audioSystem.playBell();
   }
 
@@ -968,6 +971,11 @@ export class Game {
   private expressionLeft = 0;
 
   private playFeedbackPose(cue: FeedbackCue): void {
+    // Activity cues (bite/catch/splash/till/water/pet/feed) arrive with their
+    // own poses already set by the module; only social cues pose here.
+    if (cue === 'bite' || cue === 'catch' || cue === 'splash' || cue === 'till' || cue === 'water' || cue === 'pet' || cue === 'feed') {
+      return;
+    }
     if (cue === 'gather') this.player?.playAction('harvest');
     else if (cue === 'rest') this.setAnimState('idle');
     else this.player?.playAction('wave');

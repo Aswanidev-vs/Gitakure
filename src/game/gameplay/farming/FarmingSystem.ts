@@ -208,6 +208,7 @@ export class FarmingSystem implements GameplayModule {
     tillPlot(plot);
     this.refreshPlot(index, ctx);
     ctx.setAnim('farm_till', 1.1);
+    ctx.feedback?.play('till');
     ctx.toast('The turf breaks into a seed bed.', 'success');
     ctx.refreshUi();
     return true;
@@ -252,6 +253,7 @@ export class FarmingSystem implements GameplayModule {
     waterPlot(plot);
     this.refreshPlot(index, ctx);
     ctx.setAnim('farm_water');
+    ctx.feedback?.play('water');
     ctx.refreshUi();
     return true;
   }
@@ -268,6 +270,7 @@ export class FarmingSystem implements GameplayModule {
     ctx.inventory.add(result.cropId, result.cropCount);
     ctx.inventory.add(result.seedId, result.seedCount);
     ctx.setAnim('farm_till', 1.1);
+    ctx.feedback?.play('gather');
     this.refreshPlot(index, ctx);
     const seeds = result.seedCount === 1 ? 'seed' : 'seeds';
     ctx.toast(`Harvested ${cropName(result.cropId).toLowerCase()}. ${result.seedCount} ${seeds} kept back.`, 'success');

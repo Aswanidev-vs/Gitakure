@@ -294,6 +294,62 @@ export class AudioSystem {
     });
   }
 
+  /** Short filtered-noise splash for casts, snaps and entries to water. */
+  playSplash(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1400, t);
+    filter.frequency.exponentialRampToValueAtTime(320, t + 0.22);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.16, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfx);
+    src.start(t);
+    src.stop(t + 0.28);
+  }
+
+  /** Quick downward pluck — the bite cue a fishing player listens for. */
+  playPluck(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(880, t);
+    osc.frequency.exponentialRampToValueAtTime(520, t + 0.12);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.14, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.18);
+    osc.connect(gain);
+    gain.connect(this.sfx);
+    osc.start(t);
+    osc.stop(t + 0.2);
+  }
+
+  /** Low soil thud for tilling a bed. */
+  playThud(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, t);
+    osc.frequency.exponentialRampToValueAtTime(68, t + 0.14);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.18, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.2);
+    osc.connect(gain);
+    gain.connect(this.sfx);
+    osc.start(t);
+    osc.stop(t + 0.22);
+  }
+
   /** Resume the AudioContext after a user gesture. */
   resume(): void {
     void this.ctx?.resume();
