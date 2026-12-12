@@ -28,6 +28,7 @@ export interface FieldNoteEntry {
 
 export type GameEvent =
   | { type: 'ready' }
+  | { type: 'buildProgress'; phase: string; fraction: number }
   | { type: 'snapshot'; snapshot: GameSnapshot }
   | { type: 'error'; message: string }
   | { type: 'inventory'; items: InventoryItem[] }

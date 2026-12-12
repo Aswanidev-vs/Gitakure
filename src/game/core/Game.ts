@@ -410,8 +410,10 @@ export class Game {
         // Dexie unavailable — start fresh.
       }
 
+      await this.buildPhase('Opening the journey', 0.05);
       await this.buildWorld();
       if (this.disposed) return;
+      await this.buildPhase('Polishing the light', 0.95);
       // Compile the static materials now rather than stalling the first
       // interactive frames with dozens of shader compiles.
       await this.renderer.instance
@@ -458,11 +460,22 @@ export class Game {
     return this.running;
   }
 
+  /** Report a named build phase to the menu loader, then yield a frame so the
+   * progress UI actually paints between heavy synchronous build chunks. */
+  private async buildPhase(phase: string, fraction: number): Promise<void> {
+    this.bridge.send({ type: 'buildProgress', phase, fraction });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+
   private async buildWorld(): Promise<void> {
     const scene = this.sceneManager.scene;
 
     // Build the async vegetation layer (loads GLB prototypes).
-    await this.worldManager.build();
+    await this.worldManager.build(async (phase) => {
+      if (phase === 'plants') await this.buildPhase('Growing the valley plants', 0.15);
+      else if (phase === 'props') await this.buildPhase('Scattering stones and shrubs', 0.32);
+      else await this.buildPhase('Raising the village', 0.45);
+    });
 
     // Player entity (stylized low-poly humanoid).
     this.player = new Player();
@@ -483,6 +496,8 @@ export class Game {
     this.player.group.position.set(...this.playerState.position);
     this.syncPlayerVisibility();
     this.worldManager.update(0, 0, this.playerState.position[0], this.playerState.position[2]);
+    await this.buildPhase('Waking the traveller', 0.55);
+    if (this.disposed) return;
 
     // Movement system (WASD + collision + terrain/bridge-aware).
     this.movement = new MovementSystem(this.worldManager.terrain);
@@ -862,7 +877,12 @@ export class Game {
       onInteract: () => this.toggleBoat(),
     });
 
+    await this.buildPhase('Inviting the villagers', 0.72);
+    if (this.disposed) return;
+
     this.registerGameplay();
+    await this.buildPhase('Preparing the valley', 0.88);
+    if (this.disposed) return;
 
     this.applyTimeOfDay(this.world.time, true);
     this.lighting.setShadowMapSize(this.shadowMapSize());

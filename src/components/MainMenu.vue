@@ -2,7 +2,7 @@
 import { ref } from 'vue';
 import GithubModal from './GithubModal.vue';
 
-defineProps<{ hasSave: boolean }>();
+defineProps<{ hasSave: boolean; busy?: boolean }>();
 const emit = defineEmits<{ continue: []; newJourney: []; settings: []; github: [] }>();
 
 const showGithub = ref(false);
@@ -38,6 +38,7 @@ const showAbout = ref(false);
           v-if="hasSave"
           class="menu-pill active-pill"
           type="button"
+          :disabled="busy"
           @click="emit('continue')"
         >
           <span class="menu-marker" aria-hidden="true"></span>
@@ -47,6 +48,7 @@ const showAbout = ref(false);
         <button
           :class="['menu-pill', { 'active-pill': !hasSave }]"
           type="button"
+          :disabled="busy"
           @click="emit('newJourney')"
         >
           <span class="menu-marker" aria-hidden="true"></span>
@@ -71,7 +73,7 @@ const showAbout = ref(false);
 
       <!-- Version & Hints -->
       <div class="menu-footer">
-        <span class="version-label">v1.4</span>
+        <span class="version-label">v3.0.0</span>
       </div>
     </div>
 
@@ -193,6 +195,20 @@ const showAbout = ref(false);
 .menu-pill:hover {
   background: rgba(255, 246, 226, 0.1);
   transform: translateX(4px);
+}
+
+.menu-pill:disabled {
+  opacity: 0.45;
+  cursor: wait;
+  transform: none;
+}
+
+.menu-pill:disabled:hover {
+  background: transparent;
+}
+
+.menu-pill.active-pill:disabled:hover {
+  background: rgba(214, 146, 62, 0.94);
 }
 
 .menu-marker {

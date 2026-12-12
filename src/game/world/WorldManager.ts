@@ -79,11 +79,16 @@ export class WorldManager {
     this.group.add(this.fireflies.points);
   }
 
-  /** Build the async vegetation + instanced prop layers (they load GLB prototypes). */
-  async build(): Promise<void> {
+  /** Build the async vegetation + instanced prop layers (they load GLB prototypes).
+   * `onPhase` fires before each named step so the loader can show real progress
+   * and yield between the heavy synchronous chunks. */
+  async build(onPhase?: (phase: 'plants' | 'props' | 'village') => void | Promise<void>): Promise<void> {
+    await onPhase?.('plants');
     await this.vegetation.build();
+    await onPhase?.('props');
     await this.props.build();
     this.registerGrassTint();
+    await onPhase?.('village');
     // The home region never streams, so its foliage and buildings can be merged
     // once at load: ~3,000 draw calls collapse to a few hundred, and the merge
     // is bucketed per cell so the results stay frustum- and shadow-cullable.
