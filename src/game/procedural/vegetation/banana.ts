@@ -60,7 +60,7 @@ export function createBanana(p: Partial<BananaParams> = {}): THREE.Group {
   const buildShoot = (baseX: number, baseZ: number, h: number, leaves: number): void => {
     const s = h / 3;
     // Stem fraction varies per shoot so neighbouring plants don't share a silhouette.
-    const stemH = h * rng.range(0.46, 0.6);
+    const stemH = h * rng.range(0.52, 0.66);
     const stem = taperedCylinder(0.23 * s, 0.15 * s, stemH, 7);
     stem.translate(baseX, 0, baseZ);
     const stemMesh = new THREE.Mesh(stem, MAT.bananaStem());
@@ -80,8 +80,8 @@ export function createBanana(p: Partial<BananaParams> = {}): THREE.Group {
       const outer = leaves > 1 ? i / (leaves - 1) : 0;
       const tilt = 0.45 + outer * 0.65 + rng.range(-0.08, 0.08);
       const droop = 0.55 + outer * 0.5 + rng.range(-0.1, 0.1);
-      const len = h * rng.range(0.58, 0.78);
-      const width = len * rng.range(0.3, 0.38);
+      const len = h * rng.range(0.65, 0.85);
+      const width = len * rng.range(0.34, 0.44);
       const leaf = bananaLeafGeometry(len, width, Math.max(0.2, droop));
       leaf.rotateX(tilt);
       leaf.rotateY(yaw);

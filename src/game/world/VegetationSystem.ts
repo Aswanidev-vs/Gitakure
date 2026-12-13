@@ -225,7 +225,7 @@ export class VegetationSystem {
     // 11. KERALA BANANA MATS at the homesteads and moist field margins.
     // Homestead mats ring each house pad; probe outward until dry ground is
     // found (the river's 7 m half-width swallows several fixed guesses).
-    const placeBanana = (x: number, z: number, hMin = 2.3, hMax = 4.3): boolean => {
+    const placeBanana = (x: number, z: number, hMin = 2.8, hMax = 5.2): boolean => {
       const y = this.terrain.heightAt(x, z);
       if (y <= -0.1 || this.inWater(x, z) || this.inHousePad(x, z)) return false;
       if (this.terrain.roadWeightAt(x, z) < 0.45) return false;
@@ -246,7 +246,7 @@ export class VegetationSystem {
         const x = pad.x + Math.cos(a) * (pad.rx + rng.range(0.8, 2.8));
         const z = pad.z + Math.sin(a) * (pad.rz + rng.range(0.8, 2.8));
         // First plant of the mat is the tall mother; the second stays low.
-        const ok = placed === 0 ? placeBanana(x, z, 3.2, 4.4) : placeBanana(x, z, 2.2, 3.0);
+        const ok = placed === 0 ? placeBanana(x, z, 4.0, 5.2) : placeBanana(x, z, 2.8, 3.6);
         if (ok) placed += 1;
       }
     }
@@ -259,7 +259,7 @@ export class VegetationSystem {
       if (this.terrain.roadWeightAt(p.x, p.z) < 0.5) continue;
       if (p.z < 10) continue; // keep the north village street Japanese in feel
       const t = rng.next();
-      const h = 2.3 + 2.0 * t * t;
+      const h = 2.8 + 2.4 * t * t;
       const plant = createBanana({ height: h, seed: (p.x * 5 + p.z) | 0 });
       plant.position.set(p.x, p.y, p.z);
       plant.rotation.y = rng.range(0, Math.PI * 2);
