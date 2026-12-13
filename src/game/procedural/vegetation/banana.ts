@@ -59,7 +59,8 @@ export function createBanana(p: Partial<BananaParams> = {}): THREE.Group {
 
   const buildShoot = (baseX: number, baseZ: number, h: number, leaves: number): void => {
     const s = h / 3;
-    const stemH = h * 0.52;
+    // Stem fraction varies per shoot so neighbouring plants don't share a silhouette.
+    const stemH = h * rng.range(0.46, 0.6);
     const stem = taperedCylinder(0.23 * s, 0.15 * s, stemH, 7);
     stem.translate(baseX, 0, baseZ);
     const stemMesh = new THREE.Mesh(stem, MAT.bananaStem());
@@ -97,7 +98,7 @@ export function createBanana(p: Partial<BananaParams> = {}): THREE.Group {
   for (let i = 0; i < params.suckers; i++) {
     const a = rng.range(0, Math.PI * 2);
     const r = rng.range(0.32, 0.5);
-    buildShoot(Math.cos(a) * r, Math.sin(a) * r, params.height * rng.range(0.5, 0.7), 5);
+    buildShoot(Math.cos(a) * r, Math.sin(a) * r, params.height * rng.range(0.38, 0.72), 5);
   }
 
   // Fruit bunch: a small hand of bananas hanging off the crown.

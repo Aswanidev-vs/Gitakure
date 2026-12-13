@@ -225,11 +225,13 @@ export class VegetationSystem {
     // 11. KERALA BANANA MATS at the homesteads and moist field margins.
     // Homestead mats ring each house pad; probe outward until dry ground is
     // found (the river's 7 m half-width swallows several fixed guesses).
-    const placeBanana = (x: number, z: number): boolean => {
+    const placeBanana = (x: number, z: number, hMin = 2.3, hMax = 4.3): boolean => {
       const y = this.terrain.heightAt(x, z);
       if (y <= -0.1 || this.inWater(x, z) || this.inHousePad(x, z)) return false;
       if (this.terrain.roadWeightAt(x, z) < 0.45) return false;
-      const h = rng.range(2.6, 3.4);
+      // Skewed short: most plants stay low, a few shoot tall (t² of uniform).
+      const t = rng.next();
+      const h = hMin + (hMax - hMin) * t * t;
       const plant = createBanana({ height: h, seed: (x * 11 + z) | 0 });
       plant.position.set(x, y, z);
       plant.rotation.y = rng.range(0, Math.PI * 2);
@@ -243,7 +245,9 @@ export class VegetationSystem {
         const a = rng.range(0, Math.PI * 2);
         const x = pad.x + Math.cos(a) * (pad.rx + rng.range(0.8, 2.8));
         const z = pad.z + Math.sin(a) * (pad.rz + rng.range(0.8, 2.8));
-        if (placeBanana(x, z)) placed += 1;
+        // First plant of the mat is the tall mother; the second stays low.
+        const ok = placed === 0 ? placeBanana(x, z, 3.2, 4.4) : placeBanana(x, z, 2.2, 3.0);
+        if (ok) placed += 1;
       }
     }
     for (const spot of [{ x: -8, z: 26 }, { x: -10.5, z: 30 }, { x: 20, z: 22 }]) {
@@ -254,7 +258,8 @@ export class VegetationSystem {
       if (p.y <= -0.1 || this.inWater(p.x, p.z) || this.inHousePad(p.x, p.z)) continue;
       if (this.terrain.roadWeightAt(p.x, p.z) < 0.5) continue;
       if (p.z < 10) continue; // keep the north village street Japanese in feel
-      const h = rng.range(2.4, 3.2);
+      const t = rng.next();
+      const h = 2.3 + 2.0 * t * t;
       const plant = createBanana({ height: h, seed: (p.x * 5 + p.z) | 0 });
       plant.position.set(p.x, p.y, p.z);
       plant.rotation.y = rng.range(0, Math.PI * 2);
