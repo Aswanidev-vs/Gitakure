@@ -129,4 +129,9 @@ export class InventorySystem {
       Object.entries(saved).filter(([id, count]) => ITEM_DEFS[id] && Number.isFinite(count) && count > 0),
     );
   }
+
+  /** Back to the traveller's starting kit (New Journey on a built world). */
+  reset(): void {
+    this.counts = new Map(Object.entries(STARTING_COUNTS));
+  }
 }

@@ -174,22 +174,30 @@ async function startGame(fresh: boolean) {
   starting.value = true;
   try {
     if (fresh) {
-      // Keep the old save in memory: a failed rebuild must not destroy the
-      // journey. The fresh state has to be on disk before the new Game starts,
-      // because Game.start() loads its state from Dexie.
+      // Keep the old save in memory: a failed reset must not destroy the
+      // journey. The running menu Game is reused — resetJourney() resets
+      // journey state and persists the fresh save itself, so Begin no
+      // longer pays for a second full world build.
       const backup = await gameStateRepo.load();
-      await gameStateRepo.save(
-        { position: [0, 0, 0], rotation: 0 },
-        { time: 0.25, day: 1, season: 'spring', weather: 'clear' },
-      );
       try {
-        game.value?.dispose();
-        game.value = null;
-        if (container.value) {
-          const nextGame = new Game(container.value, plainSettings(settings));
-          game.value = nextGame;
-          await nextGame.start();
+        if (game.value?.isRunning) {
+          game.value.resetJourney();
           applyCharacterModel();
+        } else {
+          // No built world to reuse: write the fresh row first (Game.start
+          // loads from Dexie), then build as before.
+          await gameStateRepo.save(
+            { position: [0, 0, 0], rotation: 0 },
+            { time: 0.25, day: 1, season: 'spring', weather: 'clear' },
+          );
+          game.value?.dispose();
+          game.value = null;
+          if (container.value) {
+            const nextGame = new Game(container.value, plainSettings(settings));
+            game.value = nextGame;
+            await nextGame.start();
+            applyCharacterModel();
+          }
         }
       } catch (err) {
         game.value?.dispose();
@@ -203,6 +211,13 @@ async function startGame(fresh: boolean) {
             backup.discoveredLandmarks,
             backup.gameplay,
           );
+        }
+        // Rebuild from the restored backup so the old journey still opens.
+        if (container.value) {
+          const g = new Game(container.value, plainSettings(settings));
+          game.value = g;
+          await g.start().catch(() => {});
+          if (game.value) applyCharacterModel();
         }
         throw err;
       }

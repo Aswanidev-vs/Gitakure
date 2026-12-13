@@ -159,6 +159,17 @@ export class WorldManager {
     this.plantedBeds.set(id, group);
   }
 
+  /** Remove every planted bed (New Journey: the beds were never sown). */
+  clearPlantedBeds(): void {
+    for (const bed of this.plantedBeds.values()) {
+      bed.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.geometry?.dispose();
+      });
+      bed.removeFromParent();
+    }
+    this.plantedBeds.clear();
+  }
+
   /** Expanding ring on whichever water body is nearest the event. */
   addWaterRipple(x: number, z: number, strength = 1): void {
     this.water.addRipple(x, z, strength);

@@ -98,6 +98,20 @@ describe('GameDirector first-day loop', () => {
     expect(director.currentGoal?.id).toBe('cat-fish');
   });
 
+  it('reset returns to the first morning (New Journey on a built world)', () => {
+    const director = new GameDirector();
+    director.reportAction('talk', { villagerId: 'Devan' });
+    collectSeed(director);
+    director.reportAction('deliver', { villagerId: 'Devan', item: 'seed_rice' });
+
+    director.reset();
+    expect(director.currentGoal).toMatchObject({ id: 'devan-seed', progress: 0, status: 'active' });
+    expect(director.state().worldChanges).toHaveLength(0);
+    expect(director.state().daySummary).toBeNull();
+    expect(director.serialize().talkedToDevan).toBe(false);
+    expect(director.serialize().bedsSeen).toBe(false);
+  });
+
   it('round-trips through a save without losing the world change', () => {
     const director = new GameDirector();
     director.reportAction('talk', { villagerId: 'Devan' });

@@ -437,6 +437,80 @@ export class Game {
     }
   }
 
+  /**
+   * Begin a new journey on the already-built world. The valley, villagers and
+   * stations stay exactly as they are; only journey state resets — pack,
+   * relationships, discoveries, vitals, clock, director, gameplay modules
+   * (disposed and freshly registered) and any world changes. This replaces
+   * the old dispose-and-rebuild-twice flow, so Begin is near-instant.
+   * Persists the fresh state before returning; throws leave the caller to
+   * restore the backed-up save and rebuild.
+   */
+  resetJourney(): void {
+    if (this.disposed || !this.running) throw new Error('resetJourney requires a running game');
+
+    // Fresh gameplay modules on the same scene/context.
+    this.playRuntime.dispose();
+    this.director.reset();
+    this.playRuntime = new GameplayRuntime({
+      stats: this.stats,
+      clock: () => this.clock(),
+      director: this.director,
+    });
+    this.pendingGameplay = null;
+    this.spouseRelocatedTo = null;
+
+    this.inventory.reset();
+    this.friendships.reset();
+    this.stats.sleep();
+    this.discoveredLandmarks.clear();
+    this.npcTalkDay.clear();
+    this.marketStock = 2;
+    this.campfireSat = false;
+
+    // World changes belong to the old journey: beds are un-sown again.
+    this.worldManager.clearPlantedBeds();
+    this.interactions?.setEnabled('devan-beds', false);
+    this.interactions?.setEnabled('market', true);
+
+    // Clock and seasons back to the first morning.
+    this.world = { time: MORNING_TIME, day: 1, season: 'spring', weather: 'clear', seasonElapsed: 0 };
+    this.timeSystem.day = 1;
+    this.timeSystem.setTime(MORNING_TIME);
+    this.resumeTime = MORNING_TIME;
+    this.resumeDay = 1;
+    this.lastKnownDay = 1;
+    this.seasonSystem.restore('spring', 0);
+    this.weatherSystem.setWeather('clear');
+
+    // The traveller stands at the overlook again, on foot.
+    const start = this.worldManager.benchPosition;
+    this.playerState = {
+      position: [start.x + 2, this.worldManager.heightAt(start.x + 2, start.z + 2), start.z + 2],
+      rotation: 0,
+    };
+    if (this.boating && this.boat) {
+      this.boating = false;
+      this.boat.dismount();
+      this.interactions?.setLabel('canoe', 'Board the canoe');
+    }
+    this.movement?.setSitting(false);
+    if (this.player) {
+      this.player.group.position.set(...this.playerState.position);
+      this.player.stand();
+      this.player.setAnim('idle');
+      this.player.setFacing(0);
+    }
+
+    this.registerGameplay();
+    this.setMenuMode(false);
+    this.applyTimeOfDay(MORNING_TIME, true);
+    this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+    this.emitNotes();
+    this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
+    this.saveNow();
+  }
+
   /** Register a page worth remembering; discovery flips it to found. */
   private note(id: string, title: string, detail: string): void {
     if (!this.noteCatalog.has(id)) this.noteCatalog.set(id, { title, detail });

@@ -84,6 +84,19 @@ export class GameDirector {
     this.activate('devan-seed');
   }
 
+  /** Back to the first morning (New Journey on a built world). */
+  reset(): void {
+    this.day = 1;
+    this.talkedToDevan = false;
+    this.gatheredSeed = 0;
+    this.bedsSeen = false;
+    this.recentAction = null;
+    this.daySummary = null;
+    this.unlocks.clear();
+    this.worldChanges.clear();
+    this.activate('devan-seed');
+  }
+
   private activate(id: string): void {
     const def = GOALS[id];
     if (!def) {

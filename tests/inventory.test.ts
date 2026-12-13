@@ -13,6 +13,15 @@ describe('InventorySystem', () => {
     expect(inv.remove('stone', 999)).toBe(false);
   });
 
+  it('reset restores the traveller\'s starting kit', () => {
+    const inv = new InventorySystem();
+    inv.load({ flower: 99 });
+    inv.reset();
+    expect(inv.count('flower')).toBe(2);
+    expect(inv.count('seed_rice')).toBe(3);
+    expect(inv.has('fishing_rod')).toBe(true);
+  });
+
   it('lists only carried items with their definitions', () => {
     const inv = new InventorySystem();
     inv.load({ flower: 4, unknown: 9 });

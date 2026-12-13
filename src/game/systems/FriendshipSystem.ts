@@ -49,4 +49,9 @@ export class FriendshipSystem {
     if (!saved) return;
     this.points = new Map(Object.entries(saved).filter(([, v]) => Number.isFinite(v) && v >= 0));
   }
+
+  /** Forget every relationship (New Journey on a built world). */
+  reset(): void {
+    this.points.clear();
+  }
 }

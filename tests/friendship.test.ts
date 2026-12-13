@@ -25,6 +25,14 @@ describe('FriendshipSystem', () => {
     expect(f.gift('Aoi', 'book')).toBe(false);
   });
 
+  it('reset forgets every relationship', () => {
+    const f = new FriendshipSystem();
+    f.gift('Haru', 'orange', 30);
+    f.reset();
+    expect(f.pointsWith('Haru')).toBe(0);
+    expect(f.level('Haru')).toBe('stranger');
+  });
+
   it('round-trips through serialization', () => {
     const f = new FriendshipSystem();
     f.gift('Haru', 'orange');
