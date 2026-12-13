@@ -1110,6 +1110,38 @@ export class Game {
     }
   }
 
+  private rainRippleTimer = 0;
+  private wetGroundMats: Array<{ mat: THREE.MeshStandardMaterial; dry: number; wet: number }> | null = null;
+
+  /**
+   * Weather you can see on the ground, not just in the fog counter: rain
+   * stipples the river with ripples near the player, and the land itself
+   * darkens into a wet sheen (roughness eased, so colour systems elsewhere
+   * are untouched).
+   */
+  private updateRainGround(dt: number): void {
+    const weather = this.weatherSystem.current;
+    const raining = weather === 'lightRain' || weather === 'heavyRain';
+    if (!this.wetGroundMats) {
+      this.wetGroundMats = [
+        { mat: this.worldManager.terrain.mesh.material as THREE.MeshStandardMaterial, dry: 0.95, wet: 0.55 },
+        { mat: this.worldManager.wilderness.groundMaterial, dry: 0.98, wet: 0.6 },
+      ];
+    }
+    const k = Math.min(1, dt * 0.8);
+    for (const g of this.wetGroundMats) {
+      const target = raining ? g.wet : g.dry;
+      g.mat.roughness += (target - g.mat.roughness) * k;
+    }
+    if (!raining || this.isMenuMode || !this.player) return;
+    this.rainRippleTimer -= dt;
+    if (this.rainRippleTimer > 0) return;
+    this.rainRippleTimer = weather === 'heavyRain' ? 0.07 : 0.16;
+    const rz = this.player.group.position.z + (Math.random() * 28 - 14);
+    const rx = this.worldManager.terrain.riverCenterAt(rz) + (Math.random() * 8 - 4);
+    this.worldManager.addWaterRipple(rx, rz, 0.45);
+  }
+
   private registerGameplay(): void {
     this.playRuntime.attach(this.gameplayContext());
     // Order is the order they appear in the state snapshot, not a dependency
@@ -1345,6 +1377,7 @@ export class Game {
     const camPos = this.camera.camera.position;
     this.weatherSystem.update(dt, camPos);
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
+    this.updateRainGround(dt);
 
     // Read villager blockers once per tick; both the player and the NPC pass
     // below use the same list.
