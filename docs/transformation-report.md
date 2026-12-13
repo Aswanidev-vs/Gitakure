@@ -44,21 +44,20 @@ Chromium browser flows.
 | Gate | Result |
 |---|---|
 | `bun run typecheck` | clean |
-| `bun run test` | 33 files, **348 tests pass** |
+| `bun run test` | 33 files, **375 tests pass** |
 | `bun run build` | succeeds |
 | Browser flows (Chromium) | full day loop; save/reload persistence; married-save family figures; collider probes (fence push-out, dock standing); loader overlay + disabled Begin; settings controls; clean boots, zero page errors |
-| Perf harness (`tools/perf/results-gameplay.json`) | ANGLE / AMD Radeon iGPU (hardware-accelerated), gameplay profile (entered via Begin, holding W through the village): **mean 74.5 fps, p99 16.8 ms, worst 58.3 ms, 1 frame >33 ms (0.1%)** over 15 s at 1280×720. Harness now waits for menu-button enablement before clicking (busy-gated buttons made the DOM click a no-op) and records `enteredVia`. Draw-call telemetry reads the final composer pass (known artifact), so it is not used as a draw-count measure. |
+| Perf harness (`tools/perf/results-gameplay.json`, `results-traverse.json`) | ANGLE / AMD Radeon iGPU (hardware-accelerated). Gameplay (entered via Begin, holding W through the village): **mean 74.5 fps, p99 16.8 ms, worst 58.3 ms, 1 frame >33 ms (0.1%)**. Traverse (teleported 400,400, settled, then walking): **mean 74.8 fps, worst 25.0 ms, 0 frames >33 ms**. Wilderness chunk builds are time-sliced at 6 ms/frame. Harness waits for menu-button enablement before clicking (busy-gated buttons made the DOM click a no-op) and records `enteredVia`. Draw-call telemetry reads the final composer pass (known artifact), so it is not used as a draw-count measure. |
 
 ## Remaining limitations (honest list)
 
-- Season length is day-based (3 days) but still timer-driven, not
-  calendar/event-driven; seasons have no crop or request effects yet.
-- Legacy `setAnim('sit')` still bypasses the animation state machine;
-  NPC faces remain static (`setExpression` wired for the player only).
-- Footsteps/crackle are procedural approximations; no location-based
-  ambience mixing or rain-on-ground splashes beyond river ripples.
+- Seasons affect crops, requests, ground and foliage, but remain
+  timer-driven (day-based), not calendar/event-driven.
+- A single wilderness chunk build can still exceed the 6 ms budget on
+  low-end hardware (the budget caps stacking, guarantee-first).
+- Audio tuning constants (river range, village hush, crackle density)
+  are judgement calls awaiting an ear-test pass; creek-aware water
+  audio is not wired at the callsite (main river only).
 - `gameplay` save blob remains untyped end-to-end (per-module guards).
 - New Journey reuses the world, but a first-ever boot still builds the
   valley behind the menu (now with progress + yields, not a freeze).
-- Perf numbers above are a 15 s forward-walk profile; longer traverses
-  (wilderness streaming over distance, night + rain) are not yet profiled.

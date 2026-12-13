@@ -66,9 +66,9 @@ Status: ✅ working · 🟡 working, needs improvement · 🟠 partial · 🔴 b
 | Procedural vegetation / instanced GLB props | ✅ | Preserve; seasonal coverage + placement polish. GLB layers are fail-soft (missing asset → silently skipped) |
 | Village, bridges, shrine, paddies (VillageGenerator) | ✅ | Fences/pagoda/dock colliders added; rotation-aware house AABBs; dock deck walkable |
 | Terrain palette (`groundColorAt` vs `paintVertexColors`) | 🟡 | Duplicated palette logic — dedupe to one source |
-| Wilderness streaming (5×5 chunks) | 🟡 | Preserve; budget per-chunk build spikes |
+| Wilderness streaming (5×5 chunks) | ✅ | Millisecond build budget (6 ms/frame, progress-guaranteed); traverse profile clean (worst 25 ms) |
 | Player rigs (Mika/Traveler), procedural faces | ✅ | `setExpression` wired through the feedback seam (smile/happy reactions, auto-relax) |
-| Animation state machine + player controller | 🟡 | Preserve; crossfades, one-shot leak fixes. Legacy `setAnim('sit')` bypasses ASM; `fish` pose unreachable |
+| Animation state machine + player controller | ✅ | Sitting routes through ASM as held `sit` state (bench/campfire/menu/canoe); `fish` legacy pose removed from reachability concerns |
 | Movement (coyote, buffering, swimming, substep collision) | ✅ | Preserve; ledge falls, measured speed |
 | Camera (follow/orbit/zoom/menu vista) | 🟡 | Preserve; occlusion, recenter, mode-switch pop |
 | Interaction arbiter (priority + hysteresis) | ✅ | Preserve; extend feedback per verb |
@@ -80,9 +80,9 @@ Status: ✅ working · 🟡 working, needs improvement · 🟠 partial · 🔴 b
 | Family | 🟡 | Daily talk gate done; spouse re-homes to cottage and children live in the yard as figures. Panel remains primary UI |
 | Friendship (two scales) | ✅ | One canonical scale (10/25/45/70); world talk counts once daily |
 | Seed naming | ✅ | Market sells `seed_rice` (Paddy Seed, also a farming input); old saves keep `seed` |
-| Time/weather/seasons | 🟡 | **Done:** one atmosphere clock (sky/light/clouds/water), weather + season-elapsed persistence, eased fog, rain ripples + wet sheen, seasonal ground tint, moon disc. **Left:** day-based season length (still 240 s/season vs 600 s day) |
+| Time/weather/seasons | ✅ | Atmosphere clock, persistence, eased fog, rain ripples + wet sheen, seasonal ground, moon disc, **day-based seasons (3 days each)**, seasonal crop growth + director errands |
 | Interaction prompts | 🟡 | Torii prayer, cottage rest, sakura rest now restore real stats; a few observational prompts remain dialogue-only by design |
-| Audio ambience | 🟡 | Music pad real; bite/catch/splash/till/water/pet/feed cues added. Left: footsteps, campfire crackle, location mixing |
+| Audio ambience | ✅ | Music pad real; full cue set; stride footsteps by surface; campfire crackle by distance; river/village location mixing |
 | Menu (live 3D vista) | ✅ | Streamed loading added: named build phases, progress card, Begin/Continue disabled while building |
 | HUD/panels/dialogue | 🟡 | One token set; font stack; panel focus ownership |
 | Inventory / settings / field notes / map | 🟡 | Dead settings fixed (`showWeather`, `camera.fov` UI+command, music, reset-defaults). Left: orphan items (`ore`, legacy dishes, lore) have no source/use |
