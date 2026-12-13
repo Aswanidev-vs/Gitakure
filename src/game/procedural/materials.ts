@@ -80,6 +80,17 @@ export const MAT = {
   palmFrond: () => mat(0x3f8f5a),
   bamboo: () => mat(0x8fb34a),
   bambooNode: () => mat(0x6b8f3a),
+  // Banana (Kerala vazha): pale pseudostem, broad bright paddles, dry skirt.
+  bananaStem: () => mat(0x86a860, { roughness: 0.9 }),
+  bananaLeaf: () => mat(0x4da653),
+  bananaLeafLight: () => mat(0x74c25e),
+  bananaDry: () => mat(0xa8905a, { roughness: 1 }),
+  bananaFruit: () => mat(0xe8c93f, { roughness: 0.7 }),
+  // Momiji maple: layered vermilion-to-amber canopy, slight emissive so it
+  // glows backlit like the sakura set.
+  leafMaple: () => mat(0xc23b2a, { emissive: 0x2a0a08 }),
+  leafMapleLight: () => mat(0xe06a3a, { emissive: 0x331108 }),
+  leafMapleDeep: () => mat(0x9e2b25, { emissive: 0x1c0605 }),
 
   // Wood / bark
   bark: () => mat(0x7a5236, { roughness: 1, texture: 'woodPlank', bumpScale: 0.05 }),

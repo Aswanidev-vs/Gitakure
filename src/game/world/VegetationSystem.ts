@@ -6,6 +6,8 @@ import { createBamboo } from '@/game/procedural/vegetation/bamboo';
 import { createSakura } from '@/game/procedural/vegetation/sakura';
 import { createPine } from '@/game/procedural/vegetation/pine';
 import { createGhibliTree } from '@/game/procedural/vegetation/ghibliTree';
+import { createBanana } from '@/game/procedural/vegetation/banana';
+import { createMaple } from '@/game/procedural/vegetation/maple';
 import { createBush, createRock } from '@/game/procedural/props';
 import { MAT } from '@/game/procedural/materials';
 import { cone, transform, mergeColored, vertexColorMaterial, blob } from '@/game/procedural/geometry';
@@ -219,6 +221,75 @@ export class VegetationSystem {
 
     // 10. BUTTERFLIES drifting over the flower patches (daylight only).
     this.buildButterflies(rng);
+
+    // 11. KERALA BANANA MATS at the homesteads and moist field margins.
+    // Homestead mats ring each house pad; probe outward until dry ground is
+    // found (the river's 7 m half-width swallows several fixed guesses).
+    const placeBanana = (x: number, z: number): boolean => {
+      const y = this.terrain.heightAt(x, z);
+      if (y <= -0.1 || this.inWater(x, z) || this.inHousePad(x, z)) return false;
+      if (this.terrain.roadWeightAt(x, z) < 0.45) return false;
+      const h = rng.range(2.6, 3.4);
+      const plant = createBanana({ height: h, seed: (x * 11 + z) | 0 });
+      plant.position.set(x, y, z);
+      plant.rotation.y = rng.range(0, Math.PI * 2);
+      this.group.add(plant);
+      this.trunks.push({ x, z, radius: 0.3, top: y + h * 0.7 });
+      return true;
+    };
+    for (const pad of HOUSE_PADS) {
+      let placed = 0;
+      for (let attempt = 0; attempt < 16 && placed < 2; attempt++) {
+        const a = rng.range(0, Math.PI * 2);
+        const x = pad.x + Math.cos(a) * (pad.rx + rng.range(0.8, 2.8));
+        const z = pad.z + Math.sin(a) * (pad.rz + rng.range(0.8, 2.8));
+        if (placeBanana(x, z)) placed += 1;
+      }
+    }
+    for (const spot of [{ x: -8, z: 26 }, { x: -10.5, z: 30 }, { x: 20, z: 22 }]) {
+      placeBanana(spot.x, spot.z);
+    }
+    // One loose cluster in the southern fields beyond the pads.
+    for (const p of this.terrain.scatter(rng, 6, 14, 48, true)) {
+      if (p.y <= -0.1 || this.inWater(p.x, p.z) || this.inHousePad(p.x, p.z)) continue;
+      if (this.terrain.roadWeightAt(p.x, p.z) < 0.5) continue;
+      if (p.z < 10) continue; // keep the north village street Japanese in feel
+      const h = rng.range(2.4, 3.2);
+      const plant = createBanana({ height: h, seed: (p.x * 5 + p.z) | 0 });
+      plant.position.set(p.x, p.y, p.z);
+      plant.rotation.y = rng.range(0, Math.PI * 2);
+      this.group.add(plant);
+      this.trunks.push({ x: p.x, z: p.z, radius: 0.3, top: p.y + h * 0.7 });
+    }
+
+    // 12. JAPAN MOMIJI MAPLES flanking the torii approach, plus colour
+    // accents where the sakura grove turns north.
+    const mapleSpots: Array<{ x: number; z: number; h: number }> = [
+      { x: -16, z: -38, h: 4.8 },
+      { x: 3.2, z: -40.5, h: 4.4 },
+      { x: 5, z: -46, h: 5.2 },
+      { x: -16, z: -20, h: 4.6 },
+    ];
+    for (const spot of mapleSpots) {
+      const y = this.terrain.heightAt(spot.x, spot.z);
+      if (y <= -0.2 || this.inWater(spot.x, spot.z)) continue;
+      const tree = createMaple({ height: spot.h, seed: (spot.x * 17 + spot.z) | 0 });
+      tree.position.set(spot.x, y, spot.z);
+      tree.rotation.y = rng.range(0, Math.PI * 2);
+      this.group.add(tree);
+      this.trunks.push({ x: spot.x, z: spot.z, radius: 0.22, top: y + spot.h * 0.85 });
+    }
+    for (const p of this.terrain.scatter(rng, 16, 14, 52, true)) {
+      if (p.y <= 0 || this.inWater(p.x, p.z) || this.inHousePad(p.x, p.z)) continue;
+      if (this.terrain.roadWeightAt(p.x, p.z) < 0.55) continue;
+      if (p.z > 8) continue; // maples belong to the north/street side
+      const h = rng.range(3.8, 5.2);
+      const tree = createMaple({ height: h, seed: (p.x * 7 + p.z) | 0 });
+      tree.position.set(p.x, p.y, p.z);
+      tree.rotation.y = rng.range(0, Math.PI * 2);
+      this.group.add(tree);
+      this.trunks.push({ x: p.x, z: p.z, radius: 0.22, top: p.y + h * 0.85 });
+    }
 
     // §9: a tasteful handful of the shipped GLB props near roads/banks/foundations.
     await this.buildGlbScatter(rng);
