@@ -36,13 +36,17 @@ function setCharacter(model: 'female' | 'male') {
 function resetDefaults() {
   setQuality('medium');
   draft.camera.mode = 'thirdPerson';
-  draft.camera.followDistance = 7;
+  draft.camera.followDistance = 5;
+  draft.camera.fov = 50;
   draft.characterModel = 'female';
   draft.audio.master = 0.8;
   draft.audio.ambience = 0.7;
-  draft.audio.sfx = 0.6;
+  draft.audio.sfx = 0.8;
   draft.audio.music = false;
   draft.reducedMotion = false;
+  draft.showTime = true;
+  draft.showWeather = true;
+  draft.showFps = false;
 }
 
 function apply() {
@@ -50,6 +54,7 @@ function apply() {
   gameBridge.emit({ type: 'setAudio', settings: draft.audio });
   gameBridge.emit({ type: 'setCameraMode', mode: draft.camera.mode });
   gameBridge.emit({ type: 'setFollowDistance', distance: draft.camera.followDistance });
+  gameBridge.emit({ type: 'setFov', fov: draft.camera.fov });
   gameBridge.emit({ type: 'setReducedMotion', value: draft.reducedMotion });
   emit('change', plainSettings(draft));
   emit('close');
@@ -283,6 +288,14 @@ function apply() {
               </div>
             </div>
 
+            <div class="form-row">
+              <span class="row-label">Field of View</span>
+              <div class="slider-wrap">
+                <input v-model.number="draft.camera.fov" type="range" min="40" max="70" step="1" class="custom-slider" />
+                <span class="slider-val">{{ draft.camera.fov }}°</span>
+              </div>
+            </div>
+
             <div class="controls-guide">
               <h4 class="guide-title">Keyboard Shortcuts</h4>
               <ul class="guide-list">
@@ -315,6 +328,13 @@ function apply() {
               <span class="row-label">Always Show Time of Day</span>
               <label class="toggle-switch">
                 <input v-model="draft.showTime" type="checkbox" />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+            <div class="form-row">
+              <span class="row-label">Show Weather</span>
+              <label class="toggle-switch">
+                <input v-model="draft.showWeather" type="checkbox" />
                 <span class="switch-slider"></span>
               </label>
             </div>

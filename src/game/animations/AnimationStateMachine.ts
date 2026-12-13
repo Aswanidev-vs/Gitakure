@@ -17,6 +17,7 @@ export const ANIM_STATES = [
   'run',
   'jump',
   'swim',
+  'sit',
   'fish_cast',
   'fish_reel',
   'farm_till',
@@ -41,7 +42,12 @@ export const ONE_SHOT_STATES: readonly AnimState[] = [
   'cook',
 ];
 
-/** Held poses that loop for as long as the action is sustained. */
+/**
+ * Held poses that loop for as long as the action is sustained. `sit` is a held
+ * pose too but is deliberately not a one-shot: it is requested with `set` and
+ * stays until another state replaces it, so it never sets `busy` (and its clip,
+ * when bound, loops because it is absent from ONE_SHOT_STATES).
+ */
 const LOOPING_ONE_SHOTS: readonly AnimState[] = ['fish_reel', 'farm_till', 'farm_water', 'pet', 'cook'];
 
 const CLIP_ALIASES: Record<AnimState, readonly string[]> = {
@@ -50,6 +56,7 @@ const CLIP_ALIASES: Record<AnimState, readonly string[]> = {
   run: ['run', 'running', 'jog'],
   jump: ['jump', 'airborne', 'leap'],
   swim: ['swim', 'swimidle', 'swimming'],
+  sit: ['sit', 'sitting', 'seated'],
   fish_cast: ['fishcast', 'fishingcast', 'cast'],
   fish_reel: ['fishreel', 'fishingreel', 'reel', 'fishcatch'],
   farm_till: ['farmtill', 'till', 'farmplant', 'farmharvest', 'harvest'],

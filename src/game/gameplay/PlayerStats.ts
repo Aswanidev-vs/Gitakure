@@ -4,17 +4,23 @@ import type { PlayerStatsState } from '@/types/gameplay';
 // Deliberately slow-moving — this is a cozy game, so exertion should be a
 // gentle nudge toward resting, cooking or heading home, never a fail state.
 
-const MAX = 100;
-/** Stamina spent per second while sprinting. */
-const RUN_DRAIN = 7;
+const MAX_STAMINA = 130;
+/** Health keeps its original scale — only stamina was too low. */
+const MAX_HEALTH = 100;
+/** Stamina spent per second while sprinting. A full bar now lasts ~37s of running. */
+const RUN_DRAIN = 3.5;
 /** Stamina spent per second while swimming. */
-const SWIM_DRAIN = 4.5;
+const SWIM_DRAIN = 2.4;
 /** Passive recovery per second while walking. */
-const WALK_REGEN = 2.2;
+const WALK_REGEN = 4.5;
 /** Recovery per second while standing still. */
-const REST_REGEN = 6.5;
-/** Health lost per second once stamina is fully spent. */
-const EXHAUSTION_DAMAGE = 1.2;
+const REST_REGEN = 10;
+/** Health lost per second once stamina is fully spent — a gentle nudge, not a fail state. */
+const EXHAUSTION_DAMAGE = 0.5;
+/** Fraction of the bar below which the walk starts to slow. */
+const SLOW_THRESHOLD = 0.2;
+/** Slowest the walk gets when fully exhausted (was 0.55 — that felt punishing). */
+const MIN_SPEED_FACTOR = 0.7;
 /** Health recovered per second while sleeping. */
 const SLEEP_HEAL = 12;
 
@@ -27,10 +33,10 @@ export interface StatsFeed {
 }
 
 export class PlayerStats {
-  stamina = MAX;
-  maxStamina = MAX;
-  health = MAX;
-  maxHealth = MAX;
+  stamina = MAX_STAMINA;
+  maxStamina = MAX_STAMINA;
+  health = MAX_HEALTH;
+  maxHealth = MAX_HEALTH;
 
   get exhausted(): boolean {
     return this.stamina <= 1;
@@ -83,10 +89,11 @@ export class PlayerStats {
     else this.health = Math.min(this.maxHealth, this.health + 0.15 * dt);
   }
 
-  /** 0.4..1 multiplier: exhaustion slows the walk without stopping it. */
+  /** 0.7..1 multiplier: exhaustion slows the walk gently, never stopping it. */
   get speedFactor(): number {
-    if (this.stamina > 25) return 1;
-    return 0.55 + (this.stamina / 25) * 0.45;
+    const threshold = this.maxStamina * SLOW_THRESHOLD;
+    if (this.stamina >= threshold) return 1;
+    return MIN_SPEED_FACTOR + (this.stamina / threshold) * (1 - MIN_SPEED_FACTOR);
   }
 
   state(): PlayerStatsState {

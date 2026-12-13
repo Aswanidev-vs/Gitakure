@@ -493,10 +493,18 @@ export class FamilySystem implements GameplayModule {
   private talk(payload: unknown, ctx: GameplayContext): boolean {
     const name = nameOf(payload);
     if (!name || !this.isVillager(name, ctx)) return false;
-    ctx.friendship.gift(name, TALK_CREDIT_ITEM, TALK_POINTS);
     const record = this.affinityFor(name);
+    const today = ctx.clock().day;
+    // One real conversation a day: repeat clicks hear a kind refusal instead
+    // of farming points (lastTalkDay was recorded but never checked before).
+    if (record.lastTalkDay === today) {
+      this.line = `${name} smiles warmly. You have already spoken today — tomorrow there will be more to say.`;
+      ctx.refreshUi();
+      return true;
+    }
+    ctx.friendship.gift(name, TALK_CREDIT_ITEM, TALK_POINTS);
     record.talks += 1;
-    record.lastTalkDay = ctx.clock().day;
+    record.lastTalkDay = today;
     this.line = talkLine(name, record.talks);
     ctx.refreshUi();
     return true;

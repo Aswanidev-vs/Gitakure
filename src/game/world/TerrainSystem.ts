@@ -299,88 +299,17 @@ export class TerrainSystem {
   private paintVertexColors(geo: THREE.PlaneGeometry): void {
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
-
-    // Ghibli golden-hour palette (spec §1.1/§2): warm ochre road, olive grass.
-    const grassSun = new THREE.Color(0x6b8e3d);   // lit olive-emerald
-    const grassMid = new THREE.Color(0x587a30);   // meadow midtone
-    const grassShade = new THREE.Color(0x436129); // shaded olive
-    const pathDirt = new THREE.Color(0xc89d6c);   // compacted ochre center
-    const pathEdge = new THREE.Color(0x9e7850);   // worn path edge
-    const paddyShoot = new THREE.Color(0x79bc49); // bright rice paddy sprout green
-    const paddyMud = new THREE.Color(0x513d2b);   // dark terraced clay bund
-    const sand = new THREE.Color(0xd2bc91);       // golden river sand
-    const rock = new THREE.Color(0x7a766e);       // river-stone grey
-    const rockMoss = new THREE.Color(0x4e6338);   // moss tint on stone faces
-    const clearing = new THREE.Color(0x8a6842);   // campfire / bench packed earth
     const tmp = new THREE.Color();
 
+    // One palette, one sampler: the home mesh paints through the same
+    // groundColorAt the wilderness tiles use, so the two can never drift.
+    // (This used to re-implement the whole biome ladder with literal copies
+    // of GROUND_PALETTE — identical today, a divergence waiting to happen.)
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const h = pos.getY(i);
-      const slope = this.slopeAt(x, z);
-      const roadW = this.roadWeightAt(x, z);
-      const bankDist = Math.abs(x - this.riverCenterAt(z));
-      const clearingDist = Math.min(
-        Math.hypot(x - 6, z + 2),   // campfire clearing
-        Math.hypot(x - 8.5, z + 1), // bench overlook
-      );
-
-      if (h < -0.55) {
-        // Submerged riverbed
-        tmp.copy(sand).lerp(pathEdge, 0.3);
-      } else if (slope > 0.72) {
-        // Steep rocky bluffs, with moss creeping across some faces (§2.2).
-        const moss = clamp((fbm2(x * 0.11, z * 0.11, 2, this.opts.seed + 5) - 0.45) * 2, 0, 0.6);
-        tmp.copy(rock).lerp(rockMoss, moss);
-      } else if (clearingDist < 2.1) {
-        // Warm packed-earth clearing around the campfire and bench.
-        const edge = clearingDist / 2.1;
-        tmp.copy(clearing).lerp(pathDirt, (Math.sin(x * 2.4 + z * 1.7) + 1) * 0.18);
-        if (edge > 0.7) tmp.lerp(grassMid, (edge - 0.7) / 0.3);
-      } else if (roadW < 0.85) {
-        // 4.5–6m winding dirt road: ochre center fading through a worn edge
-        // into grass. roadW is 0 on dirt and 1 in grass (spec §8.2).
-        const centerMix = clamp(this.roadDistanceAt(x, z) / 3.4, 0, 1);
-        tmp.copy(pathDirt).lerp(pathEdge, centerMix * 0.85);
-        if (roadW > 0) tmp.lerp(grassMid, roadW);
-      } else if (x < -10 && x > -54 && z > -15 && z < 45 && h > -0.55 && h < 6.5) {
-        // Rice terrace area: step floors are bright green, rims are darker mud.
-        // Normalise the modulo: h is often negative on the terraces, and JS %
-        // would return a negative fraction that never reads as a step floor.
-        const stepFrac = (((h % 0.85) + 0.85) % 0.85) / 0.85;
-        if (stepFrac < 0.2 || stepFrac > 0.85) {
-          tmp.copy(paddyMud);
-        } else {
-          tmp.copy(paddyShoot);
-        }
-      } else if (bankDist < this.opts.riverHalfWidth + 0.25 && h < 0.05) {
-        // Narrow golden shoreline right at the water's edge.
-        tmp.copy(sand);
-      } else if (bankDist < this.opts.riverHalfWidth + 1.2) {
-        // Riverbank loam just behind the sand.
-        tmp.copy(grassMid).lerp(pathDirt, 0.18);
-      } else {
-        // Biome-aware ground: groves read slightly cooler/deeper, terraces
-        // keep their bright step floors (spec §2/§8.2).
-        const n = fbm2(x * 0.08, z * 0.08, 2, this.opts.seed);
-        const biome = this.biomeAt(x, z);
-        if (n > 0.6) {
-          tmp.copy(grassSun);
-        } else if (n < 0.4) {
-          tmp.copy(grassShade);
-        } else {
-          tmp.copy(grassMid);
-        }
-        if (biome === 'grove') tmp.lerp(grassShade, 0.35);
-        else if (biome === 'terrace') tmp.lerp(paddyShoot, 0.18);
-      }
-
-      // Micro-contrast variation for painterly feel
-      const v = 0.94 + ((Math.sin(x * 12.3 + z * 7.1) + 1) * 0.05);
-      colors[i * 3] = tmp.r * v;
-      colors[i * 3 + 1] = tmp.g * v;
-      colors[i * 3 + 2] = tmp.b * v;
+      this.groundColorAt(pos.getX(i), pos.getZ(i), pos.getY(i), tmp);
+      colors[i * 3] = tmp.r;
+      colors[i * 3 + 1] = tmp.g;
+      colors[i * 3 + 2] = tmp.b;
     }
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   }

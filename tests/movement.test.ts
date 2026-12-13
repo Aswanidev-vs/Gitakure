@@ -164,6 +164,80 @@ describe('MovementSystem jump wiring', () => {
     expect(rise).toBeGreaterThan(0.2);
   });
 
+  it('falls off a bridge edge instead of snapping down, and coyote jump still fires', () => {
+    const { handlers, win } = stubWindow();
+    const scope = globalThis as unknown as { window?: unknown };
+    const previous = scope.window;
+    scope.window = win;
+    try {
+      const terrain = new TerrainSystem({ segments: 64 });
+      const movement = new MovementSystem(terrain);
+      movement.enable();
+      movement.addWalkableArch({
+        x: 18, z: -2, halfLen: 3.25, halfWidth: 1.3, rotY: 0, baseY: 0.45, arch: 0.85,
+      });
+      // Standing on the deck near its east edge (still within the arch margin).
+      const edgeX = 18 + 3.25 + 0.8;
+      const position = new THREE.Vector3(edgeX, movement.surfaceHeightAt(edgeX, -2), -2);
+      const deckEdgeY = position.y;
+      movement.setVirtualInput(1, 0, false); // +x with yaw 0
+
+      let fell = false;
+      for (let i = 0; i < 60 && !movement.isAirborne; i++) movement.update(1 / 60, position, 0);
+      fell = movement.isAirborne;
+      expect(fell).toBe(true);
+      // The fall starts at deck height (ballistic offset), not snapped to the bed.
+      expect(position.y).toBeGreaterThan(deckEdgeY - 0.35);
+      const yAtFallStart = position.y;
+
+      // Coyote window: a jump press right after leaving the edge still launches.
+      movement.requestJump();
+      movement.update(1 / 60, position, 0);
+      expect(position.y).toBeGreaterThan(yAtFallStart - 0.05);
+
+      movement.disable();
+      terrain.dispose();
+    } finally {
+      scope.window = previous;
+    }
+  });
+
+  it('ignores Space while input is suppressed (panel/pause owns the keyboard)', () => {
+    const { handlers, win } = stubWindow();
+    const scope = globalThis as unknown as { window?: unknown };
+    const previous = scope.window;
+    scope.window = win;
+    try {
+      const terrain = new TerrainSystem({ segments: 12 });
+      const movement = new MovementSystem(terrain);
+      movement.enable();
+      const position = new THREE.Vector3(0, terrain.heightAt(0, 0), 0);
+      const groundY = position.y;
+
+      // Suppressed: Space must not arm a launch that fires when the UI closes.
+      movement.setInputSuppressed(true);
+      press(handlers, 'Space');
+      movement.requestJump(); // bridge/touch path obeys the same guard
+      for (let i = 0; i < 8; i++) movement.update(1 / 60, position, 0);
+      expect(movement.isAirborne).toBe(false);
+      expect(position.y).toBeCloseTo(groundY, 5);
+
+      // Unsuppressed: the same press jumps again.
+      movement.setInputSuppressed(false);
+      press(handlers, 'Space');
+      expect(movement.isAirborne).toBe(true);
+
+      // Suppressing mid-flight drops the armed jump instead of landing late.
+      movement.setInputSuppressed(true);
+      expect(movement.isAirborne).toBe(false);
+
+      movement.disable();
+      terrain.dispose();
+    } finally {
+      scope.window = previous;
+    }
+  });
+
   it('drops a queued jump when the loop pauses mid-air', () => {
     const { handlers, win } = stubWindow();
     const scope = globalThis as unknown as { window?: unknown };
@@ -263,6 +337,23 @@ describe('coyote time and jump buffering', () => {
     expect(groundY).toBeLessThan(-0.3); // eastern creek carved cleanly below water
     expect(centerDeckY).toBeGreaterThan(groundY + 1.5);
     expect(centerDeckY).toBeCloseTo(0.45 + 0.85 + 0.16, 2);
+    terrain.dispose();
+  });
+
+  it('does not lift an actor already under the bridge onto its deck', () => {
+    const terrain = new TerrainSystem({ segments: 64 });
+    const movement = new MovementSystem(terrain);
+    movement.addWalkableArch({
+      x: 18, z: -2, halfLen: 3.25, halfWidth: 1.3, rotY: 0, baseY: 0.45, arch: 0.85,
+    });
+    const groundY = terrain.heightAt(18, -2);
+    // Feet in the creek, far below deck reach: stays on the streambed.
+    expect(movement.surfaceHeightAt(18, -2, groundY)).toBe(groundY);
+    // Feet near the deck (stepping on from the bank): deck applies.
+    const deckY = movement.surfaceHeightAt(18, -2, 0.45);
+    expect(deckY).toBeCloseTo(0.45 + 0.85 + 0.16, 2);
+    // No feet reference: ungated (legacy callers keep old behavior).
+    expect(movement.surfaceHeightAt(18, -2)).toBeCloseTo(deckY, 2);
     terrain.dispose();
   });
 

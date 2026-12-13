@@ -51,6 +51,10 @@ const dialogueText = ref('');
 
 const started = ref(false);
 const starting = ref(false);
+/** Named build progress from the engine (terrain → village → ready). */
+const buildProgress = ref<{ phase: string; fraction: number } | null>(null);
+const bootReady = ref(false);
+const menuBusy = computed(() => !bootReady.value || starting.value);
 const hasSave = ref(false);
 const gameError = ref<string | null>(null);
 
@@ -76,6 +80,13 @@ const offDialogue = gameBridge.on('dialogue', (e) => {
 });
 const offPlayState = gameBridge.on('playState', (e) => {
   gameplay.set(e.state);
+});
+const offBuildProgress = gameBridge.on('buildProgress', (e) => {
+  buildProgress.value = { phase: e.phase, fraction: e.fraction };
+});
+const offReady = gameBridge.on('ready', () => {
+  bootReady.value = true;
+  buildProgress.value = null;
 });
 
 const vitals = computed(() => gameplay.state.stats);
@@ -163,22 +174,30 @@ async function startGame(fresh: boolean) {
   starting.value = true;
   try {
     if (fresh) {
-      // Keep the old save in memory: a failed rebuild must not destroy the
-      // journey. The fresh state has to be on disk before the new Game starts,
-      // because Game.start() loads its state from Dexie.
+      // Keep the old save in memory: a failed reset must not destroy the
+      // journey. The running menu Game is reused — resetJourney() resets
+      // journey state and persists the fresh save itself, so Begin no
+      // longer pays for a second full world build.
       const backup = await gameStateRepo.load();
-      await gameStateRepo.save(
-        { position: [0, 0, 0], rotation: 0 },
-        { time: 0.25, day: 1, season: 'spring', weather: 'clear' },
-      );
       try {
-        game.value?.dispose();
-        game.value = null;
-        if (container.value) {
-          const nextGame = new Game(container.value, plainSettings(settings));
-          game.value = nextGame;
-          await nextGame.start();
+        if (game.value?.isRunning) {
+          game.value.resetJourney();
           applyCharacterModel();
+        } else {
+          // No built world to reuse: write the fresh row first (Game.start
+          // loads from Dexie), then build as before.
+          await gameStateRepo.save(
+            { position: [0, 0, 0], rotation: 0 },
+            { time: 0.25, day: 1, season: 'spring', weather: 'clear' },
+          );
+          game.value?.dispose();
+          game.value = null;
+          if (container.value) {
+            const nextGame = new Game(container.value, plainSettings(settings));
+            game.value = nextGame;
+            await nextGame.start();
+            applyCharacterModel();
+          }
         }
       } catch (err) {
         game.value?.dispose();
@@ -192,6 +211,13 @@ async function startGame(fresh: boolean) {
             backup.discoveredLandmarks,
             backup.gameplay,
           );
+        }
+        // Rebuild from the restored backup so the old journey still opens.
+        if (container.value) {
+          const g = new Game(container.value, plainSettings(settings));
+          game.value = g;
+          await g.start().catch(() => {});
+          if (game.value) applyCharacterModel();
         }
         throw err;
       }
@@ -316,6 +342,8 @@ onBeforeUnmount(() => {
   offNotes();
   offDialogue();
   offPlayState();
+  offBuildProgress();
+  offReady();
   game.value?.dispose();
 });
 </script>
@@ -332,11 +360,19 @@ onBeforeUnmount(() => {
     <MainMenu
       v-if="!started"
       :has-save="hasSave"
+      :busy="menuBusy"
       @continue="startGame(false)"
       @new-journey="startGame(true)"
       @settings="showSettings = true"
       @github="startGame(false)"
     />
+
+    <div v-if="buildProgress && !started" class="build-progress" role="status" aria-label="Loading the valley">
+      <p class="build-phase">{{ buildProgress.phase }}…</p>
+      <div class="build-track" aria-hidden="true">
+        <div class="build-fill" :style="{ transform: `scaleX(${buildProgress.fraction})` }"></div>
+      </div>
+    </div>
 
     <GameplayHUD
       v-if="started"
@@ -347,6 +383,7 @@ onBeforeUnmount(() => {
       :fps="fps"
       :show-time="settings.showTime"
       :show-fps="settings.showFps"
+      :show-weather="settings.showWeather"
       :paused="paused && !showSettings && !showInventory && !showMap && !dialogueOpen"
       :stamina="vitals.stamina"
       :max-stamina="vitals.maxStamina"
@@ -448,4 +485,40 @@ onBeforeUnmount(() => {
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
 }
 .game-error span { color: #d8d2bd; }
+.build-progress {
+  position: absolute;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  width: min(340px, calc(100% - 48px));
+  padding: 12px 16px;
+  border: 1px solid #dfcfb8;
+  border-radius: 8px;
+  background: rgba(246, 238, 226, 0.95);
+  color: #2b211a;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3);
+}
+.build-phase {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+}
+.build-track {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(43, 33, 26, 0.15);
+  overflow: hidden;
+}
+.build-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  background: #d6923e;
+  transform-origin: left center;
+  transition: transform 240ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .build-fill { transition: none; }
+}
 </style>

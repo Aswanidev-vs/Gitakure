@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { box, taperedCylinder, blob, cone } from '@/game/procedural/geometry';
 import { Rng } from '@/utils/rng';
-import { createAnimeFaceTexture, createFaceCap } from './CharacterFactory';
+import { createAnimeFaceTexture, createFaceCap, type CharacterExpression } from './CharacterFactory';
 import { createContactShadow } from './contactShadow';
 import { TOON_GRADIENT_MAP } from '@/game/procedural/materials';
 import type { CollisionResolver, CylinderCollider } from '@/game/systems/MovementSystem';
@@ -47,6 +47,8 @@ export interface NPCParams {
   schedule?: NPCScheduleEntry[];
 }
 
+export type NPCSchedule = NPCScheduleEntry[];
+
 /**
  * Peaceful Villager NPCs matching the 5 designs in Image 4.
  * Features custom procedural attire, hair, accessories (hats, beards, tools),
@@ -74,6 +76,11 @@ export class NPC {
   };
   private rng: Rng;
   private isTalking = false;
+  /** Live face redraw from the canvas texture; null until the rig is built. */
+  private faceUpdate: ((expr: CharacterExpression) => void) | null = null;
+  private baseExpression: CharacterExpression = 'smile';
+  /** Seconds until a reaction expression relaxes back to the base face. */
+  private expressionLeft = 0;
   private schedule: NPCScheduleEntry[] = [];
   private scheduledPos: THREE.Vector3 | null = null;
   private readonly nextPosition = new THREE.Vector3();
@@ -123,11 +130,14 @@ export class NPC {
     // floating off the head from behind like a billboard).
     part(head, blob(0.26, 1, 12), skinMat);
     const isFemaleRole = role === 'elder-woman' || role === 'maiden';
-    const { texture: faceTex } = createAnimeFaceTexture(
+    const baseExpr: CharacterExpression = role === 'maiden' ? 'happy' : 'smile';
+    const { texture: faceTex, updateExpression } = createAnimeFaceTexture(
       isFemaleRole ? 'female' : 'male',
-      role === 'maiden' ? 'happy' : 'smile',
+      baseExpr,
       '#fce4c8',
     );
+    this.faceUpdate = updateExpression;
+    this.baseExpression = baseExpr;
     const face = new THREE.Mesh(createFaceCap(0.266), new THREE.MeshToonMaterial({ map: faceTex }));
     face.castShadow = true;
     head.add(face);
@@ -351,6 +361,19 @@ export class NPC {
     return this.body;
   }
 
+  /**
+   * Move house: a married villager's days re-centre on the cottage instead of
+   * their old post. The figure walks there through the normal schedule logic.
+   */
+  relocate(home: THREE.Vector3, schedule: NPCScheduleEntry[]): void {
+    this.home.copy(home);
+    this.target.copy(home);
+    this.schedule = [...schedule].sort((a, b) => a.start - b.start);
+    this.scheduledX = Number.NaN;
+    this.scheduledZ = Number.NaN;
+    this.scheduledPos = null;
+  }
+
   /** Pick the scheduled waypoint for a world time fraction (0..1). */
   setWorldTime(t: number): void {
     if (this.schedule.length === 0) return;
@@ -363,10 +386,17 @@ export class NPC {
     this.waitTimer = 0;
   }
 
+  /** Flash a reaction expression; relaxes back to the role's base face. */
+  setExpression(expr: CharacterExpression, seconds = 2.5): void {
+    this.faceUpdate?.(expr);
+    this.expressionLeft = seconds;
+  }
+
   /**
    * Turns to face the player and stops moving during conversation.
    */
   talkTo(playerPos: THREE.Vector3, context?: TalkContext): string {
+    this.setExpression(this.role === 'child' || this.role === 'maiden' ? 'happy' : 'smile');
     this.isTalking = true;
     this.walking = false;
     this.waitTimer = 8; // pause for 8 seconds after talking
@@ -383,9 +413,15 @@ export class NPC {
     collision?: CollisionResolver,
     dynamicCylinders: readonly CylinderCollider[] = [],
   ): void {
+    if (this.expressionLeft > 0) {
+      this.expressionLeft -= dt;
+      if (this.expressionLeft <= 0) this.faceUpdate?.(this.baseExpression);
+    }
     // Follow the ground (or bridge deck) instead of freezing at spawn height.
     if (collision) {
-      this.group.position.y = collision.surfaceHeightAt(this.group.position.x, this.group.position.z);
+      this.group.position.y = collision.surfaceHeightAt(
+        this.group.position.x, this.group.position.z, this.group.position.y,
+      );
     }
     if (this.isTalking) {
       this.waitTimer -= dt;
@@ -458,7 +494,7 @@ export class NPC {
       }
     }
     this.nextPosition.y = collision
-      ? collision.surfaceHeightAt(this.nextPosition.x, this.nextPosition.z)
+      ? collision.surfaceHeightAt(this.nextPosition.x, this.nextPosition.z, this.group.position.y)
       : this.nextPosition.y;
     this.group.position.copy(this.nextPosition);
 

@@ -73,6 +73,8 @@ export interface WorldState {
   day: number;
   season: Season;
   weather: Weather;
+  /** Seconds into the current season; optional for older saves. */
+  seasonElapsed?: number;
 }
 
 export interface Vec3 {

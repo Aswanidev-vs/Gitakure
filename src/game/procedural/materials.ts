@@ -43,15 +43,17 @@ function mat(
     emissiveIntensity?: number;
     texture?: SurfaceTextureKind;
     bumpScale?: number;
+    side?: THREE.Side;
   } = {},
 ): THREE.MeshToonMaterial {
-  const key = `${color}-${opts.roughness ?? 0.9}-${opts.flat ?? true}-${opts.emissive ?? 0}-${opts.emissiveIntensity ?? 0}-${opts.texture ?? 'none'}`;
+  const key = `${color}-${opts.roughness ?? 0.9}-${opts.flat ?? true}-${opts.emissive ?? 0}-${opts.emissiveIntensity ?? 0}-${opts.texture ?? 'none'}-${opts.side ?? 0}`;
   const existing = palette[key];
   if (existing) return existing;
   const m = new THREE.MeshToonMaterial({
     color,
     gradientMap,
   });
+  if (opts.side !== undefined) m.side = opts.side;
   if (opts.texture) {
     const pair = getSurfaceTextures(opts.texture);
     if (pair) {
@@ -80,6 +82,18 @@ export const MAT = {
   palmFrond: () => mat(0x3f8f5a),
   bamboo: () => mat(0x8fb34a),
   bambooNode: () => mat(0x6b8f3a),
+  // Banana (Kerala vazha): pale pseudostem, broad deep-green paddles, dry skirt.
+  // Leaves are bent planes seen from both sides, hence DoubleSide.
+  bananaStem: () => mat(0x7d9a58, { roughness: 0.9 }),
+  bananaLeaf: () => mat(0x3e8f47, { side: THREE.DoubleSide }),
+  bananaLeafLight: () => mat(0x57a84e, { side: THREE.DoubleSide }),
+  bananaDry: () => mat(0x8a7a4a, { roughness: 1 }),
+  bananaFruit: () => mat(0xe8c93f, { roughness: 0.7 }),
+  // Momiji maple: layered vermilion-to-amber canopy, slight emissive so it
+  // glows backlit like the sakura set.
+  leafMaple: () => mat(0xc23b2a, { emissive: 0x2a0a08 }),
+  leafMapleLight: () => mat(0xe06a3a, { emissive: 0x331108 }),
+  leafMapleDeep: () => mat(0x9e2b25, { emissive: 0x1c0605 }),
 
   // Wood / bark
   bark: () => mat(0x7a5236, { roughness: 1, texture: 'woodPlank', bumpScale: 0.05 }),
@@ -111,7 +125,9 @@ export const MAT = {
   noren: () => mat(0x344c66, { roughness: 1 }),
 
   // Cozy amber interior glow for shoji screens and stone lantern chambers.
-  shojiGlow: () => mat(0xffaa44, { emissive: 0xffaa44, emissiveIntensity: 1.4, flat: false, texture: 'shojiGlow' }),
+  // Below the bloom threshold at typical exposure so paper glows amber
+  // instead of clipping to white (reference lanterns stay honey-coloured).
+  shojiGlow: () => mat(0xffaa44, { emissive: 0xffaa44, emissiveIntensity: 0.95, flat: false, texture: 'shojiGlow' }),
 
   // Water
   water: () => mat(0x3a7fb5, { roughness: 0.15, flat: false }),

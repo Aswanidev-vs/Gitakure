@@ -1,26 +1,8 @@
 import * as THREE from 'three'
-import { sunDirection } from './sunMath'
+import type { AtmosphereSample } from './AtmosphereClock'
 
-type SkyKey = {
-  t: number
-  top: number
-  horizon: number
-  sun: number
-  strength: number
-}
-
-// Golden-hour keyframes tuned to the blueprint palette (§1.1, §8.1).
-const KEYS: SkyKey[] = [
-  { t: 0.00, top: 0x101a33, horizon: 0x35415f, sun: 0x9fb4d8, strength: 0 },
-  { t: 0.22, top: 0x3f5a86, horizon: 0xe6a07a, sun: 0xffc98a, strength: 0.55 },
-  { t: 0.30, top: 0x6fa0c4, horizon: 0xe8d9b8, sun: 0xffe6b0, strength: 0.85 },
-  { t: 0.50, top: 0x5d96c2, horizon: 0xdbe5da, sun: 0xfff3d0, strength: 1 },
-  { t: 0.68, top: 0x6b9ed9, horizon: 0xffd7a8, sun: 0xfff3d6, strength: 1 },
-  { t: 0.74, top: 0x6b9ed9, horizon: 0xffd7a8, sun: 0xfff3d6, strength: 1 },
-  { t: 0.80, top: 0x394a86, horizon: 0xe8734a, sun: 0xffa05c, strength: 0.9 },
-  { t: 0.86, top: 0x27335c, horizon: 0x8d5f6a, sun: 0xd78a78, strength: 0.35 },
-  { t: 1.00, top: 0x101a33, horizon: 0x35415f, sun: 0x9fb4d8, strength: 0 },
-]
+// Sky colours come from the shared AtmosphereClock sample; this class owns
+// only the dome, sun/moon billboards, stars and fog tint application.
 
 // vWorldPos is the dome-local direction from its centre; the dome is kept on
 // the camera, so normalizing it yields the view ray used by the sky gradient.
@@ -52,13 +34,6 @@ const FRAGMENT_SHADER = /* glsl */ `
     #include <colorspace_fragment>
   }
 `
-
-// Scratch objects reused on every update — no per-frame allocation.
-const scratch = {
-  top: new THREE.Color(),
-  horizon: new THREE.Color(),
-  sun: new THREE.Color(),
-}
 
 // Golden-hour fog stays warm misty beige instead of following the sky tint (§1.3).
 const FOG_DAY = new THREE.Color(0xd8c7b8)
@@ -127,6 +102,8 @@ export class SkySystem {
   private readonly material: THREE.ShaderMaterial
   private readonly sunDisc: THREE.Mesh
   private readonly sunHalo: THREE.Mesh
+  private readonly moonDisc: THREE.Mesh
+  private readonly moonDir = new THREE.Vector3(0, 1, 0)
   private readonly stars: THREE.Points
   private readonly fog: THREE.FogExp2 | null
   private readonly camera: THREE.Camera
@@ -199,6 +176,25 @@ export class SkySystem {
     )
     this.sunDisc.renderOrder = 998
     scene.add(this.sunDisc)
+
+    // The moon the night key light is named after: opposite the sun, so night
+    // finally has the disc its lighting always claimed to come from.
+    this.moonDisc = new THREE.Mesh(
+      new THREE.PlaneGeometry(11, 11),
+      new THREE.MeshBasicMaterial({
+        map: sunTex,
+        color: 0xdfe8ff,
+        transparent: true,
+        opacity: 0,
+        depthTest: true,
+        depthWrite: false,
+        fog: false,
+      }),
+    )
+    this.moonDisc.name = 'moon-disc'
+    this.moonDisc.renderOrder = 998
+    this.moonDisc.visible = false
+    scene.add(this.moonDisc)
   }
 
   /** Horizon tint the water and fog should reflect. */
@@ -216,30 +212,28 @@ export class SkySystem {
     return this.sunDir;
   }
 
-  /** Update gradient, sun and fog for a time-of-day fraction (0..1). */
-  setTimeOfDay(t: number): void {    let a = KEYS[0]!
-    let b = KEYS[KEYS.length - 1]!
-    for (let i = 0; i < KEYS.length - 1; i++) {
-      if (t >= KEYS[i]!.t && t <= KEYS[i + 1]!.t) {
-        a = KEYS[i]!
-        b = KEYS[i + 1]!
-        break
-      }
-    }
-    const span = b.t - a.t || 1
-    const k = THREE.MathUtils.clamp((t - a.t) / span, 0, 1)
-
-    this.top.copy(scratch.top.setHex(a.top)).lerp(scratch.top.setHex(b.top), k)
-    this.horizon.copy(scratch.horizon.setHex(a.horizon)).lerp(scratch.horizon.setHex(b.horizon), k)
-    this.sun.copy(scratch.sun.setHex(a.sun)).lerp(scratch.sun.setHex(b.sun), k)
-    this.sunStrength = THREE.MathUtils.clamp(THREE.MathUtils.lerp(a.strength, b.strength, k), 0, 1)
+  /** Apply one shared atmosphere sample to gradient, sun, moon, stars and fog. */
+  applyAtmosphere(at: AtmosphereSample): void {
+    this.top.copy(at.skyTop)
+    this.horizon.copy(at.skyHorizon)
+    this.sun.copy(at.skySun)
+    this.sunStrength = at.sunStrength
 
     // Same shared vector drives the shader uniform, the billboards and the key light.
-    sunDirection(t, this.sunDir)
+    this.sunDir.copy(at.sunDir)
     ;(this.sunDisc.material as THREE.MeshBasicMaterial).color.copy(this.sun)
     ;(this.sunHalo.material as THREE.MeshBasicMaterial).color.copy(this.sun)
     ;(this.sunHalo.material as THREE.MeshBasicMaterial).opacity = 0.22 * this.sunStrength
     this.sunDisc.visible = this.sunHalo.visible = this.sunStrength > 0.1
+
+    // Moon opposite the sun, lifted clear of the horizon at the extremes.
+    this.moonDir.copy(this.sunDir).multiplyScalar(-1)
+    if (this.moonDir.y < 0.22) this.moonDir.y = 0.22
+    this.moonDir.normalize()
+    const moonMat = this.moonDisc.material as THREE.MeshBasicMaterial
+    moonMat.opacity = THREE.MathUtils.clamp(1 - this.sunStrength * 1.4, 0, 1) * 0.85
+    this.moonDisc.visible = moonMat.opacity > 0.02
+
     // Stars own the sky exactly when the sun does not.
     const starMaterial = this.stars.material as THREE.PointsMaterial
     starMaterial.opacity = Math.max(0, 1 - this.sunStrength * 1.35) * 0.9
@@ -253,15 +247,24 @@ export class SkySystem {
   /** Keep the dome centred on the viewer so the horizon never parallaxes. */
   update(): void {
     this.mesh.position.copy(this.camera.position)
-    if (!this.sunDisc.visible) return
     const distance = 300
-    const x = this.camera.position.x + this.sunDir.x * distance
-    const y = this.camera.position.y + this.sunDir.y * distance
-    const z = this.camera.position.z + this.sunDir.z * distance
-    this.sunDisc.position.set(x, y, z)
-    this.sunHalo.position.set(x, y, z)
-    this.sunDisc.lookAt(this.camera.position)
-    this.sunHalo.lookAt(this.camera.position)
+    if (this.sunDisc.visible) {
+      const x = this.camera.position.x + this.sunDir.x * distance
+      const y = this.camera.position.y + this.sunDir.y * distance
+      const z = this.camera.position.z + this.sunDir.z * distance
+      this.sunDisc.position.set(x, y, z)
+      this.sunHalo.position.set(x, y, z)
+      this.sunDisc.lookAt(this.camera.position)
+      this.sunHalo.lookAt(this.camera.position)
+    }
+    if (this.moonDisc.visible) {
+      this.moonDisc.position.set(
+        this.camera.position.x + this.moonDir.x * distance,
+        this.camera.position.y + this.moonDir.y * distance,
+        this.camera.position.z + this.moonDir.z * distance,
+      )
+      this.moonDisc.lookAt(this.camera.position)
+    }
   }
 
   dispose(): void {
@@ -278,5 +281,8 @@ export class SkySystem {
     this.sunHalo.removeFromParent()
     this.sunHalo.geometry.dispose()
     ;(this.sunHalo.material as THREE.Material).dispose()
+    this.moonDisc.removeFromParent()
+    this.moonDisc.geometry.dispose()
+    ;(this.moonDisc.material as THREE.Material).dispose()
   }
 }

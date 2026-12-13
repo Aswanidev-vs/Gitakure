@@ -3,7 +3,9 @@ import type { ToastTone } from '@/types/gameplay';
 // One seam for the five senses an action can answer with. A gameplay verb calls
 // `play` once; the engine decides which port actually produces the response.
 
-export type FeedbackCue = 'talk' | 'gather' | 'deliver' | 'rest';
+export type FeedbackCue =
+  | 'talk' | 'gather' | 'deliver' | 'rest'
+  | 'bite' | 'catch' | 'splash' | 'till' | 'water' | 'pet' | 'feed';
 
 export interface FeedbackPorts {
   sound(cue: FeedbackCue): void;

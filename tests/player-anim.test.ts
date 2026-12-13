@@ -96,6 +96,28 @@ describe('Player seated pose', () => {
     expect(seatedFootZ('male')).toBeGreaterThan(0.2);
   });
 
+  it('drives the seated pose from setAnimState("sit")', () => {
+    const player = new Player('female');
+    player.setAnimState('sit');
+    expect(player.currentAnim).toBe('sit');
+    for (let i = 0; i < 40; i++) player.update(0.02, 0); // settle the blend
+    player.group.updateMatrixWorld(true);
+
+    const legL = player.group.getObjectByName('legL')!;
+    const z = SANDAL_SOCKET.clone().applyMatrix4(legL.matrixWorld).z;
+    expect(z).toBeGreaterThan(0.2);
+  });
+
+  it('returns to idle from setAnimState("idle") after sitting', () => {
+    const player = new Player('female');
+    player.setAnimState('sit');
+    player.update(0.02, 0);
+    expect(player.currentAnim).toBe('sit');
+
+    player.setAnimState('idle');
+    expect(player.currentAnim).toBe('idle');
+  });
+
   it('leaves the legs straight down when not seated', () => {
     const player = new Player('female');
     player.setAnim('idle');

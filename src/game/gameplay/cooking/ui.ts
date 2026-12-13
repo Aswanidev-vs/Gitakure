@@ -30,6 +30,8 @@ export interface RecipeRow {
   description: string;
   ingredients: IngredientRow[];
   canCook: boolean;
+  /** Cooked dishes of this kind already in the pack (0 = nothing to eat). */
+  ready: number;
 }
 
 /** The slice CookingSystem publishes under `modules.cooking`. */

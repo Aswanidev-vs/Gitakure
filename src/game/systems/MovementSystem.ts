@@ -38,6 +38,13 @@ export interface CylinderCollider {
   top: number;
 }
 
+/** Max height a deck may lift an actor whose feet are already near it. */
+const DECK_STEP_HEIGHT = 1.15;
+
+/** Surface drop within one tick that counts as walking off a ledge (vs a
+ * steep slope, which sheds only a few centimetres per tick at run speed). */
+const LEDGE_DROP_HEIGHT = 0.45;
+
 /** Walkable arched bridge or dock deck overriding ground height when stepped onto. */
 export interface WalkableArch {
   x: number;
@@ -57,7 +64,7 @@ export interface CollisionResolver {
     extraCylinders?: readonly CylinderCollider[],
   ): void;
   /** Ground or bridge-deck height at (x, z). */
-  surfaceHeightAt(x: number, z: number): number;
+  surfaceHeightAt(x: number, z: number, feetY?: number): number;
 }
 
 export const PLAYER_HEIGHT = 1.75;
@@ -288,6 +295,10 @@ export class MovementSystem implements CollisionResolver {
   private facing = 0;
   private speedMultiplier = 1;
   private readonly jump = createJumpState();
+  /** True while a UI surface owns the keyboard (see setInputSuppressed). */
+  private inputSuppressed = false;
+  /** Surface height last tick while grounded; ledge drops are measured from it. */
+  private lastSurfaceY = Number.NaN;
   private waterField: WaterField | null = null;
   private swimming = false;
 
@@ -310,8 +321,10 @@ export class MovementSystem implements CollisionResolver {
     this.walkableArches.push(arch);
   }
 
-  /** Ground or bridge-deck surface height at (x, z). */
-  surfaceHeightAt(x: number, z: number): number {
+  /** Ground or bridge-deck surface height at (x, z). When `feetY` is given,
+   * a deck only lifts the actor if their feet are already within step reach
+   * of it — walking under a bridge no longer teleports you onto its planks. */
+  surfaceHeightAt(x: number, z: number, feetY?: number): number {
     let h = this.terrain.heightAt(x, z);
     for (const a of this.walkableArches) {
       const dx = x - a.x;
@@ -324,6 +337,7 @@ export class MovementSystem implements CollisionResolver {
       if (Math.abs(lx) <= a.halfLen + 0.9 && Math.abs(lz) <= a.halfWidth + 0.05) {
         const t = clamp(lx / a.halfLen, -1, 1);
         const deckY = a.baseY + Math.cos(t * Math.PI * 0.45) * a.arch + 0.16;
+        if (feetY !== undefined && deckY > feetY + DECK_STEP_HEIGHT) continue;
         if (deckY > h) h = deckY;
       }
     }
@@ -363,9 +377,21 @@ export class MovementSystem implements CollisionResolver {
     this.virtualRun = run;
   }
 
+  /**
+   * Stand the jump key down while a panel, dialogue or pause owns the
+   * keyboard. Without this the loop stopping did not stop the listener:
+   * Space pressed inside a menu armed a launch that fired on resume —
+   * the "random jump" players kept reporting. Suppressing also drops any
+   * jump already armed, mirroring the pause handler's cancelJump.
+   */
+  setInputSuppressed(suppressed: boolean): void {
+    this.inputSuppressed = suppressed;
+    if (suppressed) resetJumpState(this.jump);
+  }
+
   /** Jump from a touch button or gamepad, honouring the same buffer as Space. */
   requestJump(): void {
-    if (!this.enabled || this.sitting || this.swimming) return;
+    if (!this.enabled || this.sitting || this.swimming || this.inputSuppressed) return;
     requestJump(this.jump);
   }
 
@@ -458,6 +484,9 @@ export class MovementSystem implements CollisionResolver {
   private onKeyDown = (e: KeyboardEvent): void => {
     if (!this.enabled) return;
     if (e.code === 'Space') {
+      // A panel/pause owns the keyboard: leave Space to the focused control
+      // (button activation) instead of scrolling-preventing it into a jump.
+      if (this.inputSuppressed) return;
       // Stop the page from scrolling; the browser's default for Space on a
       // focused body is a scroll, not a game action.
       e.preventDefault();
@@ -561,9 +590,23 @@ export class MovementSystem implements CollisionResolver {
     stepJump(this.jump, dt);
     if (this.swimming && water) {
       if (this.jump.airborne) resetJumpState(this.jump);
+      this.lastSurfaceY = water.surfaceY;
       position.y = damp(position.y, water.surfaceY - SWIM_SUBMERSION, 8, dt);
     } else {
-      position.y = this.surfaceHeightAt(position.x, position.z) + this.jump.offset;
+      const surface = this.surfaceHeightAt(position.x, position.z, position.y - this.jump.offset);
+      // Walking off a ledge: the ground falls away faster than a step, so fall
+      // ballistically from the old height instead of snapping down. The coyote
+      // window survives (stepJump just refreshed it while grounded), which is
+      // what makes a last-second jump at the edge possible at all.
+      if (!this.jump.airborne) {
+        const drop = this.lastSurfaceY - surface;
+        // A drop beyond fall range is a teleport/respawn, not a ledge: snap.
+        if (Number.isFinite(drop) && drop > LEDGE_DROP_HEIGHT && drop <= 12) {
+          fallOffLedge(this.jump, drop);
+        }
+        if (!this.jump.airborne) this.lastSurfaceY = surface;
+      }
+      position.y = surface + this.jump.offset;
     }
 
     this.velocity.set(this.moveDir.x * this.targetSpeed, 0, this.moveDir.z * this.targetSpeed);

@@ -28,6 +28,7 @@ export interface FieldNoteEntry {
 
 export type GameEvent =
   | { type: 'ready' }
+  | { type: 'buildProgress'; phase: string; fraction: number }
   | { type: 'snapshot'; snapshot: GameSnapshot }
   | { type: 'error'; message: string }
   | { type: 'inventory'; items: InventoryItem[] }
@@ -42,6 +43,7 @@ export type GameCommand =
   | { type: 'setCharacterModel'; model: 'female' | 'male' }
   | { type: 'setCameraMode'; mode: CameraMode }
   | { type: 'setFollowDistance'; distance: number }
+  | { type: 'setFov'; fov: number }
   | { type: 'setQuality'; settings: GameSettings['graphics'] }
   | { type: 'setAudio'; settings: GameSettings['audio'] }
   | { type: 'setPaused'; paused: boolean }

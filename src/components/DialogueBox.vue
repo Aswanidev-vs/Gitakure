@@ -221,4 +221,9 @@ const portraitKind = computed<PortraitKind>(() => {
   .player-back { width: 104px; height: 130px; }
   .dialogue-text { font-size: 14px; }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .dialogue-stage { animation: none; }
+  .advance-indicator svg { animation: none; }
+}
 </style>

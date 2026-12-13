@@ -433,6 +433,7 @@ export class AnimalSystem implements GameplayModule {
     animal.followLeft = FOLLOW_SECONDS;
     animal.state = 'follow';
     animal.mood = moodFor(animal.affection, animal.state);
+    ctx.feedback?.play('feed');
     ctx.toast(`${animal.name} eats, then keeps close.`, 'success');
     ctx.refreshUi();
   }
@@ -447,6 +448,7 @@ export class AnimalSystem implements GameplayModule {
     animal.affection = affectionAfterPet(animal.affection);
     animal.mood = moodFor(animal.affection, animal.state);
     ctx.setAnim('pet', 1.2);
+    ctx.feedback?.play('pet');
     ctx.refreshUi();
   }
 
@@ -460,6 +462,7 @@ export class AnimalSystem implements GameplayModule {
     animal.ready = false;
     animal.produceElapsed = 0;
     ctx.inventory.add(item, 1);
+    ctx.feedback?.play('gather');
     ctx.toast(PRODUCT_TAKEN_TEXT[animal.kind], 'success');
     ctx.refreshUi();
   }

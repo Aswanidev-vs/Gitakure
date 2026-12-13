@@ -56,6 +56,40 @@ describe('InteractionSystem object detection', () => {
     expect(system.active?.id).toBe('hearth');
   });
 
+  it('toggles a sit interactable through setAnimState and stand()', () => {
+    const movementState = { isSitting: false };
+    const player = {
+      group: { position: new THREE.Vector3(0, 0, 0) },
+      setAnimState: vi.fn(),
+      stand: vi.fn(),
+    };
+    const movement = {
+      faceToward: vi.fn(),
+      setSitting: vi.fn((sitting: boolean) => {
+        movementState.isSitting = sitting;
+      }),
+      get isSitting() {
+        return movementState.isSitting;
+      },
+    };
+    const system = new InteractionSystem(
+      player as unknown as Player,
+      movement as unknown as MovementSystem,
+    );
+    system.add({ id: 'bench', label: 'Sit', position: new THREE.Vector3(0, 0, 0), radius: 2, sit: true });
+    system.update(new THREE.Vector3(0, 0, 0));
+
+    system.interact();
+    expect(movement.setSitting).toHaveBeenCalledWith(true);
+    expect(player.setAnimState).toHaveBeenCalledWith('sit');
+    expect(player.stand).not.toHaveBeenCalled();
+
+    system.interact();
+    expect(movement.setSitting).toHaveBeenCalledWith(false);
+    expect(player.setAnimState).toHaveBeenCalledWith('idle');
+    expect(player.stand).toHaveBeenCalledTimes(1);
+  });
+
   it('holds the current target through a small movement instead of flickering', () => {
     const { system } = make();
     system.add({ id: 'campfire', label: 'Rest by the campfire', position: new THREE.Vector3(0, 0, 0), radius: 2.5 });

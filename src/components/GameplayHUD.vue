@@ -13,6 +13,7 @@ const props = defineProps<{
   fps: number;
   showTime: boolean;
   showFps: boolean;
+  showWeather?: boolean;
   paused?: boolean;
   stamina?: number;
   maxStamina?: number;
@@ -77,6 +78,12 @@ const healthPct = computed(() => {
 const staminaTone = computed(() => (staminaPct.value <= 20 ? 'low' : staminaPct.value <= 55 ? 'mid' : 'good'));
 
 const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '3rd'));
+
+const goalProgressPct = computed(() => {
+  const goal = props.goal;
+  if (!goal || goal.target <= 0) return 0;
+  return Math.max(0, Math.min(1, goal.progress / goal.target));
+});
 </script>
 
 <template>
@@ -88,7 +95,7 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
         <span class="season-name">{{ seasonLabel }}</span>
       </div>
       <div class="almanac-weather">
-        <span>{{ weatherLabel }}</span>
+        <span v-if="showWeather !== false">{{ weatherLabel }}</span>
         <span v-if="showFps" class="fps-readout">{{ Math.round(fps) }} fps</span>
       </div>
     </div>
@@ -103,6 +110,9 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
         <p class="note-progress" v-if="goal.target > 1">
           {{ goal.id === 'devan-seed' ? 'Seed' : 'Step' }} {{ goal.progress }} of {{ goal.target }}
         </p>
+        <div v-if="goal.target > 1" class="note-progress-track" aria-hidden="true">
+          <span class="note-progress-fill" :style="{ transform: `scaleX(${goalProgressPct})` }"></span>
+        </div>
         <button class="note-hint-toggle" type="button" :aria-expanded="showHint" @click="showHint = !showHint">
           {{ showHint ? 'Hide hint' : 'A hint' }}
         </button>
@@ -223,6 +233,7 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
 .hud-card {
   position: absolute;
   background: rgba(27, 33, 29, 0.84);
+  backdrop-filter: blur(6px);
   border: 1px solid rgba(216, 210, 189, 0.24);
   border-radius: 6px;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.26);
@@ -317,6 +328,24 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: #5e665a;
+}
+
+.note-progress-track {
+  margin-top: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(43, 33, 26, 0.14);
+  overflow: hidden;
+}
+
+.note-progress-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  background: #d6923e;
+  transform-origin: left center;
+  transition: transform 240ms ease;
 }
 
 .note-hint-toggle {
@@ -421,7 +450,7 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
 
 .vital-row {
   display: grid;
-  grid-template-columns: 56px 104px 30px;
+  grid-template-columns: 64px 112px 34px;
   align-items: center;
   gap: 8px;
 }
@@ -434,8 +463,8 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
 
 .vital-track {
   position: relative;
-  height: 6px;
-  border-radius: 3px;
+  height: 8px;
+  border-radius: 4px;
   background: rgba(246, 238, 226, 0.14);
   overflow: hidden;
 }
@@ -478,6 +507,7 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
   gap: 4px;
   padding: 4px;
   background: rgba(27, 33, 29, 0.84);
+  backdrop-filter: blur(6px);
   border: 1px solid rgba(216, 210, 189, 0.24);
   border-radius: 6px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
@@ -488,7 +518,7 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 10px;
   border: none;
   border-radius: 6px;
@@ -560,6 +590,7 @@ const viewLabel = computed(() => (props.cameraMode === 'firstPerson' ? '1st' : '
 @media (prefers-reduced-motion: reduce) {
   .clock,
   .vital-fill,
+  .note-progress-fill,
   .dock-btn {
     transition: none;
   }

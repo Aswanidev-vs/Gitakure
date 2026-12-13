@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import {
   AnimationStateMachine,
   ANIM_STATES,
+  LOCOMOTION_STATES,
+  ONE_SHOT_STATES,
   locomotionFor,
   stateForClip,
   clipsMatchRig,
@@ -16,6 +18,8 @@ describe('stateForClip maps the shipped clip names onto rig states', () => {
     ['jump', 'jump'],
     ['swim', 'swim'],
     ['swim_idle', 'swim'],
+    ['sit', 'sit'],
+    ['sitting', 'sit'],
     ['m2m-base-idle-lantern', 'idle'],
     ['m2m-mocap-fishing-cast', 'fish_cast'],
     ['m2m-mocap-fishing-reel', 'fish_reel'],
@@ -97,9 +101,59 @@ describe('AnimationStateMachine crossfading', () => {
 
   it('covers every requested state', () => {
     expect([...ANIM_STATES]).toEqual([
-      'idle', 'walk', 'run', 'jump', 'swim', 'fish_cast', 'fish_reel',
+      'idle', 'walk', 'run', 'jump', 'swim', 'sit', 'fish_cast', 'fish_reel',
       'farm_till', 'farm_water', 'pet', 'cook',
     ]);
+  });
+
+  it('treats sit as a held pose, not a one-shot or a locomotion state', () => {
+    expect(ANIM_STATES).toContain('sit');
+    expect(ONE_SHOT_STATES).not.toContain('sit');
+    expect(LOCOMOTION_STATES).not.toContain('sit');
+  });
+
+  it('transitions idle <-> sit via set without becoming busy', () => {
+    const machine = new AnimationStateMachine();
+
+    machine.set('sit');
+    expect(machine.state).toBe('sit');
+    expect(machine.busy).toBe(false);
+    expect(machine.playingOneShot).toBeNull();
+
+    // Held indefinitely: updates never hand it back on their own.
+    for (let i = 0; i < 120; i++) machine.update(1 / 60);
+    expect(machine.state).toBe('sit');
+    expect(machine.blend).toMatchObject({ from: 'idle', to: 'sit', t: 1 });
+    expect(machine.busy).toBe(false);
+
+    machine.set('idle');
+    expect(machine.state).toBe('idle');
+    for (let i = 0; i < 60; i++) machine.update(1 / 60);
+    expect(machine.blend).toMatchObject({ from: 'sit', to: 'idle', t: 1 });
+  });
+
+  it('lets locomotion replace sit immediately (sit holds no lock)', () => {
+    const machine = new AnimationStateMachine();
+    machine.set('sit');
+    machine.set('walk');
+    expect(machine.state).toBe('walk');
+    expect(machine.busy).toBe(false);
+  });
+
+  it('keeps a playing one-shot ahead of a sit request until it finishes', () => {
+    const machine = new AnimationStateMachine();
+    machine.playOneShot('cook', 0.5);
+
+    machine.set('sit'); // ignored while the one-shot owns the rig
+    expect(machine.state).toBe('cook');
+    expect(machine.busy).toBe(true);
+
+    for (let i = 0; i < 40; i++) machine.update(1 / 60);
+    expect(machine.busy).toBe(false);
+
+    machine.set('sit');
+    expect(machine.state).toBe('sit');
+    expect(machine.busy).toBe(false);
   });
 });
 

@@ -81,6 +81,54 @@ describe('farming plot layout', () => {
   });
 });
 
+describe('seasonal growth', () => {
+  function wetRice(): ReturnType<typeof sownBed> {
+    const plot = sownBed();
+    plot.water = 1;
+    return plot;
+  }
+
+  it('rice grows fastest in the monsoon and slowest in winter', () => {
+    const monsoon = wetRice();
+    advancePlot(monsoon, 4, 'monsoon');
+    expect(monsoon.hoursGrown).toBeCloseTo(6.4);
+    expect(monsoon.stage).toBe(1);
+
+    const winter = wetRice();
+    advancePlot(winter, 4, 'winter');
+    expect(winter.hoursGrown).toBeCloseTo(2.2);
+    expect(winter.stage).toBe(0);
+  });
+
+  it('chilli loves summer sun; off-season crops still grow, gently', () => {
+    const plot = createPlot(0);
+    tillPlot(plot);
+    plantPlot(plot, 'seed_chili');
+    plot.water = 1;
+    advancePlot(plot, 4, 'summer');
+    expect(plot.hoursGrown).toBeCloseTo(5.8);
+
+    const offSeason = wetRice();
+    advancePlot(offSeason, 4, 'summer'); // rice in summer: unlisted pace
+    expect(offSeason.hoursGrown).toBeCloseTo(3.2);
+    expect(offSeason.hoursGrown).toBeGreaterThan(0);
+  });
+
+  it('monsoon soil stays damp while summer soil dries fast', () => {
+    const monsoon = wetRice();
+    advancePlot(monsoon, 10, 'monsoon');
+    const summer = wetRice();
+    advancePlot(summer, 10, 'summer');
+    expect(monsoon.water).toBeGreaterThan(summer.water);
+  });
+
+  it('no season argument keeps the neutral pace (older saves/tests)', () => {
+    const plot = wetRice();
+    advancePlot(plot, 4);
+    expect(plot.hoursGrown).toBeCloseTo(4);
+  });
+});
+
 describe('farming bed lifecycle', () => {
   it('tills turf into a seed bed and clears any old crop', () => {
     const plot = sownBed();

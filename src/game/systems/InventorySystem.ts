@@ -62,6 +62,7 @@ export const ITEM_DEFS: Record<string, ItemDef> = {
   'dish-veggie-stew': { id: 'dish-veggie-stew', name: 'Garden Stew', category: 'food', icon: 'dish', description: 'Greens and chilli simmered slowly.', effect: 'The stew warms you through.' },
   'dish-omelette': { id: 'dish-omelette', name: 'Country Omelette', category: 'food', icon: 'dish', description: 'Eggs beaten with wild herbs.', effect: 'A soft, golden omelette. You feel looked after.' },
   'dish-milk-tea': { id: 'dish-milk-tea', name: 'Masala Milk Tea', category: 'food', icon: 'tea', description: 'Tea, milk and a pinch of spice.', effect: 'The tea is sweet and steaming. The day softens.' },
+  'dish-meat-skewer': { id: 'dish-meat-skewer', name: 'Hearth Meat Skewer', category: 'food', icon: 'meat', description: 'Game meat roasted over embers with a pinch of salt.', effect: 'The skewer is smoky and deeply satisfying.' },
 
   // --- Family --------------------------------------------------------------
   ring: { id: 'ring', name: 'Simple Silver Ring', category: 'tools', icon: 'ring', description: 'A plain band. It means something when you offer it.' },
@@ -128,5 +129,10 @@ export class InventorySystem {
     this.counts = new Map(
       Object.entries(saved).filter(([id, count]) => ITEM_DEFS[id] && Number.isFinite(count) && count > 0),
     );
+  }
+
+  /** Back to the traveller's starting kit (New Journey on a built world). */
+  reset(): void {
+    this.counts = new Map(Object.entries(STARTING_COUNTS));
   }
 }

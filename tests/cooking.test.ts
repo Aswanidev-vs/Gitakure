@@ -61,7 +61,7 @@ const stocked = () =>
   });
 
 describe('cooking recipes', () => {
-  it('holds exactly the five dishes, with the stated costs and effects', () => {
+  it('holds exactly the six dishes, with the stated costs and effects', () => {
     const table = RECIPES.map((recipe) => ({
       id: recipe.id,
       ingredients: recipe.ingredients.map((ingredient) => `${ingredient.id}x${ingredient.need}`),
@@ -75,6 +75,7 @@ describe('cooking recipes', () => {
       { id: 'dish-veggie-stew', ingredients: ['vegetablex2', 'chilix1'], stamina: 35, health: 15 },
       { id: 'dish-omelette', ingredients: ['eggx2'], stamina: 40, health: 10 },
       { id: 'dish-milk-tea', ingredients: ['teax1', 'milkx1'], stamina: 20, health: 5 },
+      { id: 'dish-meat-skewer', ingredients: ['meatx1'], stamina: 40, health: 12 },
     ]);
   });
 
@@ -127,6 +128,12 @@ describe('cooking recipes', () => {
     expect(rows.find((row) => row.id === 'dish-rice-bowl')?.canCook).toBe(true);
     expect(rows.find((row) => row.id === 'dish-omelette')?.canCook).toBe(false);
     expect(rows.find((row) => row.id === 'dish-omelette')?.description.length).toBeGreaterThan(0);
+  });
+
+  it('counts finished dishes in the pack so the panel can offer Eat', () => {
+    const rows = recipeRows(new Basket({ 'dish-rice-bowl': 2 }));
+    expect(rows.find((row) => row.id === 'dish-rice-bowl')?.ready).toBe(2);
+    expect(rows.find((row) => row.id === 'dish-omelette')?.ready).toBe(0);
   });
 
   it('falls back to the item effect for the eating toast', () => {

@@ -45,7 +45,6 @@ export interface AssetInstance {
 }
 
 const MANIFEST_CANDIDATES = ['asset-manifest.json', 'assets/asset-manifest.json'];
-const PLAYER_CLIP_DIR = 'assets/animations/player/';
 const CANONICAL_CLIP_DIR = 'assets/animations/';
 
 /** Absolute-for-the-page URL, honouring Vite's configured base. */
@@ -68,15 +67,14 @@ function normalisePath(path: string): string {
 /**
  * Where a logical clip name may live, in priority order:
  *   1. an explicit .json path as written in the manifest,
- *   2. the retargeted player clips (verified to bind on the player rig),
- *   3. the canonical Mixamo clips.
+ *   2. the canonical clips directory.
  */
 function clipCandidatesFor(ref: string): string[] {
   const trimmed = ref.trim();
   if (!trimmed) return [];
   if (/\.(glb|gltf)$/i.test(trimmed)) return []; // embedded clips come from the GLB
   if (/\.json$/i.test(trimmed)) return [normalisePath(trimmed)];
-  return [assetUrl(`${PLAYER_CLIP_DIR}${trimmed}.json`), assetUrl(`${CANONICAL_CLIP_DIR}${trimmed}.json`)];
+  return [assetUrl(`${CANONICAL_CLIP_DIR}${trimmed}.json`)];
 }
 
 /** Count triangles without instantiating anything. */

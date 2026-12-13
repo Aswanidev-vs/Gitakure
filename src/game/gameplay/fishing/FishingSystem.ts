@@ -276,6 +276,7 @@ export class FishingSystem implements GameplayModule {
     this.spawnBobber(ctx);
     ctx.setAnim('fish_cast', 1.5);
     ctx.ripple(this.castTarget.x, this.castTarget.z, 1.1);
+    ctx.feedback?.play('splash');
     ctx.refreshUi();
   }
 
@@ -323,6 +324,8 @@ export class FishingSystem implements GameplayModule {
     const bobber = this.bobber;
     if (bobber) bobber.velocity = -1.6;
     ctx.ripple(this.castTarget.x, this.castTarget.z, 1.4);
+    // The bite is heard as well as seen: a pluck the player strikes on.
+    ctx.feedback?.play('bite');
     ctx.refreshUi();
   }
 
@@ -390,6 +393,7 @@ export class FishingSystem implements GameplayModule {
     this.clearBobber(ctx);
     ctx.setAnim('idle');
     ctx.ripple(x, z, 1.1);
+    ctx.feedback?.play('splash');
     ctx.toast('The line parted.', 'warn');
     ctx.refreshUi();
   }
@@ -411,6 +415,7 @@ export class FishingSystem implements GameplayModule {
     this.clearBobber(ctx);
     ctx.setAnim('idle');
     ctx.ripple(x, z, 1.6);
+    ctx.feedback?.play('catch');
     ctx.toast(this.result, copy.tone);
     ctx.refreshUi();
   }

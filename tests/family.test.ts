@@ -183,17 +183,19 @@ describe('FamilySystem commands', () => {
     expect(h.added).toEqual(['village-hearth|Visit the neighbours|1.6']);
   });
 
-  it('opens, talks for two points a visit, and closes', () => {
+  it('opens, talks for two points once a day, and closes', () => {
     const h = boot();
     expect(h.module.action('open', undefined, h.ctx)).toBe(true);
     expect(h.view().open).toBe(true);
 
     expect(h.module.action('talk', { name: 'Aoi' }, h.ctx)).toBe(true);
     expect(h.friendship.pointsWith('Aoi')).toBe(TALK_POINTS);
+    // A second conversation the same day is heard kindly, but grants nothing:
+    // relationships are not a rapid-click counter.
     expect(h.module.action('talk', { name: 'Aoi' }, h.ctx)).toBe(true);
-    expect(h.friendship.pointsWith('Aoi')).toBe(TALK_POINTS * 2);
-    expect(h.view().line).toContain('Aoi');
-    expect(h.view().villagers.find((villager) => villager.name === 'Aoi')?.points).toBe(TALK_POINTS * 2);
+    expect(h.friendship.pointsWith('Aoi')).toBe(TALK_POINTS);
+    expect(h.view().line).toContain('already spoken today');
+    expect(h.view().villagers.find((villager) => villager.name === 'Aoi')?.points).toBe(TALK_POINTS);
 
     expect(h.module.action('talk', { name: 'Nobody' }, h.ctx)).toBe(false);
     expect(h.module.action('close', undefined, h.ctx)).toBe(true);

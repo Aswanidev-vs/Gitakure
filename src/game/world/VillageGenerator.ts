@@ -43,6 +43,19 @@ export class VillageGenerator {
     });
   }
 
+  /**
+   * Collider for a rotated box: the tight axis-aligned bounds of the rotated
+   * footprint. House meshes carry a yaw, so an unrotated AABB either clipped
+   * corners the player could walk through or blocked air beside the walls.
+   */
+  private addRotatedBoxCollider(
+    x: number, y: number, z: number, hx: number, hy: number, hz: number, rotY: number,
+  ): void {
+    const cos = Math.abs(Math.cos(rotY));
+    const sin = Math.abs(Math.sin(rotY));
+    this.addBoxCollider(x, y, z, cos * hx + sin * hz, hy, sin * hx + cos * hz);
+  }
+
   build(): VillageResult {
     // Kept for the campfire/bench vista and secondary props; the landmark
     // footprints themselves now follow the exact §7.3 coordinate map.
@@ -73,7 +86,7 @@ export class VillageGenerator {
       house.position.set(spot.x, y, spot.z);
       house.rotation.y = spot.rot;
       this.group.add(house);
-      this.addBoxCollider(spot.x, y, spot.z, spot.w * 0.42, spot.secondFloor ? 7 : 3.6, spot.d * 0.42);
+      this.addRotatedBoxCollider(spot.x, y, spot.z, spot.w * 0.42, spot.secondFloor ? 7 : 3.6, spot.d * 0.42, spot.rot);
 
       // Mossy river-stone pad supporting the raised yard (spec §2.2).
       this.buildFoundationWall(spot.x, y, spot.z, spot.w, spot.d);
@@ -99,6 +112,7 @@ export class VillageGenerator {
     const pagoda = createPagoda({ tiers: 4, height: 14 });
     pagoda.position.set(pagodaX, this.terrain.heightAt(pagodaX, pagodaZ), pagodaZ);
     this.group.add(pagoda);
+    this.addBoxCollider(pagodaX, this.terrain.heightAt(pagodaX, pagodaZ), pagodaZ, 1.7, 6, 1.7);
 
     // Kavu-Jinja Sacred Sanctuary Pavilion directly behind the main Torii (-1, -48)
     const shrinePavilion = createShrineSanctuary({ scale: 1.05 });
@@ -163,6 +177,12 @@ export class VillageGenerator {
     // Riverside wooden dock / pier
     const dock = this.buildDock(dockX, dockZ);
     this.group.add(dock);
+    // The deck is standable: register it like a flat bridge (no rails), so the
+    // player steps up onto the planks instead of wading through them.
+    const dockY = this.terrain.heightAt(dockX, dockZ);
+    this.walkableArches.push({
+      x: dockX, z: dockZ, halfLen: 1.6, halfWidth: 0.9, rotY: 0, baseY: dockY + 0.42, arch: 0,
+    });
 
     // Paddy plot near the village.
     const paddy = createPaddyPlot({ columns: 2, rows: 2, seed: 7 });
@@ -192,7 +212,7 @@ export class VillageGenerator {
     cottage.position.set(cottageX, cottageY, cottageZ);
     cottage.rotation.y = -0.6;
     this.group.add(cottage);
-    this.addBoxCollider(cottageX, cottageY, cottageZ, 2.4, 3.2, 2.2);
+    this.addRotatedBoxCollider(cottageX, cottageY, cottageZ, 2.4, 3.2, 2.2, -0.6);
 
     for (let i = 0; i < 3; i++) {
       const h = 2.8 + i * 0.4;
@@ -217,7 +237,7 @@ export class VillageGenerator {
     farmHouse.position.set(farmX, farmY, farmZ);
     farmHouse.rotation.y = 0.8;
     this.group.add(farmHouse);
-    this.addBoxCollider(farmX, farmY, farmZ, 2.8, 3.5, 2.4);
+    this.addRotatedBoxCollider(farmX, farmY, farmZ, 2.8, 3.5, 2.4, 0.8);
 
     const westPaddy = createPaddyPlot({ columns: 3, rows: 2, width: 5, depth: 3.5, seed: 19 });
     westPaddy.position.set(farmX + 6, this.terrain.heightAt(farmX + 6, farmZ - 2), farmZ - 2);
@@ -237,7 +257,7 @@ export class VillageGenerator {
     northPavilion.position.set(shrineX - 1.5, northPavY, shrineZ - 6);
     northPavilion.rotation.y = 0.3;
     this.group.add(northPavilion);
-    this.addBoxCollider(shrineX - 1.5, northPavY, shrineZ - 6, 1.9, 3.8, 1.8);
+    this.addRotatedBoxCollider(shrineX - 1.5, northPavY, shrineZ - 6, 1.9, 3.8, 1.8, 0.3);
 
     const shrineLantern = createStoneLantern({ withLight: true });
     shrineLantern.position.set(shrineX + 2.2, this.terrain.heightAt(shrineX + 2.2, shrineZ + 1), shrineZ + 1);
@@ -354,6 +374,21 @@ export class VillageGenerator {
       fGroup.position.set(midX, midY, midZ);
       fGroup.rotation.y = -angle;
       this.group.add(fGroup);
+
+      // Fences are solid: an AABB along the segment (posts + rails), based a
+      // little below the lowest sampled ground so slopes cannot leak under it.
+      const baseY = Math.min(
+        this.terrain.heightAt(seg.x1, seg.z1),
+        midY,
+        this.terrain.heightAt(seg.x2, seg.z2),
+      ) - 0.3;
+      const aligned = Math.abs(dx) < 0.01 || Math.abs(dz) < 0.01;
+      if (aligned) {
+        this.addBoxCollider(
+          midX, baseY, midZ,
+          Math.abs(dx) / 2 + 0.14, 1.15, Math.abs(dz) / 2 + 0.14,
+        );
+      }
     }
   }
 

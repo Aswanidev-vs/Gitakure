@@ -6,7 +6,18 @@ import type { Weather } from '@/types';
 // Layers: wind (filtered noise), water (filtered noise + LFO), birds (daytime
 // chirps), crickets (night chirps), rain (high-passed noise). Responds to
 // time-of-day and weather. Separate master/ambience/sfx volume controls.
-// Music is optional (not implemented here — a simple pad could be added).
+// Music is a quiet generative pad (two detuned sines through a slow-breathing
+// lowpass), off unless the player enables it in settings.
+
+const WIND_BASE_GAIN = 0.18;
+const WATER_BASE_GAIN = 0.12;
+/** Distance (m) from the river centreline where water reaches its far
+ *  gain (0.35x base) and wind its most open gain (1.3x base). */
+const RIVER_AUDIBLE_RANGE = 30;
+/** Distance (m) from the village centre inside which the hush applies. */
+const VILLAGE_HUSH_RANGE = 18;
+const DEFAULT_VILLAGE_X = 18;
+const DEFAULT_VILLAGE_Z = -10;
 
 export class AudioSystem {
   private ctx: AudioContext | null = null;
@@ -18,6 +29,16 @@ export class AudioSystem {
   private layers: Record<string, { gain: GainNode; nodes: AudioNode[] }> = {};
   private birdTimer = 0;
   private cricketTimer = 0;
+  /** 0..1 proximity of the campfire to the player; drives crackle pops. */
+  private campfireLevel = 0;
+  private crackleTimer = 0;
+  /** Target layer gains from setListenerContext; eased toward in update(). */
+  private windGainTarget = WIND_BASE_GAIN;
+  private waterGainTarget = WATER_BASE_GAIN;
+  /** 0..1 raw village proximity from setListenerContext. */
+  private villageProximityTarget = 0;
+  /** 0..1 smoothed village proximity; drives the daytime bird interval. */
+  private villageProximity = 0;
 
   constructor(settings: AudioSettings) {
     this.settings = settings;
@@ -47,6 +68,7 @@ export class AudioSystem {
     this.buildWind();
     this.buildWater();
     this.buildRain();
+    this.buildMusic();
     this.started = true;
   }
 
@@ -67,7 +89,7 @@ export class AudioSystem {
     filter.type = 'lowpass';
     filter.frequency.value = 400;
     const gain = this.ctx.createGain();
-    gain.gain.value = 0.18;
+    gain.gain.value = WIND_BASE_GAIN;
     // Slow LFO on filter frequency for gusts.
     const lfo = this.ctx.createOscillator();
     lfo.frequency.value = 0.1;
@@ -93,7 +115,7 @@ export class AudioSystem {
     filter.frequency.value = 800;
     filter.Q.value = 0.5;
     const gain = this.ctx.createGain();
-    gain.gain.value = 0.12;
+    gain.gain.value = WATER_BASE_GAIN;
     src.connect(filter);
     filter.connect(gain);
     gain.connect(this.ambience);
@@ -116,6 +138,37 @@ export class AudioSystem {
     gain.connect(this.sfx);
     src.start();
     this.layers.rain = { gain, nodes: [src, filter, gain] };
+  }
+
+  /** Quiet generative pad: G3 + D4 sines breathing through a lowpass. */
+  private buildMusic(): void {
+    if (!this.ctx || !this.sfx) return;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 520;
+    filter.Q.value = 0.4;
+    const gain = this.ctx.createGain();
+    gain.gain.value = this.settings.music ? 0.055 : 0;
+    const lfo = this.ctx.createOscillator();
+    lfo.frequency.value = 0.07;
+    const lfoGain = this.ctx.createGain();
+    lfoGain.gain.value = 170;
+    lfo.connect(lfoGain);
+    lfoGain.connect(filter.frequency);
+    lfo.start();
+    const nodes: AudioNode[] = [filter, gain, lfo, lfoGain];
+    for (const freq of [196, 293.66, 392]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      osc.detune.value = (Math.random() - 0.5) * 7;
+      osc.connect(filter);
+      osc.start();
+      nodes.push(osc);
+    }
+    filter.connect(gain);
+    gain.connect(this.sfx);
+    this.layers.music = { gain, nodes };
   }
 
   private chirp(freq: number, duration: number, gainValue: number): void {
@@ -144,13 +197,23 @@ export class AudioSystem {
     const rainGain = this.layers.rain?.gain;
     if (rainGain) rainGain.gain.value += (rainTarget - rainGain.gain.value) * Math.min(1, dt * 2);
 
+    // Location-aware wind/water: ease toward the setListenerContext
+    // targets, same easing style as rain above.
+    const ease = Math.min(1, dt * 2);
+    this.villageProximity += (this.villageProximityTarget - this.villageProximity) * ease;
+    const windGain = this.layers.wind?.gain;
+    if (windGain) windGain.gain.value += (this.windGainTarget - windGain.gain.value) * ease;
+    const waterGain = this.layers.water?.gain;
+    if (waterGain) waterGain.gain.value += (this.waterGainTarget - waterGain.gain.value) * ease;
+
     // Birds by day, crickets by night.
     const isDay = timeOfDay === 'morning' || timeOfDay === 'afternoon' || timeOfDay === 'sunrise';
     const isNight = timeOfDay === 'night' || timeOfDay === 'evening';
     if (isDay && weather === 'clear') {
       this.birdTimer -= dt;
       if (this.birdTimer <= 0) {
-        this.birdTimer = 2 + Math.random() * 4;
+        // Village birdsong: chirps come more often near the village centre.
+        this.birdTimer = (2 + Math.random() * 4) * (1 - 0.55 * this.villageProximity);
         this.chirp(1800 + Math.random() * 800, 0.15, 0.15);
       }
     }
@@ -161,6 +224,107 @@ export class AudioSystem {
         this.chirp(4200 + Math.random() * 400, 0.05, 0.08);
       }
     }
+
+    // Campfire crackle: irregular pops that fade with distance.
+    if (this.campfireLevel > 0.04) {
+      this.crackleTimer -= dt;
+      if (this.crackleTimer <= 0) {
+        this.crackleTimer = 0.04 + Math.random() * 0.35;
+        this.playCrackle(this.campfireLevel);
+      }
+    }
+  }
+
+  /**
+   * Listener position for location-aware ambience. Cheap per-tick setter:
+   * plain number writes only (no allocations, nothing touched on the audio
+   * graph), so it is safe to call every frame, including before start();
+   * update() applies the eased gains and is guarded on !started.
+   * `riverCenterX` is the river centreline X at the listener's Z (e.g.
+   * terrain.riverCenterAt(z)); village centre defaults to (18, -10).
+   */
+  setListenerContext(
+    x: number,
+    z: number,
+    riverCenterX: number,
+    villageX: number = DEFAULT_VILLAGE_X,
+    villageZ: number = DEFAULT_VILLAGE_Z,
+  ): void {
+    // River proximity: 1 at the centreline, 0 at/beyond RIVER_AUDIBLE_RANGE.
+    // Smoothstepped so the gain has no kink crossing the centreline.
+    const riverT = Math.max(0, Math.min(1, 1 - Math.abs(x - riverCenterX) / RIVER_AUDIBLE_RANGE));
+    const riverProximity = riverT * riverT * (3 - 2 * riverT);
+
+    // Village proximity: 1 at the centre, 0 at/beyond VILLAGE_HUSH_RANGE.
+    const dx = x - villageX;
+    const dz = z - villageZ;
+    const villageT = Math.max(0, Math.min(1, 1 - Math.sqrt(dx * dx + dz * dz) / VILLAGE_HUSH_RANGE));
+    this.villageProximityTarget = villageT * villageT * (3 - 2 * villageT);
+
+    // Village hush: both layers dip slightly inside the village (down to
+    // 0.7x at the centre); the smoothed proximity also speeds daytime birds.
+    const hush = 1 - 0.3 * this.villageProximityTarget;
+    // Water: 1.6x base at the river, 0.35x base far from it.
+    this.waterGainTarget = WATER_BASE_GAIN * (0.35 + 1.25 * riverProximity) * hush;
+    // Wind: sheltered near the banks (0.7x), open in the fields (1.3x).
+    this.windGainTarget = WIND_BASE_GAIN * (1.3 - 0.6 * riverProximity) * hush;
+  }
+
+  /** Proximity of the campfire (0 = far/silent, 1 = beside the fire). */
+  setCampfireLevel(level: number): void {
+    this.campfireLevel = Math.max(0, Math.min(1, level));
+  }
+
+  private playCrackle(level: number): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1600 + Math.random() * 1800;
+    filter.Q.value = 1.2;
+    const gain = this.ctx.createGain();
+    const peak = (0.02 + Math.random() * 0.09) * level;
+    gain.gain.setValueAtTime(peak, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfx);
+    src.start(t, Math.random() * 1.5);
+    src.stop(t + 0.06);
+  }
+
+  /**
+   * One stride of ground contact. Grass is a soft low thud, packed path a
+   * sharper tap, water a quiet splash — quiet enough to sit under ambience.
+   */
+  playFootstep(surface: 'grass' | 'path' | 'water'): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    const filter = this.ctx.createBiquadFilter();
+    if (surface === 'water') {
+      filter.type = 'lowpass';
+      filter.frequency.value = 900;
+    } else if (surface === 'path') {
+      filter.type = 'bandpass';
+      filter.frequency.value = 1400;
+      filter.Q.value = 0.8;
+    } else {
+      filter.type = 'lowpass';
+      filter.frequency.value = 420;
+    }
+    const gain = this.ctx.createGain();
+    const peak = surface === 'water' ? 0.05 : surface === 'path' ? 0.07 : 0.055;
+    gain.gain.setValueAtTime(peak * (0.8 + Math.random() * 0.4), t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + (surface === 'water' ? 0.16 : 0.09));
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfx);
+    src.start(t, Math.random() * 1.8);
+    src.stop(t + 0.2);
   }
 
   setSettings(settings: AudioSettings): void {
@@ -168,6 +332,10 @@ export class AudioSystem {
     if (this.master) this.master.gain.value = settings.master;
     if (this.ambience) this.ambience.gain.value = settings.ambience;
     if (this.sfx) this.sfx.gain.value = settings.sfx;
+    const musicGain = this.layers.music?.gain;
+    if (musicGain && this.ctx) {
+      musicGain.gain.setTargetAtTime(settings.music ? 0.055 : 0, this.ctx.currentTime, 0.8);
+    }
   }
 
   /** Resonant brass Suzu temple bell chime with shimmer overtones. */
@@ -255,6 +423,62 @@ export class AudioSystem {
       osc.start(at);
       osc.stop(at + 0.62);
     });
+  }
+
+  /** Short filtered-noise splash for casts, snaps and entries to water. */
+  playSplash(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1400, t);
+    filter.frequency.exponentialRampToValueAtTime(320, t + 0.22);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.16, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfx);
+    src.start(t);
+    src.stop(t + 0.28);
+  }
+
+  /** Quick downward pluck — the bite cue a fishing player listens for. */
+  playPluck(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(880, t);
+    osc.frequency.exponentialRampToValueAtTime(520, t + 0.12);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.14, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.18);
+    osc.connect(gain);
+    gain.connect(this.sfx);
+    osc.start(t);
+    osc.stop(t + 0.2);
+  }
+
+  /** Low soil thud for tilling a bed. */
+  playThud(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, t);
+    osc.frequency.exponentialRampToValueAtTime(68, t + 0.14);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.18, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.2);
+    osc.connect(gain);
+    gain.connect(this.sfx);
+    osc.start(t);
+    osc.stop(t + 0.22);
   }
 
   /** Resume the AudioContext after a user gesture. */

@@ -79,11 +79,16 @@ export class WorldManager {
     this.group.add(this.fireflies.points);
   }
 
-  /** Build the async vegetation + instanced prop layers (they load GLB prototypes). */
-  async build(): Promise<void> {
+  /** Build the async vegetation + instanced prop layers (they load GLB prototypes).
+   * `onPhase` fires before each named step so the loader can show real progress
+   * and yield between the heavy synchronous chunks. */
+  async build(onPhase?: (phase: 'plants' | 'props' | 'village') => void | Promise<void>): Promise<void> {
+    await onPhase?.('plants');
     await this.vegetation.build();
+    await onPhase?.('props');
     await this.props.build();
     this.registerGrassTint();
+    await onPhase?.('village');
     // The home region never streams, so its foliage and buildings can be merged
     // once at load: ~3,000 draw calls collapse to a few hundred, and the merge
     // is bucketed per cell so the results stay frustum- and shadow-cullable.
@@ -113,6 +118,11 @@ export class WorldManager {
     this.seasonal.register(MAT.palmFrond(), 'foliage');
     this.seasonal.register(MAT.bamboo(), 'foliage');
     this.seasonal.register(MAT.bambooNode(), 'foliage');
+    // The land itself follows the season too: frost-bright in winter, warm
+    // straw in autumn, darkened wet earth in the monsoon. Both ground
+    // materials (home terrain + streamed tiles) share the ground kind.
+    this.seasonal.register(this.terrain.mesh.material as THREE.MeshStandardMaterial, 'ground');
+    this.seasonal.register(this.wilderness.groundMaterial, 'ground');
     this.registerGrassTint();
     this.seasonal.apply(true);
   }
@@ -147,6 +157,17 @@ export class WorldManager {
     group.position.set(x, this.heightAt(x, z), z);
     this.group.add(group);
     this.plantedBeds.set(id, group);
+  }
+
+  /** Remove every planted bed (New Journey: the beds were never sown). */
+  clearPlantedBeds(): void {
+    for (const bed of this.plantedBeds.values()) {
+      bed.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.geometry?.dispose();
+      });
+      bed.removeFromParent();
+    }
+    this.plantedBeds.clear();
   }
 
   /** Expanding ring on whichever water body is nearest the event. */
