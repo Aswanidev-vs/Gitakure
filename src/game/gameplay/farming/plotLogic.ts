@@ -5,6 +5,8 @@
 // state machine without a renderer. FarmingSystem only wires this logic to
 // meshes, interactables and the world clock.
 
+import type { Season } from '@/types';
+
 export type PlotState = 'wild' | 'tilled' | 'planted' | 'ripe' | 'harvested';
 
 export const PLOT_STATES: readonly PlotState[] = ['wild', 'tilled', 'planted', 'ripe', 'harvested'];
@@ -80,6 +82,37 @@ export const MAX_STAGE = 3;
 export const MIN_WATER = 0.2;
 /** Soil loses this much moisture per in-game hour. */
 export const WATER_DRAIN_PER_HOUR = 1 / 36;
+
+/**
+ * How fast each crop grows in each season. Rice thirsts for the monsoon,
+ * chilli for summer sun; winter slows every bed but never stops it.
+ * Unlisted combinations grow at a gentle off-season pace.
+ */
+const SEASON_GROWTH: Readonly<Record<string, Partial<Record<Season, number>>>> = {
+  rice: { monsoon: 1.6, spring: 1.15 },
+  banana: { summer: 1.3, monsoon: 1.3, spring: 1.1 },
+  chili: { summer: 1.45, autumn: 1.2 },
+};
+
+export function seasonGrowthFactor(cropId: string | null, season: Season | undefined): number {
+  if (!season) return 1;
+  if (season === 'winter') return 0.55;
+  return SEASON_GROWTH[cropId ?? '']?.[season] ?? 0.8;
+}
+
+/** Moisture drain multiplier per season: monsoon rain keeps beds damp,
+ * summer heat drinks them dry. */
+const SEASON_DRAIN: Readonly<Record<Season, number>> = {
+  spring: 1,
+  summer: 1.4,
+  monsoon: 0.45,
+  autumn: 1.1,
+  winter: 0.7,
+};
+
+export function seasonDrainFactor(season: Season | undefined): number {
+  return season ? SEASON_DRAIN[season] : 1;
+}
 
 export const SEED_CROPS: Readonly<Record<string, string>> = {
   seed_rice: 'rice',
@@ -214,13 +247,14 @@ export function harvestPlot(plot: Plot, next: () => number): HarvestResult | nul
  * save reload from starving a bed that was damp the whole time, and it makes a
  * dry bed stall rather than fail.
  */
-export function advancePlot(plot: Plot, hours: number): AdvanceResult {
+export function advancePlot(plot: Plot, hours: number, season?: Season): AdvanceResult {
   const result: AdvanceResult = { grew: false, staged: false, ripened: false, dried: false };
   if (!(hours > 0)) return result;
 
   if (plot.state === 'planted' && plot.water > MIN_WATER) {
     const stageBefore = plot.stage;
-    plot.hoursGrown = Math.min(plot.hoursGrown + hours, HOURS_PER_STAGE * MAX_STAGE);
+    const grown = hours * seasonGrowthFactor(plot.cropId, season);
+    plot.hoursGrown = Math.min(plot.hoursGrown + grown, HOURS_PER_STAGE * MAX_STAGE);
     plot.stage = stageForHours(plot.hoursGrown);
     result.grew = true;
     result.staged = plot.stage !== stageBefore;
@@ -231,7 +265,7 @@ export function advancePlot(plot: Plot, hours: number): AdvanceResult {
   }
 
   if (canWater(plot)) {
-    const wetter = Math.max(0, plot.water - hours * WATER_DRAIN_PER_HOUR);
+    const wetter = Math.max(0, plot.water - hours * WATER_DRAIN_PER_HOUR * seasonDrainFactor(season));
     if (wetter < plot.water) {
       plot.water = wetter;
       result.dried = true;

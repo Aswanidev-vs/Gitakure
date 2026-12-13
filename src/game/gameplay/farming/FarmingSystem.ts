@@ -148,7 +148,7 @@ export class FarmingSystem implements GameplayModule {
 
     for (let i = 0; i < this.plots.length; i++) {
       const plot = this.plots[i]!;
-      const result = advancePlot(plot, hours);
+      const result = advancePlot(plot, hours, ctx.clock().season);
       if (!result.staged && !result.ripened) continue;
       this.refreshPlot(i, ctx);
       if (result.ripened) {
