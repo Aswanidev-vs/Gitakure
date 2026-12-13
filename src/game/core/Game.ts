@@ -121,6 +121,10 @@ export class Game {
   private marketStock = 2;
   /** Day each villager last granted the daily conversation point. */
   private readonly npcTalkDay = new Map<string, number>();
+  /** Children currently embodied in the world, keyed by name. */
+  private readonly familyFigures = new Map<string, NPC>();
+  private familySyncTimer = 0;
+  private spouseRelocatedTo: string | null = null;
   private lastKnownDay = 1;
   private composer: EffectComposer | null = null;
   private gtao: GTAOPass | null = null;
@@ -1025,6 +1029,87 @@ export class Game {
     });
   }
 
+  /**
+   * Family outcomes become world-facing: a spouse's days re-centre on the
+   * cottage (the same villager figure, re-homed — never a duplicate), and
+   * children appear as small figures living in the yard. Polled at 1 Hz
+   * because the family module owns the truth; this only mirrors it.
+   */
+  private syncFamilyFigures(announce = true): void {
+    const slice = this.playRuntime.state().modules.family as
+      | { spouse?: unknown; children?: Array<{ name?: unknown }> }
+      | undefined;
+    const cottageDoor = { x: 27.5, z: -11 };
+    const spouseName = typeof slice?.spouse === 'string' ? slice.spouse : null;
+    if (spouseName && this.spouseRelocatedTo !== spouseName) {
+      const npc = this.npcs.find((n) => n.name === spouseName);
+      if (npc) {
+        const home = new THREE.Vector3(cottageDoor.x, this.worldManager.heightAt(cottageDoor.x, cottageDoor.z), cottageDoor.z);
+        npc.relocate(home, [
+          { start: 0, x: cottageDoor.x, z: cottageDoor.z },
+          { start: 0.35, x: 8, z: 2 },
+          { start: 0.75, x: cottageDoor.x, z: cottageDoor.z },
+        ]);
+        this.spouseRelocatedTo = spouseName;
+        if (announce) {
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: `${spouseName} has moved their things into the cottage. The yard feels lived-in now.` });
+        }
+      }
+    }
+
+    const childNames = new Set<string>();
+    for (const child of slice?.children ?? []) {
+      if (typeof child?.name === 'string' && child.name) childNames.add(child.name);
+    }
+    for (const name of childNames) {
+      if (this.familyFigures.has(name)) continue;
+      const yard = { x: 26, z: -9 };
+      const figure = new NPC(
+        {
+          name, role: 'child', wanderRadius: 5, seed: name.length * 977 + 13,
+          schedule: [
+            { start: 0, x: yard.x, z: yard.z },
+            { start: 0.4, x: 8, z: 0 },
+            { start: 0.75, x: yard.x, z: yard.z },
+          ],
+        },
+        new THREE.Vector3(yard.x, this.worldManager.heightAt(yard.x, yard.z), yard.z),
+      );
+      this.sceneManager.scene.add(figure.group);
+      this.npcs.push(figure);
+      this.familyFigures.set(name, figure);
+      this.note(`child-${name}`, `${name} of the house`, `A small voice in the cottage yard, yours to watch grow.`);
+      this.markDiscovered(`child-${name}`);
+      this.interactions?.add({
+        id: `child-${name}`,
+        label: `Talk to ${name}`,
+        position: figure.group.position,
+        radius: 2.2,
+        onInteract: () => {
+          if (!this.player) return;
+          const dialogue = figure.talkTo(this.player.group.position, {
+            timeOfDay: this.world.time,
+            weather: this.weatherSystem.current,
+            friendship: this.friendships.pointsWith(name),
+          });
+          this.player.playAction('wave', 1.1);
+          this.bridge.send({ type: 'dialogue', speaker: name, text: dialogue });
+        },
+      });
+      if (announce) {
+        this.bridge.send({ type: 'dialogue', speaker: 'You', text: `${name} has come to live in the cottage yard. Small feet, everywhere.` });
+      }
+    }
+    for (const [name, figure] of [...this.familyFigures]) {
+      if (childNames.has(name)) continue;
+      this.familyFigures.delete(name);
+      this.interactions?.remove(`child-${name}`);
+      const index = this.npcs.indexOf(figure);
+      if (index !== -1) this.npcs.splice(index, 1);
+      figure.dispose();
+    }
+  }
+
   private registerGameplay(): void {
     this.playRuntime.attach(this.gameplayContext());
     // Order is the order they appear in the state snapshot, not a dependency
@@ -1041,6 +1126,9 @@ export class Game {
     }
     this.director.syncDay(this.world.day);
     this.applyWorldChanges();
+    // Silent at boot: a loaded marriage is not news, and a dialogue here
+    // would cover the menu before the player has even begun.
+    this.syncFamilyFigures(false);
     this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
   }
 
@@ -1305,6 +1393,16 @@ export class Game {
     // Gameplay modules: fishing, farming, animals, cooking, family. They pause
     // with the menu so a fishing line cannot snap while nobody is watching.
     if (!this.isMenuMode) this.playRuntime.update(dt, this.gameplayContext());
+
+    // Mirror family milestones into the world (spouse re-homes, children
+    // appear) — checked once a second, changed only on actual transitions.
+    if (!this.isMenuMode) {
+      this.familySyncTimer += dt;
+      if (this.familySyncTimer >= 1) {
+        this.familySyncTimer = 0;
+        this.syncFamilyFigures();
+      }
+    }
 
     // NPCs wander (or follow their daily schedule).
     const playerBody = this.player
@@ -1738,6 +1836,7 @@ export class Game {
     this.boat = null;
     for (const npc of this.npcs) npc.dispose();
     this.npcs.length = 0;
+    this.familyFigures.clear();
     this.weatherSystem.dispose();
     this.audioSystem.dispose();
     this.githubWorld.dispose();

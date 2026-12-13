@@ -47,6 +47,8 @@ export interface NPCParams {
   schedule?: NPCScheduleEntry[];
 }
 
+export type NPCSchedule = NPCScheduleEntry[];
+
 /**
  * Peaceful Villager NPCs matching the 5 designs in Image 4.
  * Features custom procedural attire, hair, accessories (hats, beards, tools),
@@ -349,6 +351,19 @@ export class NPC {
     this.body.radius = this.collisionRadius;
     this.body.top = this.group.position.y + this.collisionHeight;
     return this.body;
+  }
+
+  /**
+   * Move house: a married villager's days re-centre on the cottage instead of
+   * their old post. The figure walks there through the normal schedule logic.
+   */
+  relocate(home: THREE.Vector3, schedule: NPCScheduleEntry[]): void {
+    this.home.copy(home);
+    this.target.copy(home);
+    this.schedule = [...schedule].sort((a, b) => a.start - b.start);
+    this.scheduledX = Number.NaN;
+    this.scheduledZ = Number.NaN;
+    this.scheduledPos = null;
   }
 
   /** Pick the scheduled waypoint for a world time fraction (0..1). */
