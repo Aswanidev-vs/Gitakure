@@ -19,6 +19,7 @@ const {
   WILDERNESS_STREAM_RADIUS,
   WILDERNESS_UNLOAD_RADIUS,
   WILDERNESS_RETIRED_CACHE_SIZE,
+  WILDERNESS_BUILD_BUDGET_MS,
 } = await import('@/game/world/WildernessSystem');
 const { mergeGroupByCell, MERGE_CELL_SIZE } = await import('@/game/world/WorldManager');
 
@@ -40,7 +41,7 @@ interface ChunkBag {
 function settled(px = 400, pz = 400) {
   const terrain = new TerrainSystem({ segments: 48 });
   const wild = new WildernessSystem(terrain);
-  // Streamed chunks build one per frame, so pump until the queue drains.
+  // Streamed chunks build within a per-frame time budget, so pump until the queue drains.
   for (let i = 0; i < 120; i++) wild.update(px, pz, i / 60);
   return { terrain, wild };
 }
@@ -181,6 +182,9 @@ describe('streaming hysteresis', () => {
 
   it('refreshes the detail ring of a chunk the player walks into, ground untouched', () => {
     const { terrain, wild } = settled();
+    // A zero budget guarantees exactly one upgrade per frame, so the pacing
+    // assertion below does not depend on how fast this machine builds.
+    wild.buildBudgetMs = 0;
     const bag = wild as unknown as ChunkBag;
     const outerX = 400 + WILDERNESS_CHUNK_SIZE * 2;
     const outerCx = Math.floor(outerX / WILDERNESS_CHUNK_SIZE);
@@ -199,7 +203,7 @@ describe('streaming hysteresis', () => {
     for (let i = 0; i < 120; i++) {
       const ringsBefore = new Map([...bag.chunks].map(([k, c]) => [k, c.detailRing]));
       wild.update(centreX, 400, 200 + i / 60);
-      // Detail rebuilds are paced: no frame touches two live chunks.
+      // With a zero budget, detail rebuilds are paced to one per frame.
       const rebuilt = [...bag.chunks].filter(([k, c]) => ringsBefore.has(k) && ringsBefore.get(k) !== c.detailRing);
       expect(rebuilt.length).toBeLessThanOrEqual(1);
     }
@@ -208,6 +212,66 @@ describe('streaming hysteresis', () => {
     expect(live.detailRing).toBe(0);
     expect(countDrawCalls(live.detail)).toBeGreaterThan(0);
     expect(live.group.children.find((child) => child.name === 'wilderness-ground')).toBe(ground);
+
+    wild.dispose();
+    terrain.dispose();
+  });
+});
+
+describe('chunk build budget', () => {
+  it('defaults to a small positive per-frame budget', () => {
+    const terrain = new TerrainSystem({ segments: 48 });
+    const wild = new WildernessSystem(terrain);
+
+    expect(wild.buildBudgetMs).toBe(WILDERNESS_BUILD_BUDGET_MS);
+    expect(wild.buildBudgetMs).toBeGreaterThan(0);
+    expect(wild.buildBudgetMs).toBeLessThanOrEqual(16);
+
+    wild.dispose();
+    terrain.dispose();
+  });
+
+  it('with a zero budget builds exactly one pending chunk per frame and still completes', () => {
+    const terrain = new TerrainSystem({ segments: 48 });
+    const wild = new WildernessSystem(terrain);
+    // Zero is the deterministic floor: the first build is guaranteed, and the
+    // elapsed check (>= 0) stops every further build in that frame.
+    wild.buildBudgetMs = 0;
+    const bag = wild as unknown as ChunkBag;
+
+    wild.update(400, 400, 0);
+    expect(wild.loadedChunkCount).toBe(1);
+    expect(bag.pending.length).toBeGreaterThan(1);
+
+    wild.update(400, 400, 1 / 60);
+    expect(wild.loadedChunkCount).toBe(2);
+
+    // Progress is guaranteed, so pumping eventually drains the whole ring.
+    for (let i = 2; i < 120 && bag.pending.length > 0; i++) wild.update(400, 400, i / 60);
+    expect(bag.pending).toHaveLength(0);
+    expect(wild.loadedChunkCount).toBe((2 * WILDERNESS_STREAM_RADIUS + 1) ** 2);
+
+    wild.dispose();
+    terrain.dispose();
+  });
+
+  it('keeps building within a frame while time remains in the budget', () => {
+    const terrain = new TerrainSystem({ segments: 48 });
+    const wild = new WildernessSystem(terrain);
+    const bag = wild as unknown as ChunkBag;
+
+    // Freeze the clock: elapsed never advances, so the whole pending ring
+    // fits inside the budget and lands in the first frame. That proves the
+    // pacing is time-based rather than a hard one-chunk-per-frame cap.
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    try {
+      wild.update(400, 400, 0);
+    } finally {
+      now.mockRestore();
+    }
+
+    expect(bag.pending).toHaveLength(0);
+    expect(wild.loadedChunkCount).toBe((2 * WILDERNESS_STREAM_RADIUS + 1) ** 2);
 
     wild.dispose();
     terrain.dispose();

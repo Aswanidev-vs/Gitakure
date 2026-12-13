@@ -18,6 +18,10 @@ export const WILDERNESS_STREAM_RADIUS = 2;
 export const WILDERNESS_UNLOAD_RADIUS = WILDERNESS_STREAM_RADIUS + 2;
 /** Retired chunks are kept warm so walking back does not rebuild them. */
 export const WILDERNESS_RETIRED_CACHE_SIZE = 64;
+/** Per-frame time slice for streaming builds. A single chunk build can still
+ * spike on low-end hardware, so the first pending chunk always builds; the
+ * budget only stops stacking further builds into the same frame. */
+export const WILDERNESS_BUILD_BUDGET_MS = 6;
 const DETAIL_SALT = 5171;
 const CHUNK_SEGMENTS = 10;
 const WATER_LINE = -0.35;
@@ -59,6 +63,18 @@ interface Point {
 export class WildernessSystem {
   readonly group = new THREE.Group();
   readonly trunks: WildernessTrunk[] = [];
+  /** Milliseconds of chunk/detail building allowed per frame. Settable so
+   * tests can pin the pacing (0 still guarantees one build per frame). */
+  buildBudgetMs = WILDERNESS_BUILD_BUDGET_MS;
+
+  /** Alias for {@link buildBudgetMs}, named after the work it paces. */
+  get chunkBuildBudgetMs(): number {
+    return this.buildBudgetMs;
+  }
+
+  set chunkBuildBudgetMs(value: number) {
+    this.buildBudgetMs = value;
+  }
 
   private readonly chunks = new Map<string, StreamedChunk>();
   private readonly retired = new Map<string, StreamedChunk>();
@@ -130,20 +146,36 @@ export class WildernessSystem {
       this.retarget(chunkX, chunkZ);
     }
 
-    // One chunk per frame. Crossing a boundary used to build five in a single
-    // frame, and merging makes each build heavier, not lighter, so the work is
-    // spread instead of landing as a hitch.
-    const next = this.pending.shift();
-    if (next) {
+    // Builds are paced by elapsed time, not by a fixed count. Crossing a
+    // boundary used to build five chunks in a single frame, and merging makes
+    // each build heavier, not lighter, so builds keep landing while the
+    // frame's budget lasts and stop when it runs out instead of stacking
+    // into a hitch. The first build is unconditional, so a zero (or spent)
+    // budget still makes progress at least one chunk per frame. Order is
+    // untouched: the same sorted queue is drained, just in time slices.
+    const frameStart = performance.now();
+    const budgetMs = this.buildBudgetMs;
+    let built = 0;
+    while (this.pending.length > 0) {
+      if (built > 0 && performance.now() - frameStart >= budgetMs) break;
+      const next = this.pending.shift()!;
       this.addChunk(next.cx, next.cz, next.key);
+      built += 1;
+    }
+    if (built > 0) {
       this.refreshTrunks();
       return;
     }
 
-    // Detail upgrades follow the same pacing and never share a frame with a
+    // Detail upgrades follow the same budget and never share a frame with a
     // fresh build, so walking into a bald chunk does not stack two builds.
-    const upgrade = this.pendingDetail.shift();
-    if (upgrade) this.upgradeDetail(upgrade);
+    let upgraded = 0;
+    while (this.pendingDetail.length > 0) {
+      if (upgraded > 0 && performance.now() - frameStart >= budgetMs) break;
+      const upgrade = this.pendingDetail.shift()!;
+      this.upgradeDetail(upgrade);
+      upgraded += 1;
+    }
   }
 
   private retarget(chunkX: number, chunkZ: number): void {

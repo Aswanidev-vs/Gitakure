@@ -23,8 +23,14 @@ const DEFAULTS = {
   json: null,
   viewport: '1280x720',
   move: false,
+  traverse: false,
   moveKey: 'KeyW',
 };
+
+// Far outside the authored home region (half-size 128 m), where the streamed
+// 5x5 wilderness ring is fully exercised. Matches the position the wilderness
+// perf tests settle at.
+const TRAVERSE_TARGET = { x: 400, z: 400 };
 
 const SOFTWARE_RE =
   /swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic|mesa offscreen|swangle/i;
@@ -34,7 +40,7 @@ const SOFTWARE_RE =
 function parseArgs(argv) {
   const out = { ...DEFAULTS };
   const numeric = new Set(['seconds', 'warmup', 'settle']);
-  const boolean = new Set(['move']);
+  const boolean = new Set(['move', 'traverse']);
 
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
@@ -90,6 +96,8 @@ function printUsage() {
       '  --warmup <n>         discarded warmup seconds before measuring (default 5)',
       '  --settle <ms>        fixed wait after the canvas appears (default 8000)',
       '  --move               hold a movement key for the measured window (default off)',
+      '  --traverse           after entering, teleport far into the wilderness, wait for',
+      '                       streaming to settle, then hold --moveKey (implies --move)',
       '  --moveKey <code>     movement key code to hold (default KeyW)',
       '  --label <name>       name recorded in the output',
       '  --project <dir>      project whose `bun run dev` is started if the URL is down',
@@ -447,6 +455,22 @@ function enterWorldInPage() {
   return (target.textContent || '').trim();
 }
 
+// Teleport the player via the debug hook the game exposes on window.__gitakure
+// (see Game.ts). Returns availability instead of throwing so a build without
+// the hook degrades to measuring the spawn area rather than failing the run.
+function teleportInPage(target) {
+  try {
+    const game = window.__gitakure;
+    if (!game || typeof game.teleport !== 'function') {
+      return { available: false, reason: 'window.__gitakure.teleport is not available', x: target.x, z: target.z };
+    }
+    game.teleport(target.x, target.z);
+    return { available: true, reason: null, x: target.x, z: target.z };
+  } catch (err) {
+    return { available: false, reason: String((err && err.message) || err), x: target.x, z: target.z };
+  }
+}
+
 // ------------------------------------------------------------------- stats
 
 function percentile(sorted, p) {
@@ -523,6 +547,11 @@ function renderReport(report) {
   lines.push(`Browser        : ${report.browserSource}`);
   lines.push(`Canvas         : ${report.canvas.largest ? `${report.canvas.largest.width}x${report.canvas.largest.height} (${report.canvas.canvasCount} canvases)` : 'none'}`);
   lines.push(`Warmup/settle  : ${report.warmup}s discarded, ${report.settle}ms settle`);
+  if (report.traverse) {
+    lines.push(
+      `Traverse       : yes (teleported to ${report.traverseTarget?.x}, ${report.traverseTarget?.z})`,
+    );
+  }
   lines.push(`Measured at    : ${report.timestamp}`);
 
   const s = report.stats;
@@ -655,7 +684,11 @@ async function main() {
     // movement key is what makes those two optimisations observable at all.
     let threeInfoMoving = null;
     let enteredVia = null;
-    if (options.move) {
+    let traverseTeleport = null;
+    // --traverse measures a held-key walk too, just starting far out in the
+    // streamed wilderness instead of at the village spawn.
+    const holdingKey = options.move || options.traverse;
+    if (holdingKey) {
       // The menu disables entry buttons while the world builds; a DOM click
       // on a disabled button is a no-op, so wait for enablement first —
       // otherwise the profile silently measures the menu vista again.
@@ -676,6 +709,39 @@ async function main() {
       if (entered) {
         process.stdout.write(`Entered the world via "${entered}" ...\n`);
         await sleep(5000);
+        if (options.traverse) {
+          traverseTeleport = await page.evaluate(teleportInPage, TRAVERSE_TARGET).catch((err) => ({
+            available: false,
+            reason: `teleport call failed: ${String((err && err.message) || err)}`,
+            x: TRAVERSE_TARGET.x,
+            z: TRAVERSE_TARGET.z,
+          }));
+          if (traverseTeleport && traverseTeleport.available) {
+            process.stdout.write(
+              `Teleported to (${TRAVERSE_TARGET.x}, ${TRAVERSE_TARGET.z}); waiting for wilderness streaming to settle ...\n`,
+            );
+            // Confirm the teleport actually landed, then give the streamer
+            // time well past a 5x5 ring build before the key is held. The
+            // settle floor keeps a short --settle from measuring mid-stream.
+            await page
+              .waitForFunction(
+                (target) => {
+                  const p = window.__gitakure?.playerPosition?.();
+                  return (
+                    Array.isArray(p) && Math.hypot(p[0] - target.x, p[2] - target.z) < 2
+                  );
+                },
+                TRAVERSE_TARGET,
+                { timeout: 15000, polling: 200 },
+              )
+              .catch(() => null);
+            await sleep(Math.max(options.settle, 5000));
+          } else {
+            process.stderr.write(
+              `perf: --traverse requested but teleport is unavailable (${(traverseTeleport && traverseTeleport.reason) || 'unknown reason'}); measuring from spawn.\n`,
+            );
+          }
+        }
       } else {
         process.stdout.write('No menu entry button found; measuring the menu view.\n');
       }
@@ -688,7 +754,7 @@ async function main() {
       await page.evaluate(sampleFramesInPage, options.warmup * 1000);
     }
 
-    if (options.move) {
+    if (holdingKey) {
       threeInfoMoving = await page.evaluate(threeInfoInPage).catch(() => null);
     }
 
@@ -700,7 +766,7 @@ async function main() {
     );
     const wallMs = Date.now() - wallStart;
 
-    if (options.move) {
+    if (holdingKey) {
       await page.evaluate(setKeyInPage, { code: options.moveKey, down: false });
     }
 
@@ -727,9 +793,12 @@ async function main() {
       canvas,
       threeInfo,
       threeInfoMoving,
-      move: options.move,
+      move: holdingKey,
       enteredVia,
-      moveKey: options.move ? options.moveKey : null,
+      traverse: options.traverse,
+      traverseTarget: options.traverse ? { ...TRAVERSE_TARGET } : null,
+      traverseTeleport,
+      moveKey: holdingKey ? options.moveKey : null,
       stats,
       wallMs,
       effectiveFps: wallMs > 0 ? (stats.samples / wallMs) * 1000 : null,
