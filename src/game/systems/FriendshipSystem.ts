@@ -1,7 +1,7 @@
 // Tracks the player's relationships with villagers. Gift items raise
 // friendship; the state is small and serializable for save files.
 
-const GIFT_ITEMS = new Set(['flower', 'orange', 'mushroom', 'tea', 'wood', 'stone']);
+const GIFT_ITEMS = new Set(['flower', 'orange', 'mushroom', 'tea', 'wood', 'stone', 'ore', 'wool', 'feather']);
 
 export type FriendLevel = 'stranger' | 'acquaintance' | 'friend' | 'close friend' | 'partner';
 

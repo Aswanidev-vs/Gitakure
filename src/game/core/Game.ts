@@ -60,6 +60,21 @@ import { STATIC_MAP_MARKERS, type MapMarker } from '@/game/map/mapData';
 /** A new journey begins, and a rest wakes, at 6 a.m. */
 const MORNING_TIME = 0.25;
 
+/** Stamina/health restored by eating raw foods and legacy dishes. Cooked
+ * recipes route through cooking.eat instead and restore much more. */
+const FOOD_RESTORE: Record<string, [number, number]> = {
+  orange: [12, 0],
+  mushroom: [10, 2],
+  tea: [14, 2],
+  rice: [8, 0],
+  banana: [12, 2],
+  milk: [16, 6],
+  'dish-floral-tea': [22, 6],
+  'dish-mushroom-skewer': [26, 8],
+  'dish-fish-soup': [30, 10],
+  'dish-citrus-salad': [20, 5],
+};
+
 /**
  * Game — top-level Three.js orchestrator. Owns the renderer, scene, camera,
  * lighting, loop, and the world systems. Communicates with Vue only through
@@ -119,6 +134,8 @@ export class Game {
   private campfireSat = false;
   /** Two packets a day, so the stall is a source with a real limit. */
   private marketStock = 2;
+  /** Loose ore at the quarry face; renews each morning like the market. */
+  private oreStock = 3;
   /** Day each villager last granted the daily conversation point. */
   private readonly npcTalkDay = new Map<string, number>();
   /** Children currently embodied in the world, keyed by name. */
@@ -466,12 +483,14 @@ export class Game {
     this.discoveredLandmarks.clear();
     this.npcTalkDay.clear();
     this.marketStock = 2;
+    this.oreStock = 3;
     this.campfireSat = false;
 
     // World changes belong to the old journey: beds are un-sown again.
     this.worldManager.clearPlantedBeds();
     this.interactions?.setEnabled('devan-beds', false);
     this.interactions?.setEnabled('market', true);
+    this.interactions?.setEnabled('quarry', true);
 
     // Clock and seasons back to the first morning.
     this.world = { time: MORNING_TIME, day: 1, season: 'spring', weather: 'clear', seasonElapsed: 0 };
@@ -820,6 +839,24 @@ export class Game {
     });
     addLandmark('riverstone', 'Collect a river stone', 8, 8, 2,
       'You pocket a smooth stone from the bank.', 'stone');
+    // The quarry face: loose ore, a few lumps a day, renewed each morning.
+    this.note('quarry', 'The village quarry', 'Glittering ore in the cut stone. Villagers trade small gifts for it.');
+    this.interactions.add({
+      id: 'quarry',
+      label: 'Chip ore from the quarry',
+      position: new THREE.Vector3(24, this.worldManager.heightAt(24, 10) + 0.5, 10),
+      radius: 2.4,
+      onInteract: () => {
+        this.markDiscovered('quarry');
+        if (this.oreStock <= 0) {
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'The loose ore is picked clean for today. Rain will loosen more by morning.' });
+          return;
+        }
+        this.oreStock--;
+        collect('ore', 'You chip a glittering lump of ore from the quarry face.');
+        if (this.oreStock <= 0) this.interactions?.setEnabled('quarry', false);
+      },
+    });
     addLandmark('mushrooms', 'Gather forest mushrooms', 3, -5, 2,
       'A cluster of earthy mushrooms hides in the moss.', 'mushroom');
     // The seeded beds Devan's request plants. Registered now so its anchor sits
@@ -1436,6 +1473,8 @@ export class Game {
       this.lastKnownDay = this.world.day;
       this.marketStock = 2;
       this.interactions?.setEnabled('market', true);
+      this.oreStock = 3;
+      this.interactions?.setEnabled('quarry', true);
       this.campfireSat = false;
     }
     this.director.syncDay(this.world.day);
@@ -1827,9 +1866,27 @@ export class Game {
         if (recipeById(cmd.id)) {
           this.playRuntime.handleAction('cooking.eat', cmd.id);
           this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
+        } else if (cmd.id === 'book' || cmd.id === 'scroll') {
+          // Reading is not consuming: the diary and scroll stay in the pack.
+          if (this.inventory.has(cmd.id)) {
+            this.bridge.send({
+              type: 'dialogue', speaker: 'You',
+              text: cmd.id === 'book'
+                ? 'Your diary: "Day one. The valley is quieter than I remembered, and kinder."'
+                : 'The scroll hums an old folk melody about a river that remembers every traveller.',
+            });
+          }
         } else {
           const text = this.inventory.use(cmd.id);
-          if (text) this.bridge.send({ type: 'dialogue', speaker: 'You', text });
+          if (text) {
+            // Eating does what the flavour text says: food restores you.
+            const fx = FOOD_RESTORE[cmd.id];
+            if (fx) {
+              this.stats.restore(fx[0]);
+              this.stats.heal(fx[1]);
+            }
+            this.bridge.send({ type: 'dialogue', speaker: 'You', text });
+          }
         }
         this.bridge.send({ type: 'inventory', items: this.inventory.list() });
         break;

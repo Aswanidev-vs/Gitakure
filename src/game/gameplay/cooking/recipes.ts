@@ -65,6 +65,13 @@ export const RECIPES: readonly Recipe[] = [
     stamina: 20,
     health: 5,
   },
+  {
+    id: 'dish-meat-skewer',
+    description: 'Game meat roasted over embers — what the hunt was for.',
+    ingredients: [{ id: 'meat', need: 1 }],
+    stamina: 40,
+    health: 12,
+  },
 ];
 
 /** Anything the hearth can read and pay from; InventorySystem fits as is. */

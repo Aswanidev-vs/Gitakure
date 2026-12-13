@@ -61,7 +61,7 @@ const stocked = () =>
   });
 
 describe('cooking recipes', () => {
-  it('holds exactly the five dishes, with the stated costs and effects', () => {
+  it('holds exactly the six dishes, with the stated costs and effects', () => {
     const table = RECIPES.map((recipe) => ({
       id: recipe.id,
       ingredients: recipe.ingredients.map((ingredient) => `${ingredient.id}x${ingredient.need}`),
@@ -75,6 +75,7 @@ describe('cooking recipes', () => {
       { id: 'dish-veggie-stew', ingredients: ['vegetablex2', 'chilix1'], stamina: 35, health: 15 },
       { id: 'dish-omelette', ingredients: ['eggx2'], stamina: 40, health: 10 },
       { id: 'dish-milk-tea', ingredients: ['teax1', 'milkx1'], stamina: 20, health: 5 },
+      { id: 'dish-meat-skewer', ingredients: ['meatx1'], stamina: 40, health: 12 },
     ]);
   });
 
