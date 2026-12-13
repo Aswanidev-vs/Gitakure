@@ -164,6 +164,44 @@ describe('MovementSystem jump wiring', () => {
     expect(rise).toBeGreaterThan(0.2);
   });
 
+  it('falls off a bridge edge instead of snapping down, and coyote jump still fires', () => {
+    const { handlers, win } = stubWindow();
+    const scope = globalThis as unknown as { window?: unknown };
+    const previous = scope.window;
+    scope.window = win;
+    try {
+      const terrain = new TerrainSystem({ segments: 64 });
+      const movement = new MovementSystem(terrain);
+      movement.enable();
+      movement.addWalkableArch({
+        x: 18, z: -2, halfLen: 3.25, halfWidth: 1.3, rotY: 0, baseY: 0.45, arch: 0.85,
+      });
+      // Standing on the deck near its east edge (still within the arch margin).
+      const edgeX = 18 + 3.25 + 0.8;
+      const position = new THREE.Vector3(edgeX, movement.surfaceHeightAt(edgeX, -2), -2);
+      const deckEdgeY = position.y;
+      movement.setVirtualInput(1, 0, false); // +x with yaw 0
+
+      let fell = false;
+      for (let i = 0; i < 60 && !movement.isAirborne; i++) movement.update(1 / 60, position, 0);
+      fell = movement.isAirborne;
+      expect(fell).toBe(true);
+      // The fall starts at deck height (ballistic offset), not snapped to the bed.
+      expect(position.y).toBeGreaterThan(deckEdgeY - 0.35);
+      const yAtFallStart = position.y;
+
+      // Coyote window: a jump press right after leaving the edge still launches.
+      movement.requestJump();
+      movement.update(1 / 60, position, 0);
+      expect(position.y).toBeGreaterThan(yAtFallStart - 0.05);
+
+      movement.disable();
+      terrain.dispose();
+    } finally {
+      scope.window = previous;
+    }
+  });
+
   it('drops a queued jump when the loop pauses mid-air', () => {
     const { handlers, win } = stubWindow();
     const scope = globalThis as unknown as { window?: unknown };

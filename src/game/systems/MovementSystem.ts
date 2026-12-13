@@ -41,6 +41,10 @@ export interface CylinderCollider {
 /** Max height a deck may lift an actor whose feet are already near it. */
 const DECK_STEP_HEIGHT = 1.15;
 
+/** Surface drop within one tick that counts as walking off a ledge (vs a
+ * steep slope, which sheds only a few centimetres per tick at run speed). */
+const LEDGE_DROP_HEIGHT = 0.45;
+
 /** Walkable arched bridge or dock deck overriding ground height when stepped onto. */
 export interface WalkableArch {
   x: number;
@@ -291,6 +295,8 @@ export class MovementSystem implements CollisionResolver {
   private facing = 0;
   private speedMultiplier = 1;
   private readonly jump = createJumpState();
+  /** Surface height last tick while grounded; ledge drops are measured from it. */
+  private lastSurfaceY = Number.NaN;
   private waterField: WaterField | null = null;
   private swimming = false;
 
@@ -567,9 +573,23 @@ export class MovementSystem implements CollisionResolver {
     stepJump(this.jump, dt);
     if (this.swimming && water) {
       if (this.jump.airborne) resetJumpState(this.jump);
+      this.lastSurfaceY = water.surfaceY;
       position.y = damp(position.y, water.surfaceY - SWIM_SUBMERSION, 8, dt);
     } else {
-      position.y = this.surfaceHeightAt(position.x, position.z, position.y - this.jump.offset) + this.jump.offset;
+      const surface = this.surfaceHeightAt(position.x, position.z, position.y - this.jump.offset);
+      // Walking off a ledge: the ground falls away faster than a step, so fall
+      // ballistically from the old height instead of snapping down. The coyote
+      // window survives (stepJump just refreshed it while grounded), which is
+      // what makes a last-second jump at the edge possible at all.
+      if (!this.jump.airborne) {
+        const drop = this.lastSurfaceY - surface;
+        // A drop beyond fall range is a teleport/respawn, not a ledge: snap.
+        if (Number.isFinite(drop) && drop > LEDGE_DROP_HEIGHT && drop <= 12) {
+          fallOffLedge(this.jump, drop);
+        }
+        if (!this.jump.airborne) this.lastSurfaceY = surface;
+      }
+      position.y = surface + this.jump.offset;
     }
 
     this.velocity.set(this.moveDir.x * this.targetSpeed, 0, this.moveDir.z * this.targetSpeed);
