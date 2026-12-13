@@ -1349,6 +1349,7 @@ export class Game {
         this.worldManager.update(this.elapsedTime, 0, x, z);
       }
       this.movement?.enable();
+      this.movement?.setInputSuppressed(this.inputContext.locked || this.manuallyPaused);
       // Restore gameplay time and apply it immediately (the per-frame update
       // otherwise keeps the menu's golden hour).
       this.timeSystem.day = this.resumeDay;
@@ -1830,6 +1831,9 @@ export class Game {
       case 'setInputContext':
         if (cmd.active) this.inputContext.push(cmd.owner);
         else this.inputContext.pop(cmd.owner);
+        // The DOM layer owns focus here; the movement listener must stand
+        // down too, not just the bridge commands that check `locked`.
+        this.movement?.setInputSuppressed(this.inputContext.locked || this.manuallyPaused);
         break;
       case 'playAction':
         if (this.playRuntime.handleAction(cmd.action, cmd.payload)) {
@@ -1838,6 +1842,7 @@ export class Game {
         break;
       case 'setPaused':
         this.manuallyPaused = cmd.paused;
+        this.movement?.setInputSuppressed(cmd.paused || this.inputContext.locked);
         if (cmd.paused) {
           // The loop stops here, so an armed jump would never integrate and
           // would fire on the next resume. Drop it instead.

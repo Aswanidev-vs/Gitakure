@@ -295,6 +295,8 @@ export class MovementSystem implements CollisionResolver {
   private facing = 0;
   private speedMultiplier = 1;
   private readonly jump = createJumpState();
+  /** True while a UI surface owns the keyboard (see setInputSuppressed). */
+  private inputSuppressed = false;
   /** Surface height last tick while grounded; ledge drops are measured from it. */
   private lastSurfaceY = Number.NaN;
   private waterField: WaterField | null = null;
@@ -375,9 +377,21 @@ export class MovementSystem implements CollisionResolver {
     this.virtualRun = run;
   }
 
+  /**
+   * Stand the jump key down while a panel, dialogue or pause owns the
+   * keyboard. Without this the loop stopping did not stop the listener:
+   * Space pressed inside a menu armed a launch that fired on resume —
+   * the "random jump" players kept reporting. Suppressing also drops any
+   * jump already armed, mirroring the pause handler's cancelJump.
+   */
+  setInputSuppressed(suppressed: boolean): void {
+    this.inputSuppressed = suppressed;
+    if (suppressed) resetJumpState(this.jump);
+  }
+
   /** Jump from a touch button or gamepad, honouring the same buffer as Space. */
   requestJump(): void {
-    if (!this.enabled || this.sitting || this.swimming) return;
+    if (!this.enabled || this.sitting || this.swimming || this.inputSuppressed) return;
     requestJump(this.jump);
   }
 
@@ -470,6 +484,9 @@ export class MovementSystem implements CollisionResolver {
   private onKeyDown = (e: KeyboardEvent): void => {
     if (!this.enabled) return;
     if (e.code === 'Space') {
+      // A panel/pause owns the keyboard: leave Space to the focused control
+      // (button activation) instead of scrolling-preventing it into a jump.
+      if (this.inputSuppressed) return;
       // Stop the page from scrolling; the browser's default for Space on a
       // focused body is a scroll, not a game action.
       e.preventDefault();

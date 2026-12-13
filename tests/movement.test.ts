@@ -202,6 +202,42 @@ describe('MovementSystem jump wiring', () => {
     }
   });
 
+  it('ignores Space while input is suppressed (panel/pause owns the keyboard)', () => {
+    const { handlers, win } = stubWindow();
+    const scope = globalThis as unknown as { window?: unknown };
+    const previous = scope.window;
+    scope.window = win;
+    try {
+      const terrain = new TerrainSystem({ segments: 12 });
+      const movement = new MovementSystem(terrain);
+      movement.enable();
+      const position = new THREE.Vector3(0, terrain.heightAt(0, 0), 0);
+      const groundY = position.y;
+
+      // Suppressed: Space must not arm a launch that fires when the UI closes.
+      movement.setInputSuppressed(true);
+      press(handlers, 'Space');
+      movement.requestJump(); // bridge/touch path obeys the same guard
+      for (let i = 0; i < 8; i++) movement.update(1 / 60, position, 0);
+      expect(movement.isAirborne).toBe(false);
+      expect(position.y).toBeCloseTo(groundY, 5);
+
+      // Unsuppressed: the same press jumps again.
+      movement.setInputSuppressed(false);
+      press(handlers, 'Space');
+      expect(movement.isAirborne).toBe(true);
+
+      // Suppressing mid-flight drops the armed jump instead of landing late.
+      movement.setInputSuppressed(true);
+      expect(movement.isAirborne).toBe(false);
+
+      movement.disable();
+      terrain.dispose();
+    } finally {
+      scope.window = previous;
+    }
+  });
+
   it('drops a queued jump when the loop pauses mid-air', () => {
     const { handlers, win } = stubWindow();
     const scope = globalThis as unknown as { window?: unknown };
