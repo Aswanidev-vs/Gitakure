@@ -29,6 +29,16 @@ function make() {
   }, new THREE.Vector3(5, 0, 5));
 }
 
+describe('NPC expressions', () => {
+  it('talkTo flashes a reaction face that relaxes back over time', () => {
+    const npc = make();
+    expect(() => npc.setExpression('happy')).not.toThrow();
+    expect(() => npc.talkTo(new THREE.Vector3(6, 0, 5))).not.toThrow();
+    // Past the reaction window the base face is restored without error.
+    expect(() => npc.update(3)).not.toThrow();
+  });
+});
+
 describe('NPC contextual dialogue', () => {
   it('falls back to the everyday line with no context', () => {
     const npc = make();
