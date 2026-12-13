@@ -53,35 +53,40 @@ against `docs/audit.md` and `docs/game-feel-analysis.md`. Headline 🔴 items:
 cooking Eat unreachable, seed naming collision, saved weather overwritten by the
 tick, unwired GLB clip backend, dead `setExpression`.
 
+**Refresh 2026-12-13:** all 🔴 items except the unwired GLB clip backend are
+resolved (Eat wired, seed aligned, weather/season persistence, expressions
+wired). Atmosphere clock, streamed loading, colliders, unified friendship,
+daily talk gates, seasonal ground, rain-on-water and family-in-world landed.
+
 Status: ✅ working · 🟡 working, needs improvement · 🟠 partial · 🔴 broken/stub
 
 | Feature | State | Planned action |
 |---|---|---|
 | Procedural terrain + river + height samplers | ✅ | Preserve; improve material/biome blending |
 | Procedural vegetation / instanced GLB props | ✅ | Preserve; seasonal coverage + placement polish. GLB layers are fail-soft (missing asset → silently skipped) |
-| Village, bridges, shrine, paddies (VillageGenerator) | 🟡 | Preserve; fences/pagoda/dock currently walk-through (no colliders); house AABBs ignore rotation |
+| Village, bridges, shrine, paddies (VillageGenerator) | ✅ | Fences/pagoda/dock colliders added; rotation-aware house AABBs; dock deck walkable |
 | Terrain palette (`groundColorAt` vs `paintVertexColors`) | 🟡 | Duplicated palette logic — dedupe to one source |
 | Wilderness streaming (5×5 chunks) | 🟡 | Preserve; budget per-chunk build spikes |
-| Player rigs (Mika/Traveler), procedural faces | 🟡 | Preserve; `setExpression` exists but has **zero production callers** — wire it via feedback |
+| Player rigs (Mika/Traveler), procedural faces | ✅ | `setExpression` wired through the feedback seam (smile/happy reactions, auto-relax) |
 | Animation state machine + player controller | 🟡 | Preserve; crossfades, one-shot leak fixes. Legacy `setAnim('sit')` bypasses ASM; `fish` pose unreachable |
 | Movement (coyote, buffering, swimming, substep collision) | ✅ | Preserve; ledge falls, measured speed |
 | Camera (follow/orbit/zoom/menu vista) | 🟡 | Preserve; occlusion, recenter, mode-switch pop |
 | Interaction arbiter (priority + hysteresis) | ✅ | Preserve; extend feedback per verb |
-| GameDirector day loop (seed request → beds) | 🟡 | Works, then ends permanently (`goal → null`, never re-arms). Keep gentle; add soft recurring intentions later |
+| GameDirector day loop (seed request → beds) | ✅ | First-day chain plus gentle recurring intentions (cat-fish ↔ rest cycle); never blocking |
 | Fishing | 🟡 | State machine real; add bite cue, leash, keyboard strike |
 | Farming | ✅ | Preserve; watering-stage readability polish only |
 | Animals / hunting | 🟡 | Rules real; add presence/colliders, input timing |
-| Cooking | 🔴 | **`cooking.eat` has no UI caller** — panel promises restoration that never happens; inventory Use on a dish is flavour-only. Fix first |
-| Family | 🟠 | Talk grants +2/click with no daily gate (`lastTalkDay` recorded, never checked); spouse/children are records only |
-| Friendship (two scales) | 🟠 | One ledger, contradictory thresholds (close friend at 4 vs Partner at 70) — unify + daily gate |
-| Seed naming | 🔴 | Market sells `seed` ("Sakura Seeds") but the quest treats it as *paddy* seed; farming uses `seed_rice`. Rename/align |
-| Time/weather/seasons | 🟡 | One atmosphere clock; day-based seasons. **Saved weather overwritten every tick**; `setWeather` command effectively broken; season elapsed not persisted |
-| Interaction prompts | 🟠 | Several are dialogue-only fakes ("Enter the cottage", shrine prayer "restores you" with no stat change). Make real or re-label |
-| Audio ambience | 🟡 | Footsteps, campfire, location mixing; music toggle does nothing; rain sits on SFX bus not ambience |
-| Menu (live 3D vista) | ✅ | Preserve; streamed loading progress |
+| Cooking | ✅ | Eat wired in panel + inventory Use; ready counts published; station separated from campfire |
+| Family | 🟡 | Daily talk gate done; spouse re-homes to cottage and children live in the yard as figures. Panel remains primary UI |
+| Friendship (two scales) | ✅ | One canonical scale (10/25/45/70); world talk counts once daily |
+| Seed naming | ✅ | Market sells `seed_rice` (Paddy Seed, also a farming input); old saves keep `seed` |
+| Time/weather/seasons | 🟡 | **Done:** one atmosphere clock (sky/light/clouds/water), weather + season-elapsed persistence, eased fog, rain ripples + wet sheen, seasonal ground tint, moon disc. **Left:** day-based season length (still 240 s/season vs 600 s day) |
+| Interaction prompts | 🟡 | Torii prayer, cottage rest, sakura rest now restore real stats; a few observational prompts remain dialogue-only by design |
+| Audio ambience | 🟡 | Music pad real; bite/catch/splash/till/water/pet/feed cues added. Left: footsteps, campfire crackle, location mixing |
+| Menu (live 3D vista) | ✅ | Streamed loading added: named build phases, progress card, Begin/Continue disabled while building |
 | HUD/panels/dialogue | 🟡 | One token set; font stack; panel focus ownership |
-| Inventory / settings / field notes / map | 🟡 | Preserve; orphan items (`ore`, legacy dishes, lore) have no source/use; dead settings: `showWeather` never read, `camera.fov` never applied, reset-defaults incomplete |
-| Save/load (Dexie, versioned) | 🟡 | Preserve schema; **no save on unload/hide** (up to 15 s lost); `gameplay` blob untyped end-to-end. Menu shows stale `v1.4` vs package `3.0.0` |
+| Inventory / settings / field notes / map | 🟡 | Dead settings fixed (`showWeather`, `camera.fov` UI+command, music, reset-defaults). Left: orphan items (`ore`, legacy dishes, lore) have no source/use |
+| Save/load (Dexie, versioned) | ✅ | Save on hide/pagehide added; version label fixed. Left minor: `gameplay` blob untyped end-to-end |
 | GitHub keepsakes | 🟠 | Memory cards, dedupe, persistence |
 | GLB clip backend (`bindMixer`, `clipsMatchRig`, `clipLoader`) | 🔴 stub | Implemented + tested, never called by `Game`. Procedural poses are the real backend — keep or wire deliberately, do not pretend |
 | Unused exports (`createGrassTuft`, `loadClips`, dead `fish` pose) | 🔴 stub | Remove dead code per OCD rule, or wire with a caller |
