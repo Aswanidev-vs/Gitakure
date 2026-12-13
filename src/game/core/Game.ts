@@ -1185,6 +1185,8 @@ export class Game {
   }
 
   private rainRippleTimer = 0;
+  /** Stride distance accumulated toward the next footstep sound. */
+  private stepAccum = 0;
   private wetGroundMats: Array<{ mat: THREE.MeshStandardMaterial; dry: number; wet: number }> | null = null;
 
   /**
@@ -1452,6 +1454,11 @@ export class Game {
     this.weatherSystem.update(dt, camPos);
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
     this.updateRainGround(dt);
+    // Campfire crackle fades in as the player comes within earshot.
+    if (this.player) {
+      const d = this.player.group.position.distanceTo(this.worldManager.campfirePosition);
+      this.audioSystem.setCampfireLevel(Math.max(0, 1 - d / 14));
+    }
 
     // Read villager blockers once per tick; both the player and the NPC pass
     // below use the same list.
@@ -1485,6 +1492,23 @@ export class Game {
           sleeping: this.isMenuMode,
         });
         this.movement.setSpeedMultiplier(this.stats.speedFactor);
+        // Footsteps by stride, not by timer: distance walked picks the cadence,
+        // the ground underfoot picks the voice. Landing gets its own thud.
+        if (!this.isMenuMode && !this.movement.isSitting) {
+          if (this.movement.justLanded) this.audioSystem.playThud();
+          if (frame.speed > 0.4 && !frame.airborne) {
+            this.stepAccum += frame.speed * dt;
+            const stride = frame.swimming ? 1.3 : frame.speed > 4.2 ? 2.6 : 1.9;
+            if (this.stepAccum >= stride) {
+              this.stepAccum = 0;
+              const p = this.player.group.position;
+              const surface = frame.swimming
+                ? 'water'
+                : this.worldManager.terrain.roadWeightAt(p.x, p.z) < 0.85 ? 'path' : 'grass';
+              this.audioSystem.playFootstep(surface);
+            }
+          }
+        }
       }
       // In the menu the avatar is parked on the bench; capturing that pose
       // would make "Continue" resume at the bench and overwrite the save.

@@ -19,6 +19,9 @@ export class AudioSystem {
   private layers: Record<string, { gain: GainNode; nodes: AudioNode[] }> = {};
   private birdTimer = 0;
   private cricketTimer = 0;
+  /** 0..1 proximity of the campfire to the player; drives crackle pops. */
+  private campfireLevel = 0;
+  private crackleTimer = 0;
 
   constructor(settings: AudioSettings) {
     this.settings = settings;
@@ -194,6 +197,72 @@ export class AudioSystem {
         this.chirp(4200 + Math.random() * 400, 0.05, 0.08);
       }
     }
+
+    // Campfire crackle: irregular pops that fade with distance.
+    if (this.campfireLevel > 0.04) {
+      this.crackleTimer -= dt;
+      if (this.crackleTimer <= 0) {
+        this.crackleTimer = 0.04 + Math.random() * 0.35;
+        this.playCrackle(this.campfireLevel);
+      }
+    }
+  }
+
+  /** Proximity of the campfire (0 = far/silent, 1 = beside the fire). */
+  setCampfireLevel(level: number): void {
+    this.campfireLevel = Math.max(0, Math.min(1, level));
+  }
+
+  private playCrackle(level: number): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1600 + Math.random() * 1800;
+    filter.Q.value = 1.2;
+    const gain = this.ctx.createGain();
+    const peak = (0.02 + Math.random() * 0.09) * level;
+    gain.gain.setValueAtTime(peak, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfx);
+    src.start(t, Math.random() * 1.5);
+    src.stop(t + 0.06);
+  }
+
+  /**
+   * One stride of ground contact. Grass is a soft low thud, packed path a
+   * sharper tap, water a quiet splash — quiet enough to sit under ambience.
+   */
+  playFootstep(surface: 'grass' | 'path' | 'water'): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    const filter = this.ctx.createBiquadFilter();
+    if (surface === 'water') {
+      filter.type = 'lowpass';
+      filter.frequency.value = 900;
+    } else if (surface === 'path') {
+      filter.type = 'bandpass';
+      filter.frequency.value = 1400;
+      filter.Q.value = 0.8;
+    } else {
+      filter.type = 'lowpass';
+      filter.frequency.value = 420;
+    }
+    const gain = this.ctx.createGain();
+    const peak = surface === 'water' ? 0.05 : surface === 'path' ? 0.07 : 0.055;
+    gain.gain.setValueAtTime(peak * (0.8 + Math.random() * 0.4), t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + (surface === 'water' ? 0.16 : 0.09));
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfx);
+    src.start(t, Math.random() * 1.8);
+    src.stop(t + 0.2);
   }
 
   setSettings(settings: AudioSettings): void {
