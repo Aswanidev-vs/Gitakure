@@ -46,6 +46,13 @@ interface PendingChunk {
   cz: number;
   key: string;
   ring: number;
+  /** Build pipeline stage: 0 ground, 1 trees, 2 detail, 3 done. Stages land
+   * on separate budget slices so no single chunk build can spike a frame. */
+  stage: number;
+  /** Interim group, visible from the ground stage onward. */
+  group?: THREE.Group;
+  occupied?: Array<Point & { radius: number }>;
+  trunks?: WildernessTrunk[];
 }
 
 export interface WildernessTrunk {
@@ -155,14 +162,15 @@ export class WildernessSystem {
     // untouched: the same sorted queue is drained, just in time slices.
     const frameStart = performance.now();
     const budgetMs = this.buildBudgetMs;
-    let built = 0;
+    let builtSteps = 0;
     while (this.pending.length > 0) {
-      if (built > 0 && performance.now() - frameStart >= budgetMs) break;
-      const next = this.pending.shift()!;
-      this.addChunk(next.cx, next.cz, next.key);
-      built += 1;
+      if (builtSteps > 0 && performance.now() - frameStart >= budgetMs) break;
+      const head = this.pending[0]!;
+      this.stepChunk(head);
+      builtSteps += 1;
+      if (head.stage > 2) this.pending.shift();
     }
-    if (built > 0) {
+    if (builtSteps > 0) {
       this.refreshTrunks();
       return;
     }
@@ -195,12 +203,15 @@ export class WildernessSystem {
           this.restore(cached);
           continue;
         }
-        queued.push({ cx, cz, key, ring: Math.max(Math.abs(dx), Math.abs(dz)) });
+        queued.push({ cx, cz, key, ring: Math.max(Math.abs(dx), Math.abs(dz)), stage: 0 });
       }
     }
 
     // Nearest first, and keyed so the queue order never depends on Map order.
     queued.sort((a, b) => a.ring - b.ring || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    // A retarget discards half-built chunks: dispose their interim geometry
+    // (materials are shared and stay owned by this system).
+    for (const item of this.pending) this.disposePendingGroup(item);
     this.pending = queued;
 
     for (const [key, chunk] of this.chunks) {
@@ -244,6 +255,7 @@ export class WildernessSystem {
     this.chunks.clear();
     for (const chunk of this.retired.values()) this.disposeChunk(chunk);
     this.retired.clear();
+    for (const item of this.pending) this.disposePendingGroup(item);
     this.pending.length = 0;
     this.pendingDetail.length = 0;
     this.trunks.length = 0;
@@ -253,27 +265,54 @@ export class WildernessSystem {
     this.group.clear();
   }
 
-  private addChunk(cx: number, cz: number, key: string): void {
-    const chunk = new THREE.Group();
-    chunk.name = `wilderness-chunk:${key}`;
-    this.addGround(chunk, cx, cz);
-    const occupied: Array<Point & { radius: number }> = [];
-    const trunks = this.addTrees(chunk, cx, cz, occupied);
+  /** Dispose one half-built chunk's interim group (geometry only; the
+   * materials it referenced are shared and owned by this system). */
+  private disposePendingGroup(item: PendingChunk): void {
+    if (!item.group) return;
+    item.group.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.geometry?.dispose();
+    });
+    item.group.removeFromParent();
+    item.group = undefined;
+  }
+
+  /** Advance one pending chunk by a single pipeline stage. Stages are the
+   * unit the frame budget slices, so ground, trees and detail for one chunk
+   * can land on three different frames instead of spiking one. */
+  private stepChunk(item: PendingChunk): void {
+    const { cx, cz, key } = item;
+    if (item.stage === 0) {
+      const group = new THREE.Group();
+      group.name = `wilderness-chunk:${key}`;
+      this.addGround(group, cx, cz);
+      this.group.add(group);
+      item.group = group;
+      item.stage = 1;
+      return;
+    }
+    if (item.stage === 1) {
+      const occupied: Array<Point & { radius: number }> = [];
+      item.trunks = this.addTrees(item.group!, cx, cz, occupied);
+      item.occupied = occupied;
+      item.stage = 2;
+      return;
+    }
+    // Stage 2: detail layer, then the chunk registers as complete.
     const ring = this.ringOf({ cx, cz });
-    const detail = this.buildDetail(cx, cz, ring, occupied);
-    chunk.add(detail);
-    this.group.add(chunk);
+    const detail = this.buildDetail(cx, cz, ring, item.occupied!);
+    item.group!.add(detail);
     this.chunks.set(key, {
       key,
       cx,
       cz,
-      group: chunk,
+      group: item.group!,
       detail,
-      trunks,
-      occupied,
+      trunks: item.trunks!,
+      occupied: item.occupied!,
       detailRing: ring,
       queuedRing: Number.POSITIVE_INFINITY,
     });
+    item.stage = 3;
   }
 
   private addGround(parent: THREE.Group, cx: number, cz: number): void {

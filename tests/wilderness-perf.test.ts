@@ -231,23 +231,26 @@ describe('chunk build budget', () => {
     terrain.dispose();
   });
 
-  it('with a zero budget builds exactly one pending chunk per frame and still completes', () => {
+  it('with a zero budget builds exactly one stage per frame and still completes', () => {
     const terrain = new TerrainSystem({ segments: 48 });
     const wild = new WildernessSystem(terrain);
-    // Zero is the deterministic floor: the first build is guaranteed, and the
-    // elapsed check (>= 0) stops every further build in that frame.
+    // Zero is the deterministic floor: the first stage is guaranteed, and the
+    // elapsed check (>= 0) stops every further stage in that frame. A chunk
+    // is three stages (ground, trees, detail), so it lands every third frame.
     wild.buildBudgetMs = 0;
     const bag = wild as unknown as ChunkBag;
 
     wild.update(400, 400, 0);
-    expect(wild.loadedChunkCount).toBe(1);
+    expect(wild.loadedChunkCount).toBe(0); // ground stage only
     expect(bag.pending.length).toBeGreaterThan(1);
 
     wild.update(400, 400, 1 / 60);
-    expect(wild.loadedChunkCount).toBe(2);
+    expect(wild.loadedChunkCount).toBe(0); // trees stage
+    wild.update(400, 400, 2 / 60);
+    expect(wild.loadedChunkCount).toBe(1); // detail stage completes it
 
     // Progress is guaranteed, so pumping eventually drains the whole ring.
-    for (let i = 2; i < 120 && bag.pending.length > 0; i++) wild.update(400, 400, i / 60);
+    for (let i = 3; i < 240 && bag.pending.length > 0; i++) wild.update(400, 400, i / 60);
     expect(bag.pending).toHaveLength(0);
     expect(wild.loadedChunkCount).toBe((2 * WILDERNESS_STREAM_RADIUS + 1) ** 2);
 
