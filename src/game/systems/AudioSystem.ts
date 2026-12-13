@@ -9,6 +9,16 @@ import type { Weather } from '@/types';
 // Music is a quiet generative pad (two detuned sines through a slow-breathing
 // lowpass), off unless the player enables it in settings.
 
+const WIND_BASE_GAIN = 0.18;
+const WATER_BASE_GAIN = 0.12;
+/** Distance (m) from the river centreline where water reaches its far
+ *  gain (0.35x base) and wind its most open gain (1.3x base). */
+const RIVER_AUDIBLE_RANGE = 30;
+/** Distance (m) from the village centre inside which the hush applies. */
+const VILLAGE_HUSH_RANGE = 18;
+const DEFAULT_VILLAGE_X = 18;
+const DEFAULT_VILLAGE_Z = -10;
+
 export class AudioSystem {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -22,6 +32,13 @@ export class AudioSystem {
   /** 0..1 proximity of the campfire to the player; drives crackle pops. */
   private campfireLevel = 0;
   private crackleTimer = 0;
+  /** Target layer gains from setListenerContext; eased toward in update(). */
+  private windGainTarget = WIND_BASE_GAIN;
+  private waterGainTarget = WATER_BASE_GAIN;
+  /** 0..1 raw village proximity from setListenerContext. */
+  private villageProximityTarget = 0;
+  /** 0..1 smoothed village proximity; drives the daytime bird interval. */
+  private villageProximity = 0;
 
   constructor(settings: AudioSettings) {
     this.settings = settings;
@@ -72,7 +89,7 @@ export class AudioSystem {
     filter.type = 'lowpass';
     filter.frequency.value = 400;
     const gain = this.ctx.createGain();
-    gain.gain.value = 0.18;
+    gain.gain.value = WIND_BASE_GAIN;
     // Slow LFO on filter frequency for gusts.
     const lfo = this.ctx.createOscillator();
     lfo.frequency.value = 0.1;
@@ -98,7 +115,7 @@ export class AudioSystem {
     filter.frequency.value = 800;
     filter.Q.value = 0.5;
     const gain = this.ctx.createGain();
-    gain.gain.value = 0.12;
+    gain.gain.value = WATER_BASE_GAIN;
     src.connect(filter);
     filter.connect(gain);
     gain.connect(this.ambience);
@@ -180,13 +197,23 @@ export class AudioSystem {
     const rainGain = this.layers.rain?.gain;
     if (rainGain) rainGain.gain.value += (rainTarget - rainGain.gain.value) * Math.min(1, dt * 2);
 
+    // Location-aware wind/water: ease toward the setListenerContext
+    // targets, same easing style as rain above.
+    const ease = Math.min(1, dt * 2);
+    this.villageProximity += (this.villageProximityTarget - this.villageProximity) * ease;
+    const windGain = this.layers.wind?.gain;
+    if (windGain) windGain.gain.value += (this.windGainTarget - windGain.gain.value) * ease;
+    const waterGain = this.layers.water?.gain;
+    if (waterGain) waterGain.gain.value += (this.waterGainTarget - waterGain.gain.value) * ease;
+
     // Birds by day, crickets by night.
     const isDay = timeOfDay === 'morning' || timeOfDay === 'afternoon' || timeOfDay === 'sunrise';
     const isNight = timeOfDay === 'night' || timeOfDay === 'evening';
     if (isDay && weather === 'clear') {
       this.birdTimer -= dt;
       if (this.birdTimer <= 0) {
-        this.birdTimer = 2 + Math.random() * 4;
+        // Village birdsong: chirps come more often near the village centre.
+        this.birdTimer = (2 + Math.random() * 4) * (1 - 0.55 * this.villageProximity);
         this.chirp(1800 + Math.random() * 800, 0.15, 0.15);
       }
     }
@@ -206,6 +233,41 @@ export class AudioSystem {
         this.playCrackle(this.campfireLevel);
       }
     }
+  }
+
+  /**
+   * Listener position for location-aware ambience. Cheap per-tick setter:
+   * plain number writes only (no allocations, nothing touched on the audio
+   * graph), so it is safe to call every frame, including before start();
+   * update() applies the eased gains and is guarded on !started.
+   * `riverCenterX` is the river centreline X at the listener's Z (e.g.
+   * terrain.riverCenterAt(z)); village centre defaults to (18, -10).
+   */
+  setListenerContext(
+    x: number,
+    z: number,
+    riverCenterX: number,
+    villageX: number = DEFAULT_VILLAGE_X,
+    villageZ: number = DEFAULT_VILLAGE_Z,
+  ): void {
+    // River proximity: 1 at the centreline, 0 at/beyond RIVER_AUDIBLE_RANGE.
+    // Smoothstepped so the gain has no kink crossing the centreline.
+    const riverT = Math.max(0, Math.min(1, 1 - Math.abs(x - riverCenterX) / RIVER_AUDIBLE_RANGE));
+    const riverProximity = riverT * riverT * (3 - 2 * riverT);
+
+    // Village proximity: 1 at the centre, 0 at/beyond VILLAGE_HUSH_RANGE.
+    const dx = x - villageX;
+    const dz = z - villageZ;
+    const villageT = Math.max(0, Math.min(1, 1 - Math.sqrt(dx * dx + dz * dz) / VILLAGE_HUSH_RANGE));
+    this.villageProximityTarget = villageT * villageT * (3 - 2 * villageT);
+
+    // Village hush: both layers dip slightly inside the village (down to
+    // 0.7x at the centre); the smoothed proximity also speeds daytime birds.
+    const hush = 1 - 0.3 * this.villageProximityTarget;
+    // Water: 1.6x base at the river, 0.35x base far from it.
+    this.waterGainTarget = WATER_BASE_GAIN * (0.35 + 1.25 * riverProximity) * hush;
+    // Wind: sheltered near the banks (0.7x), open in the fields (1.3x).
+    this.windGainTarget = WIND_BASE_GAIN * (1.3 - 0.6 * riverProximity) * hush;
   }
 
   /** Proximity of the campfire (0 = far/silent, 1 = beside the fire). */
