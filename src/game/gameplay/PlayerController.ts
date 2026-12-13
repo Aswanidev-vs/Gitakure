@@ -55,8 +55,8 @@ export class PlayerController {
   private resolveState(speed: number, frame: ControllerFrame): AnimState {
     const { player, movement } = this.deps;
     if (this.deps.animations.busy) return this.deps.animations.state;
-    if (frame.menuMode) return 'idle';
-    if (movement.isSitting) return 'idle';
+    if (frame.menuMode) return 'sit';
+    if (movement.isSitting) return 'sit';
     if (movement.isSwimming) return locomotionFor(speed, false, true);
     if (movement.isAirborne) return 'jump';
     const state = locomotionFor(speed, speed > 4.2);

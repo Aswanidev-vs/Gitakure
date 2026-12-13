@@ -121,9 +121,9 @@ export class InteractionSystem {
       const sitting = !this.movement.isSitting;
       this.movement.setSitting(sitting);
       if (sitting) {
-        this.player.setAnim('sit');
+        this.player.setAnimState('sit');
       } else {
-        this.player.setAnim('idle');
+        this.player.setAnimState('idle');
         this.player.stand();
       }
     }
