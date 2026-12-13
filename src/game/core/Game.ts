@@ -1498,7 +1498,12 @@ export class Game {
       const d = this.player.group.position.distanceTo(this.worldManager.campfirePosition);
       this.audioSystem.setCampfireLevel(Math.max(0, 1 - d / 14));
       const pp = this.player.group.position;
-      this.audioSystem.setListenerContext(pp.x, pp.z, this.worldManager.terrain.riverCenterAt(pp.z));
+      // Nearest water centreline wins: the village creek counts beside the
+      // main river, so paddling banks and the bridge pool both sound wet.
+      const riverX = this.worldManager.terrain.riverCenterAt(pp.z);
+      const creekX = this.worldManager.terrain.creekCenterAt(pp.z);
+      const nearestWaterX = Math.abs(pp.x - creekX) < Math.abs(pp.x - riverX) ? creekX : riverX;
+      this.audioSystem.setListenerContext(pp.x, pp.z, nearestWaterX);
     }
 
     // Read villager blockers once per tick; both the player and the NPC pass
