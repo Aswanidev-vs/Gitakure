@@ -47,7 +47,7 @@ Chromium browser flows.
 | `bun run test` | 33 files, **348 tests pass** |
 | `bun run build` | succeeds |
 | Browser flows (Chromium) | full day loop; save/reload persistence; married-save family figures; collider probes (fence push-out, dock standing); loader overlay + disabled Begin; settings controls; clean boots, zero page errors |
-| Perf harness (`tools/perf/results-post-phase1.json`) | ANGLE / AMD Radeon iGPU (hardware-accelerated): **mean 74.8 fps, p99 16.8 ms, worst 17.1 ms, 0 frames >33 ms** over 15 s at 1280×720 in the menu vista while holding W. Draw-call telemetry reads the final composer pass (known artifact), so draw calls are reported from scene structure, not that counter. |
+| Perf harness (`tools/perf/results-gameplay.json`) | ANGLE / AMD Radeon iGPU (hardware-accelerated), gameplay profile (entered via Begin, holding W through the village): **mean 74.5 fps, p99 16.8 ms, worst 58.3 ms, 1 frame >33 ms (0.1%)** over 15 s at 1280×720. Harness now waits for menu-button enablement before clicking (busy-gated buttons made the DOM click a no-op) and records `enteredVia`. Draw-call telemetry reads the final composer pass (known artifact), so it is not used as a draw-count measure. |
 
 ## Remaining limitations (honest list)
 
@@ -60,5 +60,5 @@ Chromium browser flows.
 - `gameplay` save blob remains untyped end-to-end (per-module guards).
 - New Journey reuses the world, but a first-ever boot still builds the
   valley behind the menu (now with progress + yields, not a freeze).
-- Perf numbers above are menu-vista; a gameplay-profile harness pass
-  (post-Begin movement) is recommended before any scope expansion.
+- Perf numbers above are a 15 s forward-walk profile; longer traverses
+  (wilderness streaming over distance, night + rain) are not yet profiled.

@@ -654,8 +654,25 @@ async function main() {
     // frustum never moves and shadows settle after one update. Holding a
     // movement key is what makes those two optimisations observable at all.
     let threeInfoMoving = null;
+    let enteredVia = null;
     if (options.move) {
+      // The menu disables entry buttons while the world builds; a DOM click
+      // on a disabled button is a no-op, so wait for enablement first —
+      // otherwise the profile silently measures the menu vista again.
+      await page
+        .waitForFunction(
+          () => {
+            const b = Array.from(document.querySelectorAll('button')).find((x) =>
+              /continue|begin|start|new/i.test(x.textContent || ''),
+            );
+            return b && !b.disabled;
+          },
+          null,
+          { timeout: 120000, polling: 250 },
+        )
+        .catch(() => null);
       const entered = await page.evaluate(enterWorldInPage).catch(() => null);
+      enteredVia = entered;
       if (entered) {
         process.stdout.write(`Entered the world via "${entered}" ...\n`);
         await sleep(5000);
@@ -711,6 +728,7 @@ async function main() {
       threeInfo,
       threeInfoMoving,
       move: options.move,
+      enteredVia,
       moveKey: options.move ? options.moveKey : null,
       stats,
       wallMs,
