@@ -419,7 +419,9 @@ export class NPC {
     }
     // Follow the ground (or bridge deck) instead of freezing at spawn height.
     if (collision) {
-      this.group.position.y = collision.surfaceHeightAt(this.group.position.x, this.group.position.z);
+      this.group.position.y = collision.surfaceHeightAt(
+        this.group.position.x, this.group.position.z, this.group.position.y,
+      );
     }
     if (this.isTalking) {
       this.waitTimer -= dt;
@@ -492,7 +494,7 @@ export class NPC {
       }
     }
     this.nextPosition.y = collision
-      ? collision.surfaceHeightAt(this.nextPosition.x, this.nextPosition.z)
+      ? collision.surfaceHeightAt(this.nextPosition.x, this.nextPosition.z, this.group.position.y)
       : this.nextPosition.y;
     this.group.position.copy(this.nextPosition);
 

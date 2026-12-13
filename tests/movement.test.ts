@@ -266,6 +266,23 @@ describe('coyote time and jump buffering', () => {
     terrain.dispose();
   });
 
+  it('does not lift an actor already under the bridge onto its deck', () => {
+    const terrain = new TerrainSystem({ segments: 64 });
+    const movement = new MovementSystem(terrain);
+    movement.addWalkableArch({
+      x: 18, z: -2, halfLen: 3.25, halfWidth: 1.3, rotY: 0, baseY: 0.45, arch: 0.85,
+    });
+    const groundY = terrain.heightAt(18, -2);
+    // Feet in the creek, far below deck reach: stays on the streambed.
+    expect(movement.surfaceHeightAt(18, -2, groundY)).toBe(groundY);
+    // Feet near the deck (stepping on from the bank): deck applies.
+    const deckY = movement.surfaceHeightAt(18, -2, 0.45);
+    expect(deckY).toBeCloseTo(0.45 + 0.85 + 0.16, 2);
+    // No feet reference: ungated (legacy callers keep old behavior).
+    expect(movement.surfaceHeightAt(18, -2)).toBeCloseTo(deckY, 2);
+    terrain.dispose();
+  });
+
   it('resets every field so a paused loop cannot leak a stale jump', () => {
     const state = createJumpState();
     startJump(state);

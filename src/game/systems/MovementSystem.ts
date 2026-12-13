@@ -38,6 +38,9 @@ export interface CylinderCollider {
   top: number;
 }
 
+/** Max height a deck may lift an actor whose feet are already near it. */
+const DECK_STEP_HEIGHT = 1.15;
+
 /** Walkable arched bridge or dock deck overriding ground height when stepped onto. */
 export interface WalkableArch {
   x: number;
@@ -57,7 +60,7 @@ export interface CollisionResolver {
     extraCylinders?: readonly CylinderCollider[],
   ): void;
   /** Ground or bridge-deck height at (x, z). */
-  surfaceHeightAt(x: number, z: number): number;
+  surfaceHeightAt(x: number, z: number, feetY?: number): number;
 }
 
 export const PLAYER_HEIGHT = 1.75;
@@ -310,8 +313,10 @@ export class MovementSystem implements CollisionResolver {
     this.walkableArches.push(arch);
   }
 
-  /** Ground or bridge-deck surface height at (x, z). */
-  surfaceHeightAt(x: number, z: number): number {
+  /** Ground or bridge-deck surface height at (x, z). When `feetY` is given,
+   * a deck only lifts the actor if their feet are already within step reach
+   * of it — walking under a bridge no longer teleports you onto its planks. */
+  surfaceHeightAt(x: number, z: number, feetY?: number): number {
     let h = this.terrain.heightAt(x, z);
     for (const a of this.walkableArches) {
       const dx = x - a.x;
@@ -324,6 +329,7 @@ export class MovementSystem implements CollisionResolver {
       if (Math.abs(lx) <= a.halfLen + 0.9 && Math.abs(lz) <= a.halfWidth + 0.05) {
         const t = clamp(lx / a.halfLen, -1, 1);
         const deckY = a.baseY + Math.cos(t * Math.PI * 0.45) * a.arch + 0.16;
+        if (feetY !== undefined && deckY > feetY + DECK_STEP_HEIGHT) continue;
         if (deckY > h) h = deckY;
       }
     }
@@ -563,7 +569,7 @@ export class MovementSystem implements CollisionResolver {
       if (this.jump.airborne) resetJumpState(this.jump);
       position.y = damp(position.y, water.surfaceY - SWIM_SUBMERSION, 8, dt);
     } else {
-      position.y = this.surfaceHeightAt(position.x, position.z) + this.jump.offset;
+      position.y = this.surfaceHeightAt(position.x, position.z, position.y - this.jump.offset) + this.jump.offset;
     }
 
     this.velocity.set(this.moveDir.x * this.targetSpeed, 0, this.moveDir.z * this.targetSpeed);
