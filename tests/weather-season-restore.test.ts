@@ -30,6 +30,19 @@ describe('WeatherSystem.setWeather (save restore + debug override)', () => {
   });
 });
 
+describe('SeasonSystem day-based length', () => {
+  it('a season spans three whole days, not part of one', () => {
+    const seasons = new SeasonSystem();
+    seasons.update(600); // one full day
+    expect(seasons.season).toBe('spring');
+    seasons.update(600); // two days
+    expect(seasons.season).toBe('spring');
+    seasons.update(600); // three days: the season turns
+    expect(seasons.season).toBe('summer');
+    expect(seasons.elapsedSeconds).toBeLessThan(1);
+  });
+});
+
 describe('SeasonSystem.restore', () => {
   it('restores a saved season mid-flight', () => {
     const seasons = new SeasonSystem();
@@ -41,7 +54,7 @@ describe('SeasonSystem.restore', () => {
   it('clamps elapsed into the season instead of overflowing', () => {
     const seasons = new SeasonSystem();
     seasons.restore('autumn', 99999);
-    expect(seasons.elapsedSeconds).toBeLessThan(240);
+    expect(seasons.elapsedSeconds).toBeLessThan(1800);
     seasons.restore('autumn', -5);
     expect(seasons.elapsedSeconds).toBe(0);
   });

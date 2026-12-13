@@ -1,12 +1,17 @@
 import * as THREE from 'three';
 import type { Season } from '@/types';
+import { DAY_LENGTH_SECONDS } from './TimeSystem';
 
 // Seasonal cycle: spring/summer/monsoon/autumn/winter. Advances every few
 // minutes. Exposes a foliage tint + a seasonal particle color for
 // falling leaves/blossoms (driven by the caller's particle system).
 
 const SEASON_ORDER: Season[] = ['spring', 'summer', 'monsoon', 'autumn', 'winter'];
-const SEASON_DURATION = 240; // seconds per season
+/** A season spans whole days (3 × 10 min days), so the calendar and the day
+ * rhythm agree instead of turning 2.5 seasons per day. */
+export const SEASON_DAYS = 3;
+export const SEASON_DURATION_SECONDS = DAY_LENGTH_SECONDS * SEASON_DAYS;
+const SEASON_DURATION = SEASON_DURATION_SECONDS;
 
 const FOLIAGE_TINT: Record<Season, number> = {
   spring: 0xf2b6d0, // sakura pink
