@@ -15,8 +15,10 @@ const WEATHER_CYCLE: Array<{ weather: Weather; duration: number }> = [
 ];
 
 const FOG_DENSITY: Record<Weather, number> = {
-  clear: 0.0045,
-  cloudy: 0.012,
+  // A clear valley morning still hazes the far hills; the rain/mist rungs
+  // keep their spacing above this.
+  clear: 0.0062,
+  cloudy: 0.014,
   lightRain: 0.02,
   heavyRain: 0.03,
   mist: 0.045,

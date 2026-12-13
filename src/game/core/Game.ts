@@ -347,7 +347,9 @@ export class Game {
       this.gtao = ao;
     }
 
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), 0.18, 0.4, 0.95));
+    // Gentle halo only: threshold above the emissive paper/shoji range so
+    // lanterns read as warm cores with a soft edge, not blown white discs.
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), 0.14, 0.4, 1.05));
     composer.addPass(new OutputPass());
     if (samples === 0) composer.addPass(new FXAAPass());
 
@@ -1456,6 +1458,7 @@ export class Game {
     this.lighting.applyAtmosphere(at);
     this.sky.applyAtmosphere(at);
     this.clouds.applyAtmosphere(at);
+    this.worldManager.vegetation.setDaylight(at.sunStrength);
     this.worldManager.setWaterMood(this.sky.horizonColor, this.sky.sunColor, this.sky.sunDirection);
   }
 

@@ -29,6 +29,17 @@ export class VegetationSystem {
   private ownedMaterials: THREE.Material[] = [];
   private grassTime = { value: 0 };
   private grassSwayMaterial: THREE.MeshStandardMaterial | null = null;
+  private daylight = 1;
+  private butterflies: Array<{
+    group: THREE.Group;
+    wingL: THREE.Mesh;
+    wingR: THREE.Mesh;
+    material: THREE.MeshBasicMaterial;
+    center: THREE.Vector3;
+    phase: number;
+    radius: number;
+    speed: number;
+  }> = [];
   private glbGroup = new THREE.Group();
   /** Upright trunk colliders, handed to MovementSystem so trees are solid. */
   readonly trunks: Array<{ x: number; z: number; radius: number; top: number }> = [];
@@ -44,10 +55,10 @@ export class VegetationSystem {
     const rng = new Rng(this.terrain.opts.seed + 999);
 
     // 1. DENSE INSTANCED MEADOW GRASS (1 draw call)
-    this.buildInstancedGrass(rng, 3000);
+    this.buildInstancedGrass(rng, 4200);
 
     // 2. DENSE INSTANCED WILDFLOWERS (1 draw call)
-    this.buildInstancedFlowers(rng, 450);
+    this.buildInstancedFlowers(rng, 650);
 
     // 3. HERO SAKURA BLOSSOMS (Japanese village & riverside vista)
     // Iconic large riverside sakura framing the village street.
@@ -192,11 +203,27 @@ export class VegetationSystem {
       b.position.set(p.x, p.y, p.z);
       this.group.add(b);
     }
+    // Foundation shrubs tucked against the house pads, like planted borders.
+    for (const pad of HOUSE_PADS) {
+      for (const side of [-1, 1]) {
+        const bx = pad.x + side * (pad.rx + rng.range(0.7, 1.4));
+        const bz = pad.z + rng.range(-pad.rz * 0.5, pad.rz * 0.5);
+        const by = this.terrain.heightAt(bx, bz);
+        if (by <= -0.2 || this.inWater(bx, bz)) continue;
+        const b = createBush({ seed: (bx * 7 + bz) | 0 });
+        b.position.set(bx, by, bz);
+        b.rotation.y = rng.range(0, Math.PI * 2);
+        this.group.add(b);
+      }
+    }
+
+    // 10. BUTTERFLIES drifting over the flower patches (daylight only).
+    this.buildButterflies(rng);
 
     // §9: a tasteful handful of the shipped GLB props near roads/banks/foundations.
     await this.buildGlbScatter(rng);
 
-    this.loaded = this.group.children.length + 6000 + 900;
+    this.loaded = this.group.children.length + 8400 + 1300;
     return { group: this.group, instanceCount: this.loaded };
   }
 
@@ -229,7 +256,7 @@ export class VegetationSystem {
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-         float sway = sin(uTime * 1.8 + instanceMatrix[3][0] * 0.5 + instanceMatrix[3][2] * 0.5) * 0.12 * position.y;
+         float sway = sin(uTime * 1.8 + instanceMatrix[3][0] * 0.5 + instanceMatrix[3][2] * 0.5) * 0.2 * position.y;
          transformed.x += sway;
          transformed.z += sway * 0.5;`,
       );
@@ -260,6 +287,86 @@ export class VegetationSystem {
     instancedGrass.instanceMatrix.needsUpdate = true;
     this.instancedMeshes.push(instancedGrass);
     this.group.add(instancedGrass);
+
+    // Verge tufts along the road edges: the ragged grass/dirt boundary is
+    // where a lane reads as trodden rather than painted.
+    const vergePoints = this.roadEdgePoints(rng, 220, 2.1, 3.3).filter(
+      (p) => p.y > -0.1 && !this.inWater(p.x, p.z) && !this.inHousePad(p.x, p.z)
+        && this.terrain.roadWeightAt(p.x, p.z) > 0.12,
+    );
+    const vergeGrass = new THREE.InstancedMesh(tuftGeo, mat, vergePoints.length);
+    vergeGrass.name = 'instanced-grass-verge';
+    vergeGrass.receiveShadow = true;
+    for (let i = 0; i < vergePoints.length; i++) {
+      const p = vergePoints[i]!;
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.y = rng.range(0, Math.PI * 2);
+      const s = 0.55 + rng.next() * 0.45;
+      dummy.scale.set(s, s * (0.8 + rng.next() * 0.4), s);
+      dummy.updateMatrix();
+      vergeGrass.setMatrixAt(i, dummy.matrix);
+    }
+    vergeGrass.instanceMatrix.needsUpdate = true;
+    this.instancedMeshes.push(vergeGrass);
+    this.group.add(vergeGrass);
+
+    // Stepping stones edging the lanes, instanced in one draw.
+    this.buildPathStones(rng);
+  }
+
+  /** Points offset perpendicular from both road curves, seated on the terrain. */
+  private roadEdgePoints(rng: Rng, samplesPerCurve: number, offsetMin: number, offsetMax: number) {
+    const points: Array<{ x: number; y: number; z: number }> = [];
+    const p = new THREE.Vector3();
+    const ahead = new THREE.Vector3();
+    for (const curve of [this.terrain.mainRoad, this.terrain.branchRoad]) {
+      for (let i = 0; i <= samplesPerCurve; i++) {
+        const t = i / samplesPerCurve;
+        curve.getPoint(t, p);
+        curve.getPoint(Math.min(1, t + 0.01), ahead);
+        let dx = ahead.x - p.x;
+        let dz = ahead.z - p.z;
+        const len = Math.hypot(dx, dz) || 1;
+        dx /= len;
+        dz /= len;
+        const off = rng.range(offsetMin, offsetMax) * (rng.chance(0.5) ? 1 : -1);
+        const x = p.x - dz * off;
+        const z = p.z + dx * off;
+        points.push({ x, y: this.terrain.heightAt(x, z), z });
+      }
+    }
+    return points;
+  }
+
+  /** Flattened stones scattered along the road edges (one InstancedMesh). */
+  private buildPathStones(rng: Rng): void {
+    const points = this.roadEdgePoints(rng, 300, 2.5, 3.0).filter(
+      (p) => rng.next() > 0.3 && p.y > -0.15 && !this.inWater(p.x, p.z) && !this.inHousePad(p.x, p.z),
+    );
+    const geo = blob(0.3, 0.65, 5);
+    const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, flatShading: true });
+    this.ownedMaterials.push(mat);
+    const stones = new THREE.InstancedMesh(geo, mat, points.length);
+    stones.name = 'path-stones';
+    stones.receiveShadow = true;
+    stones.castShadow = true;
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i]!;
+      const s = rng.range(0.5, 1.1);
+      dummy.position.set(p.x, p.y + 0.3 * 0.65 * s * 0.55, p.z);
+      dummy.rotation.y = rng.range(0, Math.PI * 2);
+      dummy.scale.set(s, s * 0.55, s * rng.range(0.7, 1.2));
+      dummy.updateMatrix();
+      stones.setMatrixAt(i, dummy.matrix);
+      color.setHSL(0.09, rng.range(0.04, 0.12), rng.range(0.28, 0.45));
+      stones.setColorAt(i, color);
+    }
+    stones.instanceMatrix.needsUpdate = true;
+    if (stones.instanceColor) stones.instanceColor.needsUpdate = true;
+    this.instancedMeshes.push(stones);
+    this.group.add(stones);
   }
 
   /** Efficient GPU Instanced wildflowers across countryside */
@@ -415,9 +522,82 @@ export class VegetationSystem {
     }));
   }
 
+  /** Daylight share (0 night, 1 noon) from the atmosphere clock; drives butterflies. */
+  setDaylight(v: number): void {
+    this.daylight = THREE.MathUtils.clamp(v, 0, 1);
+  }
+
   /** Advance the grass-wind shader (called from WorldManager.update). */
   update(elapsed: number): void {
     this.grassTime.value = elapsed;
+    const visible = this.daylight > 0.06;
+    for (const b of this.butterflies) {
+      b.group.visible = visible;
+      if (!visible) continue;
+      const t = elapsed * b.speed + b.phase;
+      const x = b.center.x + Math.cos(t) * b.radius;
+      const z = b.center.z + Math.sin(t * 0.8) * b.radius;
+      const y = b.center.y + 0.75 + Math.sin(elapsed * 0.9 + b.phase) * 0.3;
+      // Face along the (analytic) direction of travel.
+      const dx = -Math.sin(t) * b.radius;
+      const dz = Math.cos(t * 0.8) * 0.8 * b.radius;
+      b.group.position.set(x, y, z);
+      b.group.rotation.y = Math.atan2(dx, dz);
+      const flap = 0.25 + Math.abs(Math.sin(elapsed * 14 + b.phase)) * 0.95;
+      b.wingR.rotation.z = flap;
+      b.wingL.rotation.z = -flap;
+      b.material.opacity = 0.9 * this.daylight;
+    }
+  }
+
+  /** A few two-winged butterflies wandering the flower beds and clearing. */
+  private buildButterflies(rng: Rng): void {
+    const centers = [
+      { x: 8.5, z: -1 }, { x: 13, z: -6 }, { x: 12, z: -16 },
+      { x: 3.5, z: 3.6 }, { x: 6.5, z: 5.6 }, { x: 10.5, z: 2.5 },
+      { x: 18, z: 6 }, { x: 5.5, z: -4 }, { x: -2, z: 10 }, { x: 23.5, z: -10 },
+    ];
+    const wingColors = [0xf2a65a, 0xf6db58, 0xffffff, 0x8fb8dd, 0xf2a0c0];
+    const bodyMat = new THREE.MeshBasicMaterial({ color: 0x2b211a });
+    this.ownedMaterials.push(bodyMat);
+    for (let i = 0; i < centers.length; i++) {
+      const c = centers[i]!;
+      const group = new THREE.Group();
+      const material = new THREE.MeshBasicMaterial({
+        color: wingColors[i % wingColors.length]!,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+      });
+      this.ownedMaterials.push(material);
+
+      const wingGeoR = new THREE.PlaneGeometry(0.11, 0.09);
+      wingGeoR.rotateX(-Math.PI / 2);
+      wingGeoR.translate(0.055, 0, 0);
+      const wingR = new THREE.Mesh(wingGeoR, material);
+      const wingGeoL = new THREE.PlaneGeometry(0.11, 0.09);
+      wingGeoL.rotateX(-Math.PI / 2);
+      wingGeoL.translate(-0.055, 0, 0);
+      const wingL = new THREE.Mesh(wingGeoL, material);
+      group.add(wingR, wingL);
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.015, 0.07), bodyMat);
+      group.add(body);
+
+      const centerY = this.terrain.heightAt(c.x, c.z);
+      group.position.set(c.x, centerY + 0.75, c.z);
+      this.group.add(group);
+      this.butterflies.push({
+        group,
+        wingL,
+        wingR,
+        material,
+        center: new THREE.Vector3(c.x, centerY, c.z),
+        phase: rng.range(0, Math.PI * 2),
+        radius: rng.range(1.2, 2.6),
+        speed: rng.range(0.25, 0.45),
+      });
+    }
   }
 
   /** The instanced grass material, so the seasonal tint can register against it. */

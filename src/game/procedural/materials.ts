@@ -111,7 +111,9 @@ export const MAT = {
   noren: () => mat(0x344c66, { roughness: 1 }),
 
   // Cozy amber interior glow for shoji screens and stone lantern chambers.
-  shojiGlow: () => mat(0xffaa44, { emissive: 0xffaa44, emissiveIntensity: 1.4, flat: false, texture: 'shojiGlow' }),
+  // Below the bloom threshold at typical exposure so paper glows amber
+  // instead of clipping to white (reference lanterns stay honey-coloured).
+  shojiGlow: () => mat(0xffaa44, { emissive: 0xffaa44, emissiveIntensity: 0.95, flat: false, texture: 'shojiGlow' }),
 
   // Water
   water: () => mat(0x3a7fb5, { roughness: 0.15, flat: false }),
