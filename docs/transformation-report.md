@@ -1,0 +1,64 @@
+# Gitakure Transformation — Technical Report
+
+**Branch:** `dev` · **Range:** `ae12952` → `e9276ce` (+ this report) · **Date:** 2026-12-13
+**Baseline:** `docs/transformation-baseline.md` (feature-preservation matrix)
+
+## Summary
+
+A phased evolution of the existing game — no framework changes, no rebuilt
+subsystems, procedural generation preserved and improved in place. Every
+change landed behind the existing interfaces (`GameBridge`, `PlayState`,
+`GameplayContext`, Dexie saves) and was verified by unit tests plus real
+Chromium browser flows.
+
+## Architecture changes
+
+| Area | Change |
+|---|---|
+| Progression | `GameDirector` owns one gentle intention at a time; typed `GoalState`/`ActionResult`/`WorldChange`/`GamePhase` in `PlayState`; director state serializes with the save. First-day loop (Devan's seed → beds → rest → inspect) plus recurring gentle intentions. |
+| Input | `InputContext` stack: panels/dialogue/modals own F/G/jump; one prompt surface (projected world label, clickable); interaction arbiter with priority + hysteresis. |
+| Atmosphere | Three independent keyframe tables (sky, stepped light bands, clouds) replaced by one `AtmosphereClock` sample; weather dims/greys the whole scene; night gained its moon disc; fog eases. |
+| Startup | Streamed build with named phases + progress card; Begin/Continue disabled while building; `Game.resetJourney()` reuses the menu-built world (modules disposed/re-registered, state reset in place) with backup-restore safety. |
+| Relationships | One canonical friendship scale (10/25/45/70) shared by gifts, NPC dialogue and family tiers; daily talk gates in panel and world. |
+| Family in world | Spouse (same figure) re-homes to the cottage on marriage; children appear as figures in the yard with schedules and talk prompts. |
+| Seasons/weather | 3-day seasons derived from day length; weather + season-elapsed persistence; seasonal ground tints (frost/autumn/monsoon multipliers); rain ripples on the river; wet-ground sheen. |
+| Feedback/audio | `FeedbackSystem` seam (sound/pose/ripple/text) extended to bite/catch/splash/till/water/pet/feed; procedural voices (splash, pluck, thud, pickup, deliver); stride footsteps by surface; campfire crackle by distance; generative music pad behind the toggle. |
+| Colliders | Fences, pagoda and dock solid (dock deck walkable); rotation-aware building AABBs. |
+| Items | Orphan audit: ore source (quarry, daily-limited) + gift sinks, meat recipe, wool/feather gifts, food restoration on Use, readable book/scroll. |
+| Settings honesty | `showWeather`, `camera.fov` (UI + bridge command), music toggle wired; reset-to-default matches `DEFAULT_SETTINGS`. |
+
+## Preservation
+
+- Save schema unchanged except additive optional `WorldState.seasonElapsed`;
+  older saves load unchanged (verified in browser save/reload flows).
+- Procedural terrain/vegetation/village/characters retained and improved;
+  the GLB clip backend remains deliberately unwired (procedural poses are
+  the production backend — documented, not pretended).
+- Debug/perf hooks (`window.__gitakure`) intact for the harness.
+- three-ws: investigated; retargeting requires a public rigged GLB and
+  `text_to_animation` is unconfigured on this deployment, so no external
+  assets were introduced. Context7 consulted for Three.js/Vue APIs.
+
+## Verification
+
+| Gate | Result |
+|---|---|
+| `bun run typecheck` | clean |
+| `bun run test` | 33 files, **348 tests pass** |
+| `bun run build` | succeeds |
+| Browser flows (Chromium) | full day loop; save/reload persistence; married-save family figures; collider probes (fence push-out, dock standing); loader overlay + disabled Begin; settings controls; clean boots, zero page errors |
+| Perf harness (`tools/perf/results-post-phase1.json`) | ANGLE / AMD Radeon iGPU (hardware-accelerated): **mean 74.8 fps, p99 16.8 ms, worst 17.1 ms, 0 frames >33 ms** over 15 s at 1280×720 in the menu vista while holding W. Draw-call telemetry reads the final composer pass (known artifact), so draw calls are reported from scene structure, not that counter. |
+
+## Remaining limitations (honest list)
+
+- Season length is day-based (3 days) but still timer-driven, not
+  calendar/event-driven; seasons have no crop or request effects yet.
+- Legacy `setAnim('sit')` still bypasses the animation state machine;
+  NPC faces remain static (`setExpression` wired for the player only).
+- Footsteps/crackle are procedural approximations; no location-based
+  ambience mixing or rain-on-ground splashes beyond river ripples.
+- `gameplay` save blob remains untyped end-to-end (per-module guards).
+- New Journey reuses the world, but a first-ever boot still builds the
+  valley behind the menu (now with progress + yields, not a freeze).
+- Perf numbers above are menu-vista; a gameplay-profile harness pass
+  (post-Begin movement) is recommended before any scope expansion.
