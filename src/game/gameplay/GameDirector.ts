@@ -20,6 +20,20 @@ interface GoalDefinition {
   villagerId?: string;
 }
 
+type SeasonalVerb = 'gather' | 'deliver' | 'talk' | 'inspect' | 'rest';
+
+interface SeasonalDefinition {
+  title: string;
+  hint: string;
+  target: number;
+  verb: SeasonalVerb;
+  item?: string;
+  placeId?: string;
+  villagerId?: string;
+  summary: string;
+  completionText: string;
+}
+
 const GOALS: Record<string, GoalDefinition> = {
   'devan-seed': {
     title: 'Paddy seed for Devan',
@@ -50,6 +64,70 @@ const GOALS: Record<string, GoalDefinition> = {
   },
 };
 
+const SEASONAL_ERRAND_ID = 'seasonal-errand';
+
+/** Recurring-cycle goals a season change may gently replace. Main-chain goals
+ * (devan-seed, check-beds) are never interrupted. */
+const RECURRING_GOAL_IDS = new Set(['cat-fish', 'rest']);
+
+/** One seasonal errand per season, completed only with verbs Game already wires. */
+const SEASONAL_GOALS: Record<string, SeasonalDefinition> = {
+  spring: {
+    title: 'Spring sowing',
+    hint: 'Gather 2 packets of seed_rice from the market stall for spring sowing.',
+    target: 2,
+    verb: 'gather',
+    item: 'seed_rice',
+    summary: 'Spring sowing is done. The valley smells of damp earth and fresh seed.',
+    completionText: 'Two packets of seed are gathered for the spring beds.',
+  },
+  summer: {
+    title: 'A summer fish for the cat',
+    hint: 'Catch a fish by the river and give it to the bench cat while the days are long.',
+    target: 1,
+    verb: 'deliver',
+    item: 'fish',
+    placeId: 'bench',
+    villagerId: 'Cat',
+    summary: 'The cat has eaten in the long summer light, and pads closer than usual.',
+    completionText: 'The cat accepts the summer fish with great seriousness.',
+  },
+  monsoon: {
+    title: 'Devan’s monsoon rush',
+    hint: 'Rain is close. Talk to Devan by the terraces about the coming monsoon.',
+    target: 1,
+    verb: 'talk',
+    placeId: 'paddy',
+    villagerId: 'Devan',
+    summary: 'Devan is watching the monsoon clouds gather over the terraces, ready for the rain.',
+    completionText: 'Devan: “Rain by evening, I reckon. The beds will drink well tonight.”',
+  },
+  autumn: {
+    title: 'Checking the autumn beds',
+    hint: 'Inspect Devan’s beds and see how the crop stands in autumn.',
+    target: 1,
+    verb: 'inspect',
+    placeId: 'paddy',
+    villagerId: 'Devan',
+    summary: 'The beds stand tall in autumn. Devan says the harvest is coming along well.',
+    completionText: 'The crop stands heavy in the autumn light. Devan nods, satisfied.',
+  },
+  winter: {
+    title: 'Winter by the fire',
+    hint: 'Rest at the village campfire and let the cold day close gently.',
+    target: 1,
+    verb: 'rest',
+    placeId: 'campfire',
+    summary: 'Winter settles over the valley. The fire is warm, and home is closer than it feels.',
+    completionText: 'You wake to frost on the roofs. The valley is one winter day older.',
+  },
+};
+
+function normalizeSeason(season: string | undefined): string | null {
+  const normalized = season?.trim().toLowerCase();
+  return normalized ? normalized : null;
+}
+
 const BEDS: WorldChange = {
   id: 'devan-beds',
   kind: 'plantBed',
@@ -62,6 +140,10 @@ export interface SavedDirector {
   talkedToDevan: boolean;
   gatheredSeed: number;
   bedsSeen?: boolean;
+  /** Last season seen via syncDay; absent on saves from before seasonal intentions. */
+  season?: string;
+  /** Season string whose errand was last completed, so reloads do not re-offer it. */
+  seasonalDoneFor?: string;
   goal: GoalState | null;
   recentAction: ActionResult | null;
   daySummary: string | null;
@@ -79,6 +161,10 @@ export class GameDirector {
   private daySummary: string | null = null;
   private readonly unlocks = new Set<string>();
   private readonly worldChanges = new Map<string, WorldChange>();
+  private lastSeason: string | null = null;
+  private seasonalDoneFor: string | null = null;
+  /** Season the active seasonal-errand belongs to (it may outlive a season turn). */
+  private seasonalSeason: string | null = null;
 
   constructor() {
     this.activate('devan-seed');
@@ -90,6 +176,9 @@ export class GameDirector {
     this.talkedToDevan = false;
     this.gatheredSeed = 0;
     this.bedsSeen = false;
+    this.lastSeason = null;
+    this.seasonalDoneFor = null;
+    this.seasonalSeason = null;
     this.recentAction = null;
     this.daySummary = null;
     this.unlocks.clear();
@@ -98,6 +187,7 @@ export class GameDirector {
   }
 
   private activate(id: string): void {
+    if (id !== SEASONAL_ERRAND_ID) this.seasonalSeason = null;
     const def = GOALS[id];
     if (!def) {
       this.goal = null;
@@ -115,6 +205,60 @@ export class GameDirector {
     };
   }
 
+  private activateSeasonal(season: string): boolean {
+    const def = SEASONAL_GOALS[season];
+    if (!def) return false;
+    this.seasonalSeason = season;
+    this.goal = {
+      id: SEASONAL_ERRAND_ID,
+      title: def.title,
+      hint: def.hint,
+      progress: 0,
+      target: def.target,
+      status: 'active',
+      placeId: def.placeId,
+      villagerId: def.villagerId,
+    };
+    return true;
+  }
+
+  private seasonByTitle(title: string): string | null {
+    for (const [season, def] of Object.entries(SEASONAL_GOALS)) {
+      if (def.title === title) return season;
+    }
+    return null;
+  }
+
+  /** The seasonal definition behind the active errand, recovered after a load
+   * (a restored goal carries its title, but not the season that offered it). */
+  private activeSeasonal(): { season: string; def: SeasonalDefinition } | null {
+    const goal = this.goal;
+    if (!goal || goal.id !== SEASONAL_ERRAND_ID) return null;
+    if (this.seasonalSeason && SEASONAL_GOALS[this.seasonalSeason]) {
+      return { season: this.seasonalSeason, def: SEASONAL_GOALS[this.seasonalSeason] };
+    }
+    const byTitle = this.seasonByTitle(goal.title);
+    if (byTitle) return { season: byTitle, def: SEASONAL_GOALS[byTitle]! };
+    if (this.lastSeason && SEASONAL_GOALS[this.lastSeason]) {
+      return { season: this.lastSeason, def: SEASONAL_GOALS[this.lastSeason] };
+    }
+    return null;
+  }
+
+  private completeSeasonal(result: ActionResult, season: string, def: SeasonalDefinition): void {
+    if (!this.goal) return;
+    this.goal.status = 'complete';
+    this.goal.progress = def.target;
+    this.seasonalDoneFor = season;
+    this.seasonalSeason = null;
+    this.daySummary = `Day ${this.day} — ${def.summary}`;
+    result.success = true;
+    result.text = def.completionText;
+    result.changed.push('goal', 'daySummary');
+    result.nextGoalId = 'cat-fish';
+    this.activate('cat-fish');
+  }
+
   /** The current intention is a snapshot, never a live object the UI can mutate. */
   get currentGoal(): GoalState | null {
     return this.goal ? { ...this.goal } : null;
@@ -130,16 +274,57 @@ export class GameDirector {
     };
   }
 
-  /** Keep the summary's day label in step with the engine clock. */
-  syncDay(day: number): void {
+  /**
+   * Keep the summary's day label in step with the engine clock, and notice
+   * season turns. The optional weather argument is accepted (and ignored for
+   * now) so callers can pass the full world state. A first sighting counts as
+   * a change from unknown: on a fresh game the opening devan-seed goal blocks
+   * the offer, and seasonalDoneFor blocks re-offering after a reload.
+   */
+  syncDay(day: number, season?: string, _weather?: string): void {
     this.day = day;
+    const normalized = normalizeSeason(season);
+    if (!normalized) return;
+    const changed = normalized !== this.lastSeason;
+    this.lastSeason = normalized;
+    if (!changed) return;
+    if (this.seasonalDoneFor === normalized) return;
+    if (!this.goal || !RECURRING_GOAL_IDS.has(this.goal.id)) return;
+    this.activateSeasonal(normalized);
   }
 
   reportAction(action: string, payload: Record<string, unknown> = {}): ActionResult {
     const result: ActionResult = { action, success: false, text: '', changed: [] };
     const villagerId = payload.villagerId;
 
-    if (action === 'talk' && villagerId === 'Devan' && this.goal?.id === 'devan-seed') {
+    // Seasonal errands reuse the wired verbs; a non-matching verb falls
+    // through to the branches below (e.g. inspecting the beds for flavour).
+    const seasonal = this.activeSeasonal();
+    const seasonalMatches =
+      seasonal !== null &&
+      action === seasonal.def.verb &&
+      ((seasonal.def.verb === 'gather' && payload.item === seasonal.def.item) ||
+        (seasonal.def.verb === 'deliver' &&
+          villagerId === seasonal.def.villagerId &&
+          payload.item === seasonal.def.item) ||
+        (seasonal.def.verb === 'talk' && villagerId === seasonal.def.villagerId) ||
+        seasonal.def.verb === 'inspect' ||
+        seasonal.def.verb === 'rest');
+
+    if (seasonal && seasonalMatches) {
+      if (seasonal.def.verb === 'gather' && this.goal && this.goal.progress < seasonal.def.target) {
+        this.goal.progress++;
+        if (this.goal.progress >= seasonal.def.target) {
+          this.completeSeasonal(result, seasonal.season, seasonal.def);
+        } else {
+          result.success = true;
+          result.text = `${seasonal.def.title} — ${this.goal.progress} of ${seasonal.def.target} gathered.`;
+          result.changed.push('goal');
+        }
+      } else {
+        this.completeSeasonal(result, seasonal.season, seasonal.def);
+      }
+    } else if (action === 'talk' && villagerId === 'Devan' && this.goal?.id === 'devan-seed') {
       if (this.talkedToDevan) {
         result.text = 'Devan: “The beds are ready. Bring me the seed when you have it.”';
       } else {
@@ -226,6 +411,8 @@ export class GameDirector {
       talkedToDevan: this.talkedToDevan,
       gatheredSeed: this.gatheredSeed,
       bedsSeen: this.bedsSeen,
+      season: this.lastSeason ?? undefined,
+      seasonalDoneFor: this.seasonalDoneFor ?? undefined,
       goal: snapshot.goal,
       recentAction: snapshot.recentAction,
       daySummary: snapshot.daySummary,
@@ -240,7 +427,13 @@ export class GameDirector {
     this.talkedToDevan = saved.talkedToDevan === true;
     this.gatheredSeed = saved.gatheredSeed ?? 0;
     this.bedsSeen = saved.bedsSeen === true;
+    this.lastSeason = normalizeSeason(saved.season);
+    this.seasonalDoneFor = normalizeSeason(saved.seasonalDoneFor);
     this.goal = saved.goal ? { ...saved.goal } : null;
+    this.seasonalSeason =
+      this.goal?.id === SEASONAL_ERRAND_ID
+        ? (this.seasonByTitle(this.goal.title) ?? this.lastSeason)
+        : null;
     this.recentAction = saved.recentAction ? { ...saved.recentAction } : null;
     this.daySummary = saved.daySummary ?? null;
     for (const unlock of saved.unlocks ?? []) this.unlocks.add(unlock);
