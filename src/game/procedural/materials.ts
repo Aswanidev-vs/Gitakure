@@ -43,15 +43,17 @@ function mat(
     emissiveIntensity?: number;
     texture?: SurfaceTextureKind;
     bumpScale?: number;
+    side?: THREE.Side;
   } = {},
 ): THREE.MeshToonMaterial {
-  const key = `${color}-${opts.roughness ?? 0.9}-${opts.flat ?? true}-${opts.emissive ?? 0}-${opts.emissiveIntensity ?? 0}-${opts.texture ?? 'none'}`;
+  const key = `${color}-${opts.roughness ?? 0.9}-${opts.flat ?? true}-${opts.emissive ?? 0}-${opts.emissiveIntensity ?? 0}-${opts.texture ?? 'none'}-${opts.side ?? 0}`;
   const existing = palette[key];
   if (existing) return existing;
   const m = new THREE.MeshToonMaterial({
     color,
     gradientMap,
   });
+  if (opts.side !== undefined) m.side = opts.side;
   if (opts.texture) {
     const pair = getSurfaceTextures(opts.texture);
     if (pair) {
@@ -80,11 +82,12 @@ export const MAT = {
   palmFrond: () => mat(0x3f8f5a),
   bamboo: () => mat(0x8fb34a),
   bambooNode: () => mat(0x6b8f3a),
-  // Banana (Kerala vazha): pale pseudostem, broad bright paddles, dry skirt.
-  bananaStem: () => mat(0x86a860, { roughness: 0.9 }),
-  bananaLeaf: () => mat(0x4da653),
-  bananaLeafLight: () => mat(0x74c25e),
-  bananaDry: () => mat(0xa8905a, { roughness: 1 }),
+  // Banana (Kerala vazha): pale pseudostem, broad deep-green paddles, dry skirt.
+  // Leaves are bent planes seen from both sides, hence DoubleSide.
+  bananaStem: () => mat(0x7d9a58, { roughness: 0.9 }),
+  bananaLeaf: () => mat(0x3e8f47, { side: THREE.DoubleSide }),
+  bananaLeafLight: () => mat(0x57a84e, { side: THREE.DoubleSide }),
+  bananaDry: () => mat(0x8a7a4a, { roughness: 1 }),
   bananaFruit: () => mat(0xe8c93f, { roughness: 0.7 }),
   // Momiji maple: layered vermilion-to-amber canopy, slight emissive so it
   // glows backlit like the sakura set.
