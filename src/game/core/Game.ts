@@ -1105,7 +1105,7 @@ export class Game {
    * and publish the new goal state. Modules never write UI state directly. */
   private reportAction(action: string, payload: Record<string, unknown> = {}, announce = true) {
     const result = this.director.reportAction(action, payload);
-    this.director.syncDay(this.timeSystem.day);
+    this.director.syncDay(this.timeSystem.day, this.world.season);
     if (result.changed.includes('world')) this.applyWorldChanges();
     if (announce && result.text) this.playRuntime.toast(result.text, result.success ? 'success' : 'warn');
     this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
@@ -1130,7 +1130,7 @@ export class Game {
     this.world.time = MORNING_TIME;
     this.stats.sleep();
     this.applyTimeOfDay(MORNING_TIME, true);
-    this.director.syncDay(this.world.day);
+    this.director.syncDay(this.world.day, this.world.season);
     const result = this.reportAction('rest');
     this.feedback.play('rest');
     this.bridge.send({
@@ -1269,7 +1269,7 @@ export class Game {
       this.playRuntime.load(this.pendingGameplay as Parameters<GameplayRuntime['load']>[0]);
       this.pendingGameplay = null;
     }
-    this.director.syncDay(this.world.day);
+    this.director.syncDay(this.world.day, this.world.season);
     this.applyWorldChanges();
     // Silent at boot: a loaded marriage is not news, and a dialogue here
     // would cover the menu before the player has even begun.
@@ -1283,7 +1283,7 @@ export class Game {
       this.boating = true;
       this.boat.board();
       this.movement.setSitting(true);
-      this.player.setAnim('sit');
+      this.player.setAnimState('sit');
       this.interactions?.setLabel('canoe', 'Step ashore');
       this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You settle into the canoe. The current takes it gently downstream.' });
       return;
@@ -1323,7 +1323,7 @@ export class Game {
       if (this.player) {
         this.player.group.position.set(benchPos.x, benchPos.y + 0.03, benchPos.z);
         this.player.setFacing(Math.PI + 0.5);
-        this.player.setAnim('sit');
+        this.player.setAnimState('sit');
       }
       // Golden hour: the sun sits just above the horizon behind the village.
       this.timeSystem.day = this.resumeDay;
@@ -1477,7 +1477,7 @@ export class Game {
       this.interactions?.setEnabled('quarry', true);
       this.campfireSat = false;
     }
-    this.director.syncDay(this.world.day);
+    this.director.syncDay(this.world.day, this.world.season);
 
     // World ambience (water shader, grass sway, instanced props, seasonal drift).
     if (this.player) {
@@ -1497,6 +1497,8 @@ export class Game {
     if (this.player) {
       const d = this.player.group.position.distanceTo(this.worldManager.campfirePosition);
       this.audioSystem.setCampfireLevel(Math.max(0, 1 - d / 14));
+      const pp = this.player.group.position;
+      this.audioSystem.setListenerContext(pp.x, pp.z, this.worldManager.terrain.riverCenterAt(pp.z));
     }
 
     // Read villager blockers once per tick; both the player and the NPC pass
@@ -1509,7 +1511,7 @@ export class Game {
         // The canoe owns the avatar while afloat: the rig just rides along.
         this.player.group.position.copy(this.boat.seatPosition());
         this.player.setFacing(this.boat.headingYaw);
-        this.player.setAnim('sit');
+        this.player.setAnimState('sit');
         this.player.update(dt, 0);
         this.playerController.followOnly(dt);
         this.stats.update(dt, { running: false, swimming: false, sitting: true });
@@ -1519,7 +1521,7 @@ export class Game {
           blockers: npcBodies,
         });
         if (this.isMenuMode) {
-          this.player.setAnim('sit');
+          this.player.setAnimState('sit');
         } else {
           this.playerState.rotation = frame.rotation;
           this.player.setFacing(frame.rotation);
