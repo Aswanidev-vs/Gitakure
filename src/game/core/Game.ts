@@ -627,6 +627,12 @@ export class Game {
     // Interaction system: sit by the campfire / bench.
     this.interactions = new InteractionSystem(this.player, this.movement);
     this.interactions.setPromptListener((prompt) => {
+      // The menu vista is a backdrop, not a playable scene: never project a
+      // gameplay prompt over it.
+      if (this.isMenuMode) {
+        this.interactionLabel.set(null);
+        return;
+      }
       this.interactionLabel.set(prompt, this.interactions?.active?.position);
     });
 
@@ -1313,6 +1319,7 @@ export class Game {
       }
       this.movement?.disable();
       this.movement?.setSitting(false);
+      this.interactionLabel?.set(null);
       // Leaving the world while afloat must release the canoe, or the menu
       // avatar is pulled back to the boat and the seat state survives.
       if (this.boating) {

@@ -227,8 +227,8 @@ function handleDrop() {
 }
 
 .tab-pill {
-  min-height: 36px;
-  padding: 6px 14px;
+  min-height: 40px;
+  padding: 8px 16px;
   border-radius: 8px;
   border: 1px solid rgba(43, 33, 26, 0.18);
   background: #ece0cd;
@@ -243,10 +243,12 @@ function handleDrop() {
   background: #e3d3bd;
 }
 
+/* DESIGN.md §3a: amber marks the selected tab. */
 .tab-pill.active {
-  background: #2b211a;
-  border-color: #2b211a;
-  color: #f6eee2;
+  background: #d6923e;
+  border-color: #8a6330;
+  color: #2b211a;
+  font-weight: 600;
 }
 
 /* Item Grid (5x2 slots) */

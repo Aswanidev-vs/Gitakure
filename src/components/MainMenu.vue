@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import GithubModal from './GithubModal.vue';
 
-defineProps<{ hasSave: boolean; busy?: boolean }>();
+const props = defineProps<{ hasSave: boolean; busy?: boolean }>();
 const emit = defineEmits<{ continue: []; newJourney: []; settings: []; github: [] }>();
+
+const saveStatus = computed(() =>
+  props.busy ? 'Preparing the valley…' : props.hasSave ? 'Save found on this device' : 'No saved journey yet',
+);
 
 const showGithub = ref(false);
 const showAbout = ref(false);
@@ -74,6 +78,7 @@ const showAbout = ref(false);
       <!-- Version & Hints -->
       <div class="menu-footer">
         <span class="version-label">v3.0.0</span>
+        <span class="save-status">{{ saveStatus }}</span>
       </div>
     </div>
 
@@ -143,7 +148,8 @@ const showAbout = ref(false);
 
 .game-title {
   font-family: Georgia, 'Shippori Mincho', serif;
-  font-size: clamp(54px, 6vw, 72px);
+  /* DESIGN.md §3b caps the desktop title at 48px. */
+  font-size: clamp(38px, 4vw, 48px);
   font-weight: 600;
   color: #fbf3e3;
   line-height: 1;
@@ -179,7 +185,8 @@ const showAbout = ref(false);
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 10px 14px;
+  min-height: 44px;
+  padding: 10px 16px;
   border-radius: 8px;
   border: none;
   background: transparent;
@@ -195,6 +202,12 @@ const showAbout = ref(false);
 .menu-pill:hover {
   background: rgba(255, 246, 226, 0.1);
   transform: translateX(4px);
+}
+
+.menu-pill:focus-visible {
+  outline: 2px solid #d6923e;
+  outline-offset: 2px;
+  background: rgba(255, 246, 226, 0.14);
 }
 
 .menu-pill:disabled {
@@ -256,13 +269,54 @@ const showAbout = ref(false);
 /* Footer Version */
 .menu-footer {
   margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(247, 238, 226, 0.18);
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
 }
 
 .version-label {
   font-size: 12px;
-  color: rgba(247, 238, 226, 0.6);
+  color: rgba(247, 238, 226, 0.72);
   font-weight: 500;
   letter-spacing: 0.4px;
+}
+
+.save-status {
+  font-size: 12px;
+  color: rgba(247, 238, 226, 0.72);
+}
+
+@media (max-width: 640px) {
+  .menu-sidebar {
+    max-width: 100%;
+    padding: 24px 20px;
+    background: linear-gradient(180deg, rgba(28, 22, 19, 0.82) 0%, rgba(38, 28, 22, 0.45) 55%, rgba(38, 28, 22, 0.08) 100%);
+  }
+
+  .brand-symbol {
+    width: 112px;
+    height: 42px;
+  }
+
+  .menu-nav {
+    max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-sidebar {
+    animation: none;
+  }
+
+  .menu-pill {
+    transition: none;
+  }
+
+  .menu-pill:hover {
+    transform: none;
+  }
 }
 
 /* About Modal (Parchment Paper Aesthetic) */
