@@ -1,38 +1,59 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { gameBridge } from '@/game/core/GameBridge';
-import { FUEL_LABEL, FUEL_NEED } from '@/game/gameplay/cooking/recipes';
-import type { CookingUiSlice } from '@/game/gameplay/cooking/ui';
+import type { CookingUiSlice, Footer, FooterAction, RecipeRow } from '@/game/gameplay/cooking/ui';
 
-// The hearth panel: one list of dishes, one pot, one fire.
+// The hearth panel: one leaf of indigo cloth, one list of dishes, one pot.
 //
 // Purely presentational. Every command leaves through the bridge as
-// `cooking.<command>`, so the DOM never holds game state of its own. The slice
-// arrives as `modules.cooking` and is defensive about being read before the
-// module has published anything.
+// `cooking.<command>` with no payload — the module already knows which dish the
+// panel is pointing at, so a stale click can never cook the wrong thing. The
+// slice arrives as `modules.cooking` and is defensive about being read before
+// the module has published anything.
 
 const props = defineProps<{ state?: Partial<CookingUiSlice> | null }>();
 
+const IDLE_FOOTER: Footer = {
+  primary: { command: 'cook', label: 'Cook', enabled: false },
+  quiet: null,
+  note: '',
+};
+
 const view = computed<CookingUiSlice>(() => ({
   open: props.state?.open === true,
+  state: props.state?.state ?? 'Cold',
+  hint: props.state?.hint ?? '',
+  plate: props.state?.plate ?? { figure: 0, label: '' },
   recipes: props.state?.recipes ?? [],
+  selected: props.state?.selected ?? null,
   cooking: props.state?.cooking === true,
   progress: props.state?.progress ?? 0,
   fuel: props.state?.fuel ?? 0,
-  hint: props.state?.hint ?? '',
+  footer: props.state?.footer ?? IDLE_FOOTER,
 }));
 
-const fuelLabel = FUEL_LABEL;
-const fuelNeed = FUEL_NEED;
-const fuelHave = computed(() => Math.min(view.value.fuel, fuelNeed));
-const percent = computed(() => Math.round(view.value.progress * 100));
-const barScale = computed(() => `scaleX(${Math.min(1, Math.max(0, view.value.progress))})`);
+const primary = computed(() => view.value.footer.primary);
+const quiet = computed(() => view.value.footer.quiet);
+const primaryText = computed(() => (primary.value.enabled ? primary.value.label : `— ${primary.value.label}`));
 
 const panel = ref<HTMLElement | null>(null);
 let returnFocus: HTMLElement | null = null;
 
 function send(command: string, payload?: unknown): void {
   gameBridge.emit({ type: 'playAction', action: `cooking.${command}`, payload });
+}
+
+// A row is a selection, not an action: an uncookable dish can still be read.
+function selectRow(row: RecipeRow): void {
+  send('select', row.id);
+}
+
+function act(action: FooterAction): void {
+  if (action.enabled) send(action.command);
+}
+
+function rowNote(row: RecipeRow): string {
+  return row.canCook ? row.note : `— ${row.note}`;
 }
 
 // The panel takes focus when it opens so Escape and Tab reach it, but the
@@ -54,447 +75,400 @@ watch(
 </script>
 
 <template>
-  <Transition name="hearth">
+  <Transition name="leaf">
     <section
       v-if="view.open"
       ref="panel"
-      class="hearth"
+      class="leaf"
       role="dialog"
       aria-labelledby="hearth-title"
       aria-describedby="hearth-hint"
       tabindex="-1"
     >
-      <header class="head">
+      <header class="band head">
         <h2 id="hearth-title" class="title">The hearth</h2>
         <button class="close" type="button" @click="send('close')">Close</button>
       </header>
 
-      <p id="hearth-hint" class="hint">{{ view.hint }}</p>
-
-      <div class="fuel" :class="{ short: fuelHave < fuelNeed }">
-        <span class="fuel-label">{{ fuelLabel }}</span>
-        <span class="fuel-count">{{ fuelHave }} / {{ fuelNeed }}</span>
+      <div class="band status">
+        <span class="state">{{ view.state }}</span>
+        <span class="dot" aria-hidden="true">·</span>
+        <p id="hearth-hint" class="hint">{{ view.hint }}</p>
       </div>
 
-      <div v-if="view.cooking" class="on-fire">
-        <div
-          class="bar"
-          role="progressbar"
-          aria-label="Cooking progress"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          :aria-valuenow="percent"
-        >
-          <span class="bar-fill" aria-hidden="true" :style="{ transform: barScale }"></span>
-        </div>
-        <div class="on-fire-row">
-          <span class="percent">{{ percent }}%</span>
-          <button class="ghost" type="button" @click="send('cancel')">Lift the pot</button>
-        </div>
+      <div class="plate">
+        <span class="figure">{{ view.plate.figure }}</span>
+        <span class="plate-label">{{ view.plate.label }}</span>
       </div>
 
-      <ul class="recipes">
-        <li v-for="recipe in view.recipes" :key="recipe.id" class="recipe-item">
+      <ul class="band rows">
+        <li v-for="row in view.recipes" :key="row.id" class="row-item">
           <button
-            class="recipe"
+            class="row"
+            :class="{ on: row.id === view.selected, short: !row.canCook }"
             type="button"
-            :disabled="!recipe.canCook || view.cooking"
-            @click="send('cook', recipe.id)"
+            :aria-current="row.id === view.selected ? 'true' : undefined"
+            @click="selectRow(row)"
           >
-            <span class="recipe-head">
-              <span class="recipe-name">{{ recipe.name }}</span>
-              <span :class="['recipe-flag', recipe.canCook ? 'ok' : 'short']">
-                {{ recipe.canCook ? 'Cook' : 'Missing' }}
-              </span>
-            </span>
-            <span class="recipe-desc">{{ recipe.description }}</span>
-            <span class="ingredients">
-              <span
-                v-for="ingredient in recipe.ingredients"
-                :key="ingredient.id"
-                :class="['ing', { short: ingredient.have < ingredient.need }]"
-              >
-                <span class="ing-name">{{ ingredient.name }}</span>
-                <span class="ing-count">{{ ingredient.have }} / {{ ingredient.need }}</span>
-              </span>
-            </span>
-          </button>
-          <button
-            v-if="recipe.ready > 0"
-            class="eat"
-            type="button"
-            @click="send('eat', recipe.id)"
-          >
-            Eat one{{ recipe.ready > 1 ? ` (${recipe.ready} ready)` : '' }}
+            <span class="row-name">{{ row.name }}</span>
+            <span class="row-figure">{{ row.stamina }}</span>
+            <span class="row-note">{{ rowNote(row) }}</span>
           </button>
         </li>
       </ul>
 
-      <p class="note">A dish restores stamina and a little health.</p>
+      <footer class="band foot">
+        <button
+          class="primary"
+          :class="{ off: !primary.enabled }"
+          type="button"
+          :aria-disabled="primary.enabled ? 'false' : 'true'"
+          @click="act(primary)"
+        >
+          {{ primaryText }}
+        </button>
+        <button v-if="quiet" class="quiet" type="button" @click="act(quiet)">
+          {{ quiet.label }}
+        </button>
+        <p v-else-if="view.footer.note" class="foot-note">{{ view.footer.note }}</p>
+      </footer>
     </section>
   </Transition>
 </template>
 
 <style scoped>
-.hearth {
-  --parchment: #f6eee2;
-  --hair: rgba(223, 207, 184, 0.28);
-  --hair-strong: rgba(223, 207, 184, 0.5);
-  --amber: #d6923e;
-  --leaf: #5d7f67;
-  --leaf-text: #9dbba4;
-  --clay: #b75e4b;
-  --clay-text: #dda294;
-
+/* The Leaf: 400px of indigo cloth, bottom-left, hemmed in brass and laterite. */
+.leaf {
   position: absolute;
   left: 20px;
   bottom: 20px;
   z-index: 56;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  width: min(440px, calc(100vw - 40px));
-  max-height: min(72vh, 560px);
-  padding: 16px;
-  border: 1px solid var(--hair);
+  width: min(400px, calc(100vw - 32px));
+  pointer-events: auto;
+  background: var(--n-800);
+  border: 1px solid var(--parchment-border);
+  border-bottom: 2px solid var(--gk-hem);
   border-radius: 6px;
-  background: rgba(28, 22, 17, 0.92);
-  color: var(--parchment);
-  font-family: 'Zen Kaku Gothic New', 'Noto Sans', system-ui, sans-serif;
-  font-size: 13px;
+  box-shadow: var(--gk-shadow);
+  color: var(--n-50);
+  font-family: var(--font-body);
+  font-size: 14px;
   line-height: 1.45;
   user-select: none;
   outline: none;
 }
 
-.hearth:focus-visible {
-  outline: 2px solid var(--amber);
+.leaf:focus-visible {
+  outline: 2px solid var(--gk-focus);
   outline-offset: 2px;
 }
 
+/* 1. Header — 48px. */
 .head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  height: 48px;
+  padding: 0 16px;
 }
 
 .title {
   margin: 0;
-  font-family: Georgia, 'Shippori Mincho', serif;
-  font-size: 18px;
+  font-family: var(--font-display);
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--parchment);
+  line-height: 1.25;
+  color: var(--n-50);
 }
 
 .close {
-  min-width: 64px;
+  min-width: 44px;
   min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--hair-strong);
-  border-radius: 6px;
+  padding: 0 8px;
   background: transparent;
-  color: var(--parchment);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--n-200);
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
+  line-height: 1;
   cursor: pointer;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  transition: border-color 120ms cubic-bezier(0.2, 0, 0, 1), color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .close:hover {
-  background: rgba(246, 238, 226, 0.08);
-  border-color: var(--amber);
+  border-color: var(--parchment-border);
+  color: var(--n-50);
 }
 
-.close:focus-visible,
-.ghost:focus-visible,
-.recipe:focus-visible {
-  outline: 2px solid var(--amber);
-  outline-offset: 2px;
+/* 2. Status row — the state word, then one sentence capped at two lines. */
+.status {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 20px;
+  padding: 0 16px 12px;
+}
+
+.state {
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--n-200);
+}
+
+.dot {
+  flex: none;
+  font-size: 12px;
+  color: var(--n-400);
 }
 
 .hint {
+  display: -webkit-box;
+  flex: 1 1 0;
+  min-width: 0;
   margin: 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--hair);
-  color: rgba(246, 238, 226, 0.78);
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--n-400);
   text-wrap: pretty;
 }
 
-.fuel {
+/* 3. Readout plate — 64px, the one figure at size, a 3px laterite thread. */
+.plate {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  padding: 8px;
-  border: 1px solid var(--hair);
-  border-radius: 6px;
+  height: 64px;
+  margin: 0 16px;
+  padding: 0 12px;
+  background: var(--n-600);
+  border-left: 3px solid var(--accent-secondary);
+  border-radius: 4px;
 }
 
-.fuel-label {
-  font-size: 12px;
+.figure {
+  flex: none;
+  font-family: var(--font-body);
+  font-size: 28px;
   font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: rgba(246, 238, 226, 0.6);
-}
-
-.fuel-count {
-  font-size: 12px;
-  font-weight: 600;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
-  color: var(--leaf-text);
+  color: var(--accent-primary);
 }
 
-.fuel.short {
-  border-color: var(--clay);
-}
-
-.fuel.short .fuel-count {
-  color: var(--clay-text);
-}
-
-.on-fire {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--hair);
-  border-left: 3px solid var(--amber);
-  border-radius: 6px;
-}
-
-.bar {
-  position: relative;
-  height: 4px;
-  border-radius: 2px;
-  background: rgba(246, 238, 226, 0.16);
+.plate-label {
+  display: -webkit-box;
+  min-width: 0;
   overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--n-200);
+  text-wrap: pretty;
 }
 
-/* scaleX keeps the countdown off the layout path: only the compositor moves. */
-.bar-fill {
-  position: absolute;
-  inset: 0;
-  border-radius: 2px;
-  background: var(--amber);
-  transform-origin: left center;
-  will-change: transform;
-}
-
-.on-fire-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.percent {
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: rgba(246, 238, 226, 0.72);
-}
-
-.ghost {
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--hair-strong);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--parchment);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease;
-}
-
-.ghost:hover {
-  border-color: var(--amber);
-  background: rgba(246, 238, 226, 0.06);
-}
-
-/* Eating a finished dish: secondary to cooking, so it sits under the row. */
-.eat {
-  margin-top: 4px;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--hair-strong);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--parchment);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease;
-}
-
-.eat:hover {
-  border-color: var(--amber);
-  background: rgba(246, 238, 226, 0.06);
-}
-
-.eat:focus-visible {
-  outline: 2px solid var(--amber);
-  outline-offset: 2px;
-}
-
-.recipes {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* 4. List — the only scrollable region: 44px rows, six visible, then it scrolls. */
+.rows {
+  max-height: 272px;
+  margin: 12px 12px 4px;
+  padding: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  list-style: none;
   scrollbar-width: thin;
-  scrollbar-color: rgba(223, 207, 184, 0.32) transparent;
+  scrollbar-color: var(--n-600) transparent;
 }
 
-.recipe-item {
+.row-item {
   margin: 0;
 }
 
-.recipe {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.row-item + .row-item {
+  border-top: 1px solid var(--n-600);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 2px;
   width: 100%;
-  min-height: 44px;
-  padding: 12px 8px;
-  border: 0;
-  border-top: 1px solid var(--hair);
-  border-radius: 6px;
+  height: 44px;
+  padding: 5px 12px 5px 9px;
+  overflow: hidden;
   background: transparent;
+  border: 0;
+  border-left: 3px solid transparent;
   color: inherit;
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 160ms ease;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.recipe:hover:not(:disabled) {
-  background: rgba(246, 238, 226, 0.06);
+.row:hover,
+.row.on {
+  background: var(--n-600);
 }
 
-/* Disabled rows stay readable: the flag and the counts carry the state, not
-   only the muted ink. */
-.recipe:disabled {
-  cursor: not-allowed;
-  color: rgba(246, 238, 226, 0.55);
+.row.on {
+  border-left-color: var(--accent-primary);
 }
 
-.recipe-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.recipe-name {
+.row-name {
   font-size: 14px;
   font-weight: 500;
-  letter-spacing: 0.01em;
+  line-height: 1.2;
+  color: var(--n-50);
 }
 
-.recipe-flag {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.row.short .row-name {
+  color: var(--n-400);
 }
 
-.recipe-flag.ok {
-  color: var(--leaf-text);
-}
-
-.recipe-flag.short {
-  color: var(--clay-text);
-}
-
-.recipe:disabled .recipe-flag.ok {
-  color: var(--leaf);
-}
-
-.recipe-desc {
-  font-size: 12px;
-  line-height: 1.4;
-  color: rgba(246, 238, 226, 0.6);
-  text-wrap: pretty;
-}
-
-.ingredients {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.ing {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 12px;
-  color: rgba(246, 238, 226, 0.78);
-}
-
-.ing-count {
+.row-figure {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  color: var(--leaf-text);
+  color: var(--n-200);
 }
 
-.ing.short .ing-count {
-  color: var(--clay-text);
-}
-
-.note {
-  margin: 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--hair);
+.row-note {
+  grid-column: 1 / -1;
+  overflow: hidden;
   font-size: 12px;
-  color: rgba(246, 238, 226, 0.5);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--n-400);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The muted line sits on surface 2 once a row is hovered or chosen. */
+.row:hover .row-note,
+.row.on .row-note {
+  color: var(--n-200);
+}
+
+/* Footer action bar — 48px, one primary at most, one quiet at most. */
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--n-600);
+  border-bottom: 1px solid var(--gk-hem-under);
+  border-radius: 0 0 5px 5px;
+}
+
+.primary,
+.quiet {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1), border-color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.primary {
+  background: var(--parchment);
+  border: 0;
+  border-bottom: 2px solid var(--gk-hem);
+  color: var(--ink);
+}
+
+.primary:hover {
+  background: var(--n-50);
+}
+
+/* Disabled is worded and dashed, never dimmed into a different design. */
+.primary.off {
+  background: transparent;
+  border: 1px solid var(--parchment-border);
+  color: var(--n-400);
+  cursor: default;
+}
+
+.primary.off:hover {
+  background: transparent;
+}
+
+.quiet {
+  background: transparent;
+  border: 1px solid var(--parchment-border);
+  color: var(--n-50);
+}
+
+.quiet:hover {
+  border-color: var(--n-100);
+}
+
+.foot-note {
+  flex: 1 1 0;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--n-400);
   text-wrap: pretty;
 }
 
-.hearth-enter-active,
-.hearth-leave-active {
-  transition: opacity 180ms ease, transform 180ms ease;
+.close:focus-visible,
+.row:focus-visible,
+.primary:focus-visible,
+.quiet:focus-visible {
+  outline: 2px solid var(--gk-focus);
+  outline-offset: 2px;
 }
 
-.hearth-enter-from,
-.hearth-leave-to {
+.leaf-enter-active,
+.leaf-leave-active {
+  transition: opacity 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.leaf-enter-from,
+.leaf-leave-to {
   opacity: 0;
-  transform: translateY(6px);
 }
 
-@media (max-width: 768px) {
-  .hearth {
+@media (max-width: 640px) {
+  .leaf {
     left: 12px;
     bottom: 12px;
     width: calc(100vw - 24px);
-    max-height: 64vh;
-    padding: 12px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hearth-enter-active,
-  .hearth-leave-active,
+  .leaf-enter-active,
+  .leaf-leave-active,
   .close,
-  .ghost,
-  .recipe {
-    transition: none;
-  }
-
-  .bar-fill {
-    will-change: auto;
+  .row,
+  .primary,
+  .quiet {
+    transition-duration: 1ms;
   }
 }
 </style>

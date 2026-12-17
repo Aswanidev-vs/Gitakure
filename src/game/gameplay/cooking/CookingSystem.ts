@@ -1,26 +1,42 @@
 import * as THREE from 'three';
 import { MAT } from '@/game/procedural/materials';
 import type { GameplayContext, GameplayModule } from '@/game/gameplay/types';
+import { registerDishes } from './dishes';
 import {
   COOK_ANIM_SECONDS,
   CookingSession,
+  DishBuff,
   FUEL_ITEM,
   RECIPES,
+  SHARE_POINTS,
+  SHARE_RADIUS,
   canCook,
   dishFlavour,
+  footerFor,
   hasFuel,
+  hearthState,
+  hintFor,
+  ledgerFrom,
+  ledgerToSaved,
+  nearestVillager,
+  plateFor,
   recipeById,
-  recipeName,
   recipeRows,
+  recordCook,
+  restoreFor,
+  type CookedRecord,
+  type CookResult,
+  type Quality,
   type Recipe,
 } from './recipes';
 import type { CookingUiSlice } from './ui';
 
 // The hearth at the village campfire: a stake tripod, a brass pot on a cord,
-// and five dishes the player can make over the fire that is already there.
+// and the dishes the player can make over the fire that is already there.
 //
 // The rules live in ./recipes.ts with no renderer attached; this file owns the
-// meshes, the 4.5 s timer and the panel's command surface.
+// meshes, the clock, the cook's own ledger of what has come off the fire, and
+// the panel's command surface.
 
 const HEARTH_ID = 'cooking-hearth';
 /** The pot stands beside the fire, not on top of its rest anchor: two stations
@@ -40,6 +56,13 @@ const STEAM_BASE_Y = POT_TOP_Y + 0.44;
 /** Fallback republish of the countdown while a dish is simmering. */
 const UI_REFRESH_SECONDS = 0.25;
 
+// The shared ledger credits points only through `gift`, and its gift list
+// holds pantry staples rather than cooked dishes. A meal offered to a villager
+// is banked through the same call with a marker the ledger already knows — the
+// ledger keeps points, the pack keeps the food, and neither owns the other's
+// list. Same arrangement as the family module's conversation credit.
+const SHARE_CREDIT_ITEM = 'tea';
+
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -56,10 +79,17 @@ export class CookingSystem implements GameplayModule {
   private steamRise = 0;
   private uiRefreshLeft = 0;
   private open = false;
-  private mealsCooked = 0;
+  /** What has come off this hearth: how often, and how well. */
+  private ledger = new Map<string, CookedRecord>();
+  private selectedId: string = RECIPES[0].id;
+  private buff: DishBuff | null = null;
+  /** Last published beat state, so the panel hears about a beat the tick it opens. */
+  private beatOpen = false;
+  private beatMissed = false;
 
   init(ctx: GameplayContext): void {
     this.ctx = ctx;
+    registerDishes();
     if (!this.session) this.session = new CookingSession(ctx.inventory);
     this.reducedMotion = prefersReducedMotion();
     this.build(ctx);
@@ -74,6 +104,9 @@ export class CookingSystem implements GameplayModule {
   }
 
   update(dt: number, ctx: GameplayContext): void {
+    // A meal settles slowly, whether or not anything is on the fire.
+    if (this.buff && !this.buff.tick(dt, ctx.stats)) this.buff = null;
+
     const session = this.session;
     if (!session?.busy) {
       if (this.steam?.visible) this.hideSteam();
@@ -87,8 +120,15 @@ export class CookingSystem implements GameplayModule {
       return;
     }
 
-    // The shell republishes gameplay state at 4 Hz on its own; this keeps the
-    // countdown honest if that ever stops, without flooding the bridge.
+    // The beat is a short window, so it is published the tick it opens or
+    // lapses; the shell's own 4 Hz republish keeps the rest honest.
+    const open = session.beatOpen;
+    const missed = session.beatMissed;
+    if (open !== this.beatOpen || missed !== this.beatMissed) {
+      this.beatOpen = open;
+      this.beatMissed = missed;
+      this.uiRefreshLeft = 0;
+    }
     this.uiRefreshLeft -= dt;
     if (this.uiRefreshLeft <= 0) {
       this.uiRefreshLeft = UI_REFRESH_SECONDS;
@@ -104,40 +144,75 @@ export class CookingSystem implements GameplayModule {
       case 'close':
         this.closeHearth(ctx);
         return true;
+      case 'select':
+        return this.select(payload, ctx);
       case 'cook':
         return this.startCook(payload, ctx);
+      case 'mind':
+        return this.mindFire(ctx);
       case 'cancel':
         return this.cancelCook(ctx);
       case 'eat':
         return this.eat(payload, ctx);
+      case 'share':
+        return this.share(payload, ctx);
       default:
         return false;
     }
   }
 
   ui(): CookingUiSlice {
-    const pantry = this.ctx?.inventory ?? null;
+    const ctx = this.ctx;
+    const pantry = ctx?.inventory ?? null;
     const session = this.session;
+    const cooking = session?.busy ?? false;
+    const active = session?.active ?? null;
+    const selected = this.selectedRecipe();
+    const record = this.ledger.get(this.selectedId);
+    const known = (record?.times ?? 0) > 0;
+    const rows = pantry ? recipeRows(pantry, this.ledger) : [];
+    const row = rows.find((item) => item.id === this.selectedId) ?? null;
+    const fuel = pantry ? hasFuel(pantry) : false;
+    const villager = this.nearVillager();
+    const quality: Quality = active ? (session?.quality ?? 'plain') : (record?.best ?? 'plain');
+
     return {
       open: this.open,
-      recipes: pantry ? recipeRows(pantry) : [],
-      cooking: session?.busy ?? false,
+      state: hearthState(cooking, fuel),
+      hint: hintFor({
+        cooking,
+        active,
+        beatOpen: session?.beatOpen ?? false,
+        beatMissed: session?.beatMissed ?? false,
+        mindedAs: session?.mindedAs ?? null,
+        fuel,
+        selected,
+        known,
+      }),
+      plate: plateFor(selected, active, quality, known),
+      recipes: rows,
+      selected: this.selectedId,
+      cooking,
       progress: session?.progress ?? 0,
       fuel: pantry ? pantry.count(FUEL_ITEM) : 0,
-      hint: this.hint(),
+      footer: footerFor({
+        cooking,
+        beatOpen: session?.beatOpen ?? false,
+        selected: selected !== null,
+        canCook: row?.canCook ?? false,
+        missing: row && !row.canCook ? row.note : null,
+        ready: row?.ready ?? 0,
+        villager,
+      }),
     };
   }
 
-  serialize(): { mealsCooked: number } {
-    return { mealsCooked: this.mealsCooked };
+  serialize(): { cooked: Record<string, CookedRecord> } {
+    return ledgerToSaved(this.ledger);
   }
 
   load(saved: unknown): void {
-    if (!saved || typeof saved !== 'object') return;
-    const meals = (saved as { mealsCooked?: unknown }).mealsCooked;
-    if (typeof meals === 'number' && Number.isFinite(meals) && meals >= 0) {
-      this.mealsCooked = Math.floor(meals);
-    }
+    this.ledger = ledgerFrom(saved);
   }
 
   dispose(): void {
@@ -145,6 +220,7 @@ export class CookingSystem implements GameplayModule {
     // A module swap should not eat the ingredients of a dish mid-cook.
     this.session?.cancel();
     this.session = null;
+    this.buff = null;
     ctx?.removeInteractable(HEARTH_ID);
     if (this.group) {
       this.group.traverse((node) => {
@@ -159,6 +235,9 @@ export class CookingSystem implements GameplayModule {
     this.steam = null;
     this.ctx = null;
     this.open = false;
+    this.uiRefreshLeft = 0;
+    this.beatOpen = false;
+    this.beatMissed = false;
   }
 
   // --- The station --------------------------------------------------------
@@ -256,11 +335,20 @@ export class CookingSystem implements GameplayModule {
     ctx.refreshUi();
   }
 
+  private select(payload: unknown, ctx: GameplayContext): boolean {
+    const recipe = this.targetRecipe(payload);
+    if (!recipe) return false;
+    this.selectedId = recipe.id;
+    ctx.refreshUi();
+    return true;
+  }
+
   private startCook(payload: unknown, ctx: GameplayContext): boolean {
     const session = this.session;
     if (!session) return false;
-    const recipe = resolveRecipe(payload);
+    const recipe = this.targetRecipe(payload);
     if (!recipe) return false;
+    this.selectedId = recipe.id;
 
     if (session.busy) {
       ctx.toast('Something is already in the pot.', 'warn');
@@ -285,9 +373,35 @@ export class CookingSystem implements GameplayModule {
 
     this.open = true;
     this.steamRise = 0;
+    this.beatOpen = false;
+    this.beatMissed = false;
     this.uiRefreshLeft = UI_REFRESH_SECONDS;
     ctx.setAnim('cook', COOK_ANIM_SECONDS);
-    ctx.toast(`${recipeName(recipe)} goes into the pot.`, 'info');
+    ctx.toast(`${recipe.name} goes into the pot.`, 'info');
+    ctx.refreshUi();
+    return true;
+  }
+
+  private mindFire(ctx: GameplayContext): boolean {
+    const session = this.session;
+    if (!session?.busy || !session.active) return false;
+    const mastery = this.ledger.get(session.active.id)?.times ?? 0;
+    const quality = session.mind(mastery);
+    if (!quality) {
+      ctx.toast(
+        session.beatMissed ? 'That moment has passed. The pot stays where it is.' : 'The fire is not asking yet.',
+        'info',
+      );
+      ctx.refreshUi();
+      return true;
+    }
+    this.beatOpen = false;
+    ctx.toast(
+      quality === 'perfect'
+        ? 'You ease the pot back at exactly the right moment.'
+        : 'You ease the pot back from the hottest of the flame.',
+      'info',
+    );
     ctx.refreshUi();
     return true;
   }
@@ -296,6 +410,8 @@ export class CookingSystem implements GameplayModule {
     const dropped = this.session?.cancel() ?? null;
     if (!dropped) return false;
     this.hideSteam();
+    this.beatOpen = false;
+    this.beatMissed = false;
     // The cook pose is a one-shot; ask for idle to hand the rig back early.
     ctx.setAnim('idle');
     ctx.toast('You lift the pot off. The ingredients go back in the basket.', 'info');
@@ -304,55 +420,93 @@ export class CookingSystem implements GameplayModule {
   }
 
   private eat(payload: unknown, ctx: GameplayContext): boolean {
-    const recipe = recipeById(resolveDishId(payload) ?? '');
+    const recipe = this.targetRecipe(payload);
     if (!recipe) return false;
+    const name = recipe.name.toLowerCase();
 
     if (!ctx.inventory.remove(recipe.id, 1)) {
-      ctx.toast(`There is no ${recipeName(recipe).toLowerCase()} in the pack.`, 'warn');
+      ctx.toast(`There is no ${name} in the pack.`, 'warn');
       ctx.refreshUi();
       return true;
     }
-    ctx.stats.restore(recipe.stamina);
-    ctx.stats.heal(recipe.health);
+    // A dish is worth the best it has ever come off your own fire at.
+    const quality: Quality = this.ledger.get(recipe.id)?.best ?? 'plain';
+    const gain = restoreFor(recipe, quality);
+    ctx.stats.restore(gain.stamina);
+    ctx.stats.heal(gain.health);
+    this.buff = new DishBuff(recipe, quality);
     ctx.toast(dishFlavour(recipe), 'success');
     ctx.refreshUi();
     return true;
   }
 
-  private finish(recipe: Recipe, ctx: GameplayContext): void {
+  private share(payload: unknown, ctx: GameplayContext): boolean {
+    const recipe = this.targetRecipe(payload);
+    if (!recipe) return false;
+    const name = recipe.name.toLowerCase();
+
+    if (!ctx.inventory.has(recipe.id)) {
+      ctx.toast(`There is no ${name} to offer.`, 'warn');
+      ctx.refreshUi();
+      return true;
+    }
+    const villager = this.nearVillager();
+    if (!villager) {
+      ctx.toast('There is nobody close enough to offer it to.', 'info');
+      ctx.refreshUi();
+      return true;
+    }
+    ctx.inventory.remove(recipe.id, 1);
+    ctx.friendship.gift(villager, SHARE_CREDIT_ITEM, SHARE_POINTS);
+    ctx.toast(`${villager} takes the ${name} and eats it slowly, standing by the fire.`, 'success');
+    ctx.refreshUi();
+    return true;
+  }
+
+  private finish(result: CookResult, ctx: GameplayContext): void {
     this.hideSteam();
+    this.beatOpen = false;
+    this.beatMissed = false;
+    const { recipe, quality } = result;
+    const name = recipe.name.toLowerCase();
     ctx.inventory.add(recipe.id, 1);
-    this.mealsCooked++;
-    ctx.toast(`${recipeName(recipe)} is ready.`, 'success');
+    recordCook(this.ledger, recipe.id, quality);
+    ctx.toast(
+      quality === 'perfect'
+        ? `The ${name} comes off the fire at its best.`
+        : quality === 'good'
+          ? `The ${name} comes off the fire just right.`
+          : `The ${name} is ready.`,
+      quality === 'plain' ? 'info' : 'success',
+    );
     ctx.refreshUi();
   }
 
-  private hint(): string {
-    const pantry = this.ctx?.inventory;
-    if (!pantry) return 'The pot hangs over the fire.';
-    const active = this.session?.active;
-    if (active) return `${recipeName(active)} is on the fire.`;
-    if (!hasFuel(pantry)) return 'The fire wants wood. Nothing goes in the pot until it has some.';
-    if (!RECIPES.some((recipe) => canCook(recipe, pantry))) {
-      return 'Nothing in the basket makes a whole dish yet.';
-    }
-    return 'The pot is hot. Choose one thing to cook.';
+  private selectedRecipe(): Recipe | null {
+    return recipeById(this.selectedId) ?? RECIPES[0] ?? null;
+  }
+
+  /** A bare dish id, `{ recipeId }` or `{ dishId }`, or the chosen row when nothing is named. */
+  private targetRecipe(payload: unknown): Recipe | null {
+    if (payload === undefined || payload === null) return this.selectedRecipe();
+    const id = resolveId(payload);
+    return id ? recipeById(id) : null;
+  }
+
+  /** The closest villager standing near enough to be handed a dish. */
+  private nearVillager(): string | null {
+    const ctx = this.ctx;
+    if (!ctx) return null;
+    const near = nearestVillager(ctx.villagers(), ctx.player.group.position, SHARE_RADIUS);
+    return near?.name ?? null;
   }
 }
 
-/** Accepts a bare recipe id or `{ recipeId }`. */
-function resolveRecipe(payload: unknown): Recipe | null {
-  return recipeById(resolveId(payload, 'recipeId') ?? '');
-}
-
-/** Accepts a bare dish id or `{ dishId }`. */
-function resolveDishId(payload: unknown): string | null {
-  return resolveId(payload, 'dishId');
-}
-
-function resolveId(payload: unknown, key: string): string | null {
+/** Reads a dish id out of a bare string or a `{ recipeId }` / `{ dishId }` payload. */
+function resolveId(payload: unknown): string | null {
   if (typeof payload === 'string') return payload;
   if (!payload || typeof payload !== 'object') return null;
-  const value = (payload as Record<string, unknown>)[key];
+  const record = payload as Record<string, unknown>;
+  const value = record.recipeId ?? record.dishId;
   return typeof value === 'string' ? value : null;
 }
