@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Rng } from '@/utils/rng';
-import { MAT } from '../materials';
-import { taperedCylinder, blob, transform } from '../geometry';
+import { MAT, variantMaterial } from '../materials';
+import { bakeGroundShade, taperedCylinder, blob, transform } from '../geometry';
 
 export interface MapleParams {
   height: number;
@@ -29,9 +29,9 @@ export function createMaple(p: Partial<MapleParams> = {}): THREE.Group {
   const rng = new Rng(params.seed);
   const tree = new THREE.Group();
 
-  // Trunk
-  const trunk = taperedCylinder(params.trunkThickness, params.trunkThickness * 0.65, params.height, 6);
-  tree.add(new THREE.Mesh(trunk, MAT.barkDark()));
+  // Trunk — the foot carries the §7 baked ground darkening.
+  const trunk = bakeGroundShade(taperedCylinder(params.trunkThickness, params.trunkThickness * 0.65, params.height, 6));
+  tree.add(new THREE.Mesh(trunk, variantMaterial(MAT.barkDark())));
 
   // Branches spread wider and flatter than sakura's.
   for (let i = 0; i < 4; i++) {

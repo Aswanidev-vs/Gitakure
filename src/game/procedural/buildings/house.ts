@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { MAT } from '../materials';
-import { box, taperedCylinder } from '../geometry';
+import { box, contactPatchMesh, footprintPatchRadius, taperedCylinder, type BoxOptions } from '../geometry';
 import { Rng } from '@/utils/rng';
 import { mergeParts, type Part } from './mergeParts';
 import { curvedRoof, gablePanel } from './roofSurface';
+import { roofKit, roofKindForBuilding } from './roofGrammar';
+import { eaveAssembly } from './eave';
+import { tintParts } from '../instanceTint';
 
 export interface HouseParams {
   width: number;
@@ -14,13 +17,24 @@ export interface HouseParams {
   style: 'japanese' | 'kerala';
   hasSecondFloor?: boolean;
   seed: number;
+  /** Names the house inside its hamlet's two-roof-material cap. */
+  regionKey?: string;
+  hamletKey?: string;
+  /** World seed and placement, so the instance tint is keyed on the same
+   *  (worldSeed, x, z) a return visit will hash to. */
+  worldSeed?: number;
+  x?: number;
+  z?: number;
 }
 
 export const DEFAULT_HOUSE: HouseParams = {
   width: 5.5,
   depth: 4.4,
-  wallHeight: 2.8,
-  roofHeight: 2.2,
+  // §7 silhouette: a house is 3.2-4.5 m to the ridge, counted from the plinth
+  // top (0.36) through the wall and the roof rise, so the 5-7 m band stays the
+  // palms' and the bamboo's alone.
+  wallHeight: 2.5,
+  roofHeight: 1.5,
   roofOverhang: 0.7,
   style: 'japanese',
   hasSecondFloor: false,
@@ -47,9 +61,12 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
   const verandaTop = 0.48;
 
   const kerala = params.style === 'kerala';
+  const kit = roofKit(roofKindForBuilding(params.regionKey ?? `house-${params.seed}`, params.hamletKey ?? 'gitakure'));
+  // The roof material the whole house wears: the grammar's deck for the main
+  // slope, the crest and the upper tier, so no roof is ever hand-assigned.
+  const roofMat = kit.deck;
   const plinthMat = kerala ? MAT.laterite() : MAT.stoneDark();
-  const wallMat = kerala ? MAT.plasterWarm() : MAT.plaster();
-  const roofMat = kerala ? MAT.roofTerracotta() : MAT.roofDark();
+  const wallMat = kerala ? MAT.ochreWash() : MAT.limePlaster();
   const timber = MAT.woodDark();
   const plank = MAT.woodPlank();
   const glow = MAT.shojiGlow();
@@ -73,14 +90,17 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
     y: number,
     z: number,
     rotation?: readonly [number, number, number],
-  ) => add(box(bw, bh, bd), material, [x, y, z], rotation);
+    options?: BoxOptions,
+  ) => add(box(bw, bh, bd, options), material, [x, y, z], rotation);
+  // Every wall, plinth and pier takes the baked ground darkening.
+  const grounded: BoxOptions = { groundShade: true };
 
   const frontZ = d / 2;
   const backZ = -d / 2;
   const sideX = w / 2;
 
   // Plinth and foundation
-  slab(w + 0.65, baseTop, d + 0.65, plinthMat, 0, 0, 0);
+  slab(w + 0.65, baseTop, d + 0.65, plinthMat, 0, 0, 0, undefined, grounded);
   slab(w + 0.3, 0.12, d + 0.3, plinthMat, 0, baseTop - 0.02, 0);
 
   // Engawa veranda, edge beam and steps
@@ -132,7 +152,7 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
   add(new THREE.ConeGeometry(0.24, 0.38, 6), MAT.leafLight(), [planterX, 0.42, planterZ]);
 
   // Ground walls with a real post-and-beam frame rather than a single box
-  slab(w, wh, d, wallMat, 0, baseTop, 0);
+  slab(w, wh, d, wallMat, 0, baseTop, 0, undefined, grounded);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       add(taperedCylinder(0.12, 0.12, wh + baseTop, 6), timber, [(sx * w) / 2, 0, (sz * d) / 2]);
@@ -202,13 +222,14 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
     }
   }
 
-  // Roof: one curved slab plus one merged course layer
+  // Roof: one curved slab, one merged course layer, and the shared eave — a
+  // laterite fascia, exposed rafter tails and a 0.12-0.18 m corner lift.
   const run = d / 2 + ov;
   const flare = kerala ? rng.range(0.3, 0.42) : rng.range(0.18, 0.29);
   const segments = rng.int(7, 9);
   const courses = rng.int(5, 7);
 
-  const roof = (roofWidth: number, roofRun: number, rise: number, baseY: number, ridgeLength: number) => {
+  const roof = (roofWidth: number, roofRun: number, rise: number, baseY: number, ridgeLength: number, overhang: number, seed: number) => {
     const built = curvedRoof({
       width: roofWidth,
       run: roofRun,
@@ -218,21 +239,15 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
       segments,
       courses,
     });
-    add(built.deck, roofMat, [0, baseY, 0]);
-    for (const course of built.courses) add(course, MAT.roofTile(), [0, baseY, 0]);
-    slab(ridgeLength, 0.22, 0.36, timber, 0, baseY + rise - 0.06, 0);
-    slab(roofWidth + 0.1, 0.16, 0.14, timber, 0, baseY - 0.06, roofRun);
-    slab(roofWidth + 0.1, 0.16, 0.14, timber, 0, baseY - 0.06, -roofRun);
-    for (let i = 0; i < 7; i++) {
-      const rx = -roofWidth / 2 + 0.3 + (i / 6) * (roofWidth - 0.6);
-      for (const sz of [1, -1]) {
-        slab(0.1, 0.1, 0.7, timber, rx, baseY - 0.1, sz * roofRun * 0.62);
-      }
-    }
+    add(built.deck, kit.deck, [0, baseY, 0]);
+    for (const course of built.courses) add(course, kit.course, [0, baseY, 0]);
+    slab(ridgeLength, 0.22, 0.36, kit.ridge, 0, baseY + rise - 0.06, 0);
+    const eaveY = baseY + flare - 0.16;
+    for (const part of eaveAssembly({ width: roofWidth, run: roofRun, eaveY, overhang, seed })) parts.push(part);
   };
 
   const roofBaseY = wallTop - 0.05;
-  roof(w + ov * 2, run, params.roofHeight, roofBaseY, w + ov * 2.1);
+  roof(w + ov * 2, run, params.roofHeight, roofBaseY, w + ov * 2.1, ov, params.seed + 31);
 
   // Gable ends with a carved pendant
   for (const sx of [-1, 1]) {
@@ -291,11 +306,21 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
       courses: Math.max(3, courses - 2),
     });
     add(upper.deck, roofMat, [0, upperTop - 0.05, 0]);
-    for (const course of upper.courses) add(course, MAT.roofTile(), [0, upperTop - 0.05, 0]);
+    for (const course of upper.courses) add(course, kit.course, [0, upperTop - 0.05, 0]);
     slab(sW + uOv * 2.1, 0.16, 0.28, timber, 0, upperTop - 0.08 + uRh, 0);
   }
 
+  // §7 colour variation: hue ±6°, value ±7% and the timber/laterite weathering
+  // tint, keyed on (worldSeed, x, z, part index). Applied before the merge so
+  // each material still collapses to one draw call.
+  tintParts(parts, {
+    worldSeed: params.worldSeed ?? 0,
+    x: params.x ?? (params.seed % 97) - 48,
+    z: params.z ?? ((params.seed * 7) % 89) - 44,
+  });
+
   for (const mesh of mergeParts(parts, 'house')) g.add(mesh);
   for (const part of parts) part.geometry.dispose();
+  g.add(contactPatchMesh(footprintPatchRadius(w + 0.65, d + 0.65, 1.08)));
   return g;
 }

@@ -4,6 +4,10 @@ import * as THREE from 'three';
  * Procedural CanvasTexture synthesizer for tactile Kerala-Japanese surfaces.
  * Generates tileable albedo and bump maps offline at startup; safely returns
  * null in headless Node environments without a DOM.
+ *
+ * The albedo maps are neutral detail maps — seams, pits and grain at a value
+ * near 1 — so the material colour is the hue the eye reads and one baked
+ * texture can serve any number of §7 palette entries.
  */
 
 export type SurfaceTextureKind =
@@ -76,7 +80,7 @@ function buildLaterite(size = TEXTURE_SIZE): TexturePair | null {
   const [cCanvas, cCtx] = col;
   const [bCanvas, bCtx] = bmp;
 
-  cCtx.fillStyle = '#9e5c3e';
+  cCtx.fillStyle = '#f2f2f2';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#888888';
   bCtx.fillRect(0, 0, size, size);
@@ -87,15 +91,17 @@ function buildLaterite(size = TEXTURE_SIZE): TexturePair | null {
     const offset = (r % 2) * (size / 4);
     const y = r * rowH;
     // Mortar line
-    cCtx.fillStyle = '#5e3422';
+    cCtx.fillStyle = '#7d7d7d';
     cCtx.fillRect(0, y, size, 3);
     bCtx.fillStyle = '#222222';
     bCtx.fillRect(0, y, size, 3);
 
     for (let c = 0; c < 3; c++) {
       const x = (c * (size / 2) + offset) % size;
-      cCtx.fillStyle = '#633824';
-      cCtx.fillRect(x, y, 3, rowH);
+      // Offsetting courses read through value, not hue, so the laterite block
+      // can be swapped for a paler wash without rebaking the map.
+      cCtx.fillStyle = '#e4e4e4';
+      cCtx.fillRect(x, y + 3, 3, rowH - 3);
       bCtx.fillStyle = '#262626';
       bCtx.fillRect(x, y, 3, rowH);
     }
@@ -106,7 +112,7 @@ function buildLaterite(size = TEXTURE_SIZE): TexturePair | null {
     const px = hash(i * 3) * size;
     const py = hash(i * 3 + 1) * size;
     const pr = 1 + hash(i * 3 + 2) * 2.5;
-    cCtx.fillStyle = i % 3 === 0 ? 'rgba(60, 25, 12, 0.45)' : 'rgba(195, 118, 78, 0.28)';
+    cCtx.fillStyle = i % 3 === 0 ? 'rgba(96, 96, 96, 0.5)' : 'rgba(255, 255, 255, 0.4)';
     cCtx.beginPath();
     cCtx.arc(px, py, pr, 0, Math.PI * 2);
     cCtx.fill();
@@ -130,7 +136,7 @@ function buildWoodPlank(size = TEXTURE_SIZE): TexturePair | null {
   const [cCanvas, cCtx] = col;
   const [bCanvas, bCtx] = bmp;
 
-  cCtx.fillStyle = '#855b3c';
+  cCtx.fillStyle = '#f0f0f0';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#909090';
   bCtx.fillRect(0, 0, size, size);
@@ -139,12 +145,12 @@ function buildWoodPlank(size = TEXTURE_SIZE): TexturePair | null {
   const plankW = size / planks;
   for (let p = 0; p < planks; p++) {
     const x = p * plankW;
-    const tone = (hash(p * 11) - 0.5) * 18;
-    cCtx.fillStyle = `rgb(${133 + tone}, ${91 + tone * 0.7}, ${60 + tone * 0.5})`;
+    const tone = (hash(p * 11) - 0.5) * 16;
+    cCtx.fillStyle = `rgb(${240 + tone}, ${240 + tone}, ${240 + tone})`;
     cCtx.fillRect(x, 0, plankW - 2, size);
 
     // Plank seam
-    cCtx.fillStyle = '#472c1a';
+    cCtx.fillStyle = '#7a7a7a';
     cCtx.fillRect(x + plankW - 2, 0, 2, size);
     bCtx.fillStyle = '#252525';
     bCtx.fillRect(x + plankW - 2, 0, 2, size);
@@ -152,7 +158,7 @@ function buildWoodPlank(size = TEXTURE_SIZE): TexturePair | null {
     // Subtle wood grain fibers
     for (let g = 0; g < 18; g++) {
       const gx = x + 3 + hash(p * 37 + g) * (plankW - 8);
-      cCtx.fillStyle = g % 2 === 0 ? 'rgba(65, 38, 20, 0.25)' : 'rgba(170, 125, 86, 0.2)';
+      cCtx.fillStyle = g % 2 === 0 ? 'rgba(120, 120, 120, 0.32)' : 'rgba(255, 255, 255, 0.3)';
       cCtx.fillRect(gx, 0, 1.5, size);
     }
   }
@@ -163,14 +169,14 @@ function buildWoodPlank(size = TEXTURE_SIZE): TexturePair | null {
   };
 }
 
-function buildRoofTiles(isTerracotta: boolean, size = TEXTURE_SIZE): TexturePair | null {
+function buildRoofTiles(size = TEXTURE_SIZE): TexturePair | null {
   const col = createCanvas(size);
   const bmp = createCanvas(size);
   if (!col || !bmp) return null;
   const [cCanvas, cCtx] = col;
   const [bCanvas, bCtx] = bmp;
 
-  cCtx.fillStyle = isTerracotta ? '#b8633e' : '#3a3f4a';
+  cCtx.fillStyle = '#f0f0f0';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#707070';
   bCtx.fillRect(0, 0, size, size);
@@ -184,10 +190,8 @@ function buildRoofTiles(isTerracotta: boolean, size = TEXTURE_SIZE): TexturePair
     const y = r * rh;
     for (let c = 0; c < cols; c++) {
       const x = c * cw;
-      const shade = (hash(r * 19 + c * 7) - 0.5) * 14;
-      cCtx.fillStyle = isTerracotta
-        ? `rgb(${186 + shade}, ${99 + shade * 0.6}, ${62 + shade * 0.4})`
-        : `rgb(${60 + shade}, ${65 + shade}, ${76 + shade})`;
+      const shade = (hash(r * 19 + c * 7) - 0.5) * 16;
+      cCtx.fillStyle = `rgb(${238 + shade}, ${238 + shade}, ${238 + shade})`;
       cCtx.fillRect(x + 1, y + 1, cw - 2, rh - 2);
 
       // Ridge wave gradient for Mangalore clay / Kawara tile curvature
@@ -199,7 +203,7 @@ function buildRoofTiles(isTerracotta: boolean, size = TEXTURE_SIZE): TexturePair
       bCtx.fillRect(x, y, cw, rh - 2);
 
       // Overlap shadow
-      cCtx.fillStyle = isTerracotta ? 'rgba(70, 28, 12, 0.35)' : 'rgba(15, 18, 25, 0.45)';
+      cCtx.fillStyle = 'rgba(90, 90, 90, 0.5)';
       cCtx.fillRect(x, y + rh - 4, cw, 4);
       bCtx.fillStyle = '#202020';
       bCtx.fillRect(x, y + rh - 3, cw, 3);
@@ -219,7 +223,7 @@ function buildPlaster(size = TEXTURE_SIZE): TexturePair | null {
   const [cCanvas, cCtx] = col;
   const [bCanvas, bCtx] = bmp;
 
-  cCtx.fillStyle = '#f2e8d5';
+  cCtx.fillStyle = '#f4f4f4';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
@@ -228,7 +232,7 @@ function buildPlaster(size = TEXTURE_SIZE): TexturePair | null {
     const px = hash(i * 5) * size;
     const py = hash(i * 5 + 1) * size;
     const r = 4 + hash(i * 5 + 2) * 10;
-    cCtx.fillStyle = i % 2 === 0 ? 'rgba(225, 212, 188, 0.25)' : 'rgba(255, 250, 240, 0.25)';
+    cCtx.fillStyle = i % 2 === 0 ? 'rgba(196, 196, 196, 0.35)' : 'rgba(255, 255, 255, 0.4)';
     cCtx.beginPath();
     cCtx.arc(px, py, r, 0, Math.PI * 2);
     cCtx.fill();
@@ -252,7 +256,7 @@ function buildStone(size = TEXTURE_SIZE): TexturePair | null {
   const [cCanvas, cCtx] = col;
   const [bCanvas, bCtx] = bmp;
 
-  cCtx.fillStyle = '#7e7a72';
+  cCtx.fillStyle = '#f0f0f0';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
@@ -262,10 +266,10 @@ function buildStone(size = TEXTURE_SIZE): TexturePair | null {
     const py = hash(i * 7 + 1) * size;
     const r = 1.5 + hash(i * 7 + 2) * 4;
     if (i % 7 === 0) {
-      // Subtle mossy patina
-      cCtx.fillStyle = 'rgba(92, 128, 68, 0.32)';
+      // Subtle mossy patina, kept as a slight green tint under the stone colour.
+      cCtx.fillStyle = 'rgba(190, 224, 176, 0.4)';
     } else {
-      cCtx.fillStyle = i % 2 === 0 ? 'rgba(95, 92, 86, 0.3)' : 'rgba(155, 150, 140, 0.28)';
+      cCtx.fillStyle = i % 2 === 0 ? 'rgba(140, 140, 140, 0.4)' : 'rgba(255, 255, 255, 0.35)';
     }
     cCtx.beginPath();
     cCtx.arc(px, py, r, 0, Math.PI * 2);
@@ -346,10 +350,10 @@ export function getSurfaceTextures(kind: SurfaceTextureKind): TexturePair | null
       pair = buildWoodPlank();
       break;
     case 'roofTerracotta':
-      pair = buildRoofTiles(true);
+      pair = buildRoofTiles();
       break;
     case 'roofDark':
-      pair = buildRoofTiles(false);
+      pair = buildRoofTiles();
       break;
     case 'plaster':
       pair = buildPlaster();

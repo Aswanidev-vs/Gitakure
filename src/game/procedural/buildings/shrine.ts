@@ -1,11 +1,19 @@
 import * as THREE from 'three';
 import { MAT } from '../materials';
-import { box, taperedCylinder } from '../geometry';
+import { box, contactPatchMesh, footprintPatchRadius, taperedCylinder } from '../geometry';
 import { mergeParts, type Part } from './mergeParts';
+import { roofKit, roofKindForBuilding } from './roofGrammar';
+import { eaveRing } from './eave';
+import { tintParts } from '../instanceTint';
 
 export interface ShrineParams {
   scale?: number;
   seed?: number;
+  regionKey?: string;
+  hamletKey?: string;
+  worldSeed?: number;
+  x?: number;
+  z?: number;
 }
 
 /**
@@ -14,6 +22,8 @@ export interface ShrineParams {
  */
 export function createShrineSanctuary(p: Partial<ShrineParams> = {}): THREE.Group {
   const s = p.scale ?? 1;
+  const seed = p.seed ?? 21;
+  const kit = roofKit(roofKindForBuilding(p.regionKey ?? 'shrine-sanctuary', p.hamletKey ?? 'gitakure'));
   const g = new THREE.Group();
   g.name = 'shrine-sanctuary';
 
@@ -52,13 +62,27 @@ export function createShrineSanctuary(p: Partial<ShrineParams> = {}): THREE.Grou
   }
 
   // Rear sanctuary wall with glowing inner sanctum & brass mirror
-  at(box(3.5, 2.65, 0.2), MAT.plasterWarm(), 0, 0.58, -2.05);
+  at(box(3.5, 2.65, 0.2), MAT.limePlaster(), 0, 0.58, -2.05);
   at(box(1.6, 1.85, 0.14), MAT.shojiGlow(), 0, 0.85, -1.94);
   at(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 16), MAT.brass(), 0, 1.9, -1.84, [Math.PI / 2, 0, 0]);
 
-  // 3. Swept Two-Tiered Roof + Golden Kalasham / Hoju Spire
-  at(new THREE.ConeGeometry(3.85, 1.15, 4), MAT.roofDark(), 0, 3.85, -0.4, [0, Math.PI / 4, 0]);
-  at(new THREE.ConeGeometry(2.35, 1.1, 4), MAT.roofTerracotta(), 0, 4.6, -0.4, [0, Math.PI / 4, 0]);
+  // 3. Swept Two-Tiered Roof + Golden Kalasham / Hoju Spire. Both tiers take the
+  // hamlet's roof material and the shared eave silhouette rather than a
+  // hand-picked colour.
+  const lowerR = 3.85;
+  const lowerH = 1.15;
+  const lowerY = 3.85;
+  at(new THREE.ConeGeometry(lowerR, lowerH, 4), kit.deck, 0, lowerY, -0.4, [0, Math.PI / 4, 0]);
+  at(new THREE.ConeGeometry(2.35, 1.1, 4), kit.course, 0, 4.6, -0.4, [0, Math.PI / 4, 0]);
+  for (const part of eaveRing({
+    halfSpan: lowerR / Math.SQRT2,
+    eaveY: lowerY - lowerH / 2,
+    overhang: 0.5,
+    seed: seed + 53,
+  })) {
+    // The eave ring is authored around the roof's own centre.
+    parts.push({ ...part, position: [(part.position?.[0] ?? 0), part.position?.[1] ?? 0, (part.position?.[2] ?? 0) - 0.4] });
+  }
   at(new THREE.CylinderGeometry(0.28, 0.36, 0.2, 8), MAT.brass(), 0, 5.15, -0.4);
   at(new THREE.SphereGeometry(0.22, 10, 10), MAT.brass(), 0, 5.38, -0.4);
   at(new THREE.ConeGeometry(0.1, 0.42, 8), MAT.brass(), 0, 5.72, -0.4);
@@ -93,7 +117,13 @@ export function createShrineSanctuary(p: Partial<ShrineParams> = {}): THREE.Grou
   g.add(shrineLight);
 
   g.scale.setScalar(s);
+  tintParts(parts, {
+    worldSeed: p.worldSeed ?? 0,
+    x: p.x ?? (seed % 97) - 48,
+    z: p.z ?? ((seed * 7) % 89) - 44,
+  });
   for (const mesh of mergeParts(parts, 'shrine')) g.add(mesh);
   for (const part of parts) part.geometry.dispose();
+  g.add(contactPatchMesh(footprintPatchRadius(6.4, 6.2, 1.06)));
   return g;
 }

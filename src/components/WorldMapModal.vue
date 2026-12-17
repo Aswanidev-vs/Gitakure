@@ -152,12 +152,12 @@ watch(() => props.open, (open) => {
   <div v-if="open" class="map-backdrop" @click.self="emit('close')">
     <section class="map-card" role="dialog" aria-modal="true" aria-labelledby="map-title">
       <header class="map-header">
-        <div>
+        <div class="map-heading">
           <p class="map-kicker">Field atlas</p>
           <h2 id="map-title">Gitakure valley</h2>
           <p class="map-subtitle">Drag to look around · scroll to zoom · R to recenter</p>
         </div>
-        <button class="close-map-btn" type="button" aria-label="Close map" @click="emit('close')">×</button>
+        <button class="text-close" type="button" @click="emit('close')">Close</button>
       </header>
 
       <div class="map-body">
@@ -177,7 +177,7 @@ watch(() => props.open, (open) => {
           @pointercancel="onPointerUp"
           @keydown="onKey"
         >
-          <rect width="800" height="520" fill="#91ae76" />
+          <rect width="800" height="520" class="atlas-field" />
           <g :transform="mapTransform" class="map-layer">
             <path d="M24 128 Q 170 62 320 118 T 560 90 T 776 120" class="ridge-line" />
             <path :d="routes.river" class="atlas-route atlas-river" />
@@ -186,20 +186,19 @@ watch(() => props.open, (open) => {
             <path :d="routes.branchRoad" class="atlas-route atlas-road" />
             <path d="M92 366 250 346 320 454 140 490Z" class="atlas-terrace" />
             <path d="M118 391 268 369M144 420 292 399M166 450 311 431" class="atlas-terrace-lines" />
-            <rect x="334" y="230" width="132" height="102" rx="38" class="atlas-village" />
+            <rect x="334" y="230" width="132" height="102" rx="6" class="atlas-village" />
             <path d="M400 215v130M335 280h130" class="atlas-grid" />
 
             <g v-for="marker in mapMarkers" :key="marker.id" :transform="markerTransform(marker)" class="atlas-marker">
               <title>{{ marker.label }}</title>
-              <circle v-if="marker.kind === 'shrine' || marker.kind === 'pagoda'" r="10" class="marker-sacred" />
-              <rect v-else-if="marker.kind === 'npc'" x="-5" y="-5" width="10" height="10" rx="5" class="marker-npc" />
+              <rect v-if="marker.kind === 'shrine' || marker.kind === 'pagoda'" x="-6" y="-6" width="12" height="12" rx="2" class="marker-sacred" />
+              <rect v-else-if="marker.kind === 'npc'" x="-5" y="-5" width="10" height="10" rx="2" class="marker-npc" />
               <rect v-else-if="marker.kind === 'cat' || marker.kind === 'boat'" x="-6" y="-6" width="12" height="12" rx="2" class="marker-companion" />
-              <rect v-else x="-6" y="-6" width="12" height="12" rx="3" :class="`marker-${marker.kind}`" />
+              <rect v-else x="-6" y="-6" width="12" height="12" rx="2" :class="`marker-${marker.kind}`" />
             </g>
 
             <g v-if="playerMarker" :transform="markerTransform(playerMarker)" class="atlas-player">
               <title>You are here</title>
-              <circle r="16" class="player-ring" />
               <path d="M0 -12 8 8 0 4 -8 8Z" />
             </g>
           </g>
@@ -207,19 +206,21 @@ watch(() => props.open, (open) => {
 
         <aside class="map-legend" aria-label="Map legend">
           <div class="legend-heading">Reading the valley</div>
-          <div class="legend-row"><span class="legend-swatch player-swatch"></span><span>You</span></div>
-          <div class="legend-row"><span class="legend-swatch villager-swatch"></span><span>Villagers</span><strong>{{ villagers.length }}</strong></div>
-          <div class="legend-row"><span class="legend-swatch place-swatch"></span><span>Places</span></div>
-          <div class="legend-row"><span class="legend-swatch water-swatch"></span><span>River and creek</span></div>
+          <div class="legend-row"><span class="legend-swatch player-swatch"></span><span class="legend-name">You</span></div>
+          <div class="legend-row"><span class="legend-swatch villager-swatch"></span><span class="legend-name">Villagers</span><strong class="legend-figure">{{ villagers.length }}</strong></div>
+          <div class="legend-row"><span class="legend-swatch place-swatch"></span><span class="legend-name">Fixed places</span></div>
+          <div class="legend-row"><span class="legend-swatch water-swatch"></span><span class="legend-name">River and creek</span></div>
         </aside>
       </div>
 
       <footer class="map-actions-bar">
-        <button class="map-action-btn" type="button" @click="setZoom(zoomLevel - 0.12)" aria-label="Zoom out">−</button>
-        <span class="zoom-readout">{{ Math.round(zoomLevel * 100) }}%</span>
-        <button class="map-action-btn" type="button" @click="setZoom(zoomLevel + 0.12)" aria-label="Zoom in">+</button>
-        <button class="map-action-btn recenter-btn" type="button" @click="recenter">Recenter on you</button>
-        <button class="map-action-btn" type="button" @click="emit('close')"><kbd>Esc</kbd><span>Close</span></button>
+        <div class="zoom-group">
+          <button class="map-action-btn" type="button" @click="setZoom(zoomLevel - 0.12)" aria-label="Zoom out">−</button>
+          <span class="zoom-readout">{{ Math.round(zoomLevel * 100) }}%</span>
+          <button class="map-action-btn" type="button" @click="setZoom(zoomLevel + 0.12)" aria-label="Zoom in">+</button>
+        </div>
+        <button class="quiet-btn recenter-btn" type="button" @click="recenter">Recenter on you</button>
+        <button class="quiet-btn" type="button" @click="emit('close')"><kbd class="keycap">Esc</kbd><span>Close</span></button>
       </footer>
     </section>
   </div>
@@ -233,19 +234,31 @@ watch(() => props.open, (open) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
-  background: rgba(15, 19, 16, 0.76);
-  font-family: var(--font-body, 'Zen Kaku Gothic New', system-ui, sans-serif);
+  padding: 16px;
+  background: var(--gk-scrim);
+  font-family: var(--font-body);
 }
 
+/* The Leaf at modal scale: opaque indigo, 1px boundary, radius 12, one shadow. */
 .map-card {
-  width: min(960px, 96vw);
+  display: flex;
+  flex-direction: column;
+  width: min(880px, 94vw);
+  max-height: min(90vh, 760px);
   overflow: hidden;
-  border: 1px solid rgba(43, 33, 26, 0.38);
-  border-radius: 8px;
-  background: #f6eee2;
-  color: #2b211a;
-  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.44);
+  border: 1px solid var(--parchment-border);
+  border-radius: 12px;
+  background: var(--n-800);
+  color: var(--n-50);
+  box-shadow: var(--gk-shadow);
+  animation: leaf-in var(--gk-motion-modal) var(--gk-ease);
+}
+
+@keyframes leaf-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 .map-header {
@@ -253,119 +266,129 @@ watch(() => props.open, (open) => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 20px 14px;
-  border-bottom: 1px solid rgba(43, 33, 26, 0.2);
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--n-600);
+}
+
+.map-heading {
+  min-width: 0;
 }
 
 .map-kicker {
   margin: 0 0 2px;
-  color: #9a5a2e;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: var(--n-400);
 }
 
 h2 {
   margin: 0;
-  font: 600 26px/1.1 var(--font-display, Georgia, serif);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--n-50);
 }
 
 .map-subtitle {
-  margin: 6px 0 0;
-  color: #5e5042;
+  margin: 4px 0 0;
+  max-width: 68ch;
   font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--n-400);
 }
 
-.close-map-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border: 1px solid rgba(43, 33, 26, 0.28);
-  border-radius: 6px;
+.text-close {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
   background: transparent;
-  color: #2b211a;
-  font-size: 24px;
-  line-height: 1;
+  color: var(--n-200);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
   cursor: pointer;
+  transition: border-color var(--gk-motion-state) var(--gk-ease), color var(--gk-motion-state) var(--gk-ease);
 }
 
-.close-map-btn:hover,
-.close-map-btn:focus-visible,
-.map-action-btn:hover,
-.map-action-btn:focus-visible {
-  border-color: #9a5a2e;
-  background: rgba(154, 90, 46, 0.1);
-}
-
-.close-map-btn:focus-visible,
-.map-action-btn:focus-visible,
-.map-surface:focus-visible {
-  outline: 2px solid #d6923e;
-  outline-offset: 2px;
+.text-close:hover {
+  border-color: var(--parchment-border);
+  color: var(--n-50);
 }
 
 .map-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 174px;
+  grid-template-columns: minmax(0, 1fr) 176px;
   gap: 16px;
-  padding: 16px 20px 18px;
+  padding: 16px 20px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .map-surface {
   display: block;
   width: 100%;
-  min-height: 320px;
-  max-height: min(60vh, 520px);
+  min-height: 300px;
+  max-height: min(58vh, 500px);
   overflow: hidden;
-  border: 1px solid rgba(43, 33, 26, 0.35);
-  border-radius: 4px;
-  background: #91ae76;
+  border: 1px solid var(--parchment-border);
+  border-radius: 6px;
+  background: var(--n-950);
   cursor: grab;
   touch-action: none;
 }
 
 .map-surface.is-dragging { cursor: grabbing; }
+
+/* The atlas is cloth: one indigo field, features as flat threads of the world's
+   own materials, and brass reserved for fixed places. */
+.atlas-field { fill: var(--n-950); }
 .atlas-route { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.atlas-river { stroke: #4f94ad; stroke-width: 24; }
-.atlas-creek { stroke: #6aaec0; stroke-width: 10; }
-.atlas-road { stroke: #ddbd88; stroke-width: 7; stroke-dasharray: 12 7; }
-.ridge-line { fill: none; stroke: rgba(75, 105, 61, 0.46); stroke-width: 18; }
-.atlas-terrace { fill: rgba(211, 180, 106, 0.72); stroke: rgba(110, 91, 48, 0.6); stroke-width: 2; }
-.atlas-terrace-lines { fill: none; stroke: rgba(150, 122, 61, 0.62); stroke-width: 2; }
-.atlas-village { fill: rgba(109, 78, 55, 0.45); stroke: rgba(67, 49, 38, 0.68); stroke-width: 2; }
-.atlas-grid { stroke: rgba(246, 238, 226, 0.26); stroke-width: 1; }
-.atlas-marker { stroke: #f6eee2; stroke-width: 1.5; }
-.marker-sacred { fill: #b75e4b; }
-.marker-npc { fill: #d8d2bd; }
-.marker-companion { fill: #e2ad72; }
-.marker-village { fill: #9a5a2e; }
+.atlas-river { stroke: #3e6e74; stroke-width: 22; }
+.atlas-creek { stroke: #6fa0a0; stroke-width: 8; }
+.atlas-road { stroke: #a55b3e; stroke-width: 5; stroke-dasharray: 12 7; }
+.ridge-line { fill: none; stroke: var(--n-600); stroke-width: 18; }
+.atlas-terrace { fill: none; stroke: #7c9a45; stroke-width: 2; }
+.atlas-terrace-lines { fill: none; stroke: #7c9a45; stroke-width: 1.5; }
+.atlas-village { fill: var(--n-600); stroke: var(--n-400); stroke-width: 1.5; }
+.atlas-grid { stroke: var(--n-400); stroke-width: 1; }
+.atlas-marker { stroke: var(--n-950); stroke-width: 1.5; }
+.marker-sacred { fill: var(--accent-secondary); }
+.marker-npc { fill: var(--n-200); }
+.marker-companion { fill: var(--n-100); }
+.marker-village { fill: var(--accent-primary); }
 .marker-campfire,
 .marker-bench,
 .marker-bridge,
 .marker-farm,
 .marker-house,
 .marker-dock,
-.marker-poi { fill: #5d7f67; }
-.atlas-player path { fill: #d6923e; stroke: #2b211a; stroke-width: 2; }
-.player-ring { fill: rgba(214, 146, 62, 0.18); stroke: #d6923e; stroke-width: 2; stroke-dasharray: 4 4; }
+.marker-poi { fill: var(--accent-primary); }
+.atlas-player path { fill: var(--n-50); stroke: var(--n-950); stroke-width: 2; }
 
 .map-legend {
   align-self: start;
   display: grid;
   gap: 10px;
-  padding: 12px;
-  border-left: 1px solid rgba(43, 33, 26, 0.18);
-  color: #5e5042;
-  font-size: 12px;
+  padding-left: 16px;
+  border-left: 1px solid var(--n-600);
 }
 
 .legend-heading {
   margin-bottom: 2px;
-  color: #2b211a;
-  font: 600 16px/1.2 var(--font-display, Georgia, serif);
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--n-50);
 }
 
 .legend-row {
@@ -373,14 +396,19 @@ h2 {
   grid-template-columns: 12px 1fr auto;
   align-items: center;
   gap: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--n-400);
 }
 
-.legend-row strong { color: #2b211a; font-variant-numeric: tabular-nums; }
-.legend-swatch { width: 9px; height: 9px; border: 1px solid #2b211a; border-radius: 50%; }
-.player-swatch { background: #d6923e; }
-.villager-swatch { background: #d8d2bd; }
-.place-swatch { border-radius: 2px; background: #5d7f67; }
-.water-swatch { border: 0; border-radius: 0; background: #4f94ad; }
+.legend-name { color: var(--n-200); }
+.legend-figure { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--n-50); }
+.legend-swatch { width: 10px; height: 10px; border: 1px solid var(--n-950); border-radius: 2px; }
+.player-swatch { background: var(--n-50); }
+.villager-swatch { background: var(--n-200); }
+.place-swatch { background: var(--accent-primary); }
+.water-swatch { border: 0; border-radius: 0; background: #3e6e74; }
 
 .map-actions-bar {
   display: flex;
@@ -388,58 +416,108 @@ h2 {
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 20px;
-  border-top: 1px solid rgba(43, 33, 26, 0.2);
+  border-top: 1px solid var(--n-600);
+}
+
+.zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: auto;
 }
 
 .map-action-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
   min-width: 44px;
   min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid rgba(43, 33, 26, 0.26);
-  border-radius: 5px;
+  padding: 0 12px;
+  border: 1px solid var(--parchment-border);
+  border-radius: 4px;
   background: transparent;
-  color: #2b211a;
-  font: 500 13px/1 var(--font-body, system-ui, sans-serif);
+  color: var(--n-50);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
+  transition: background-color var(--gk-motion-state) var(--gk-ease);
+}
+
+.map-action-btn:hover {
+  background: var(--n-600);
 }
 
 .zoom-readout {
-  min-width: 46px;
-  color: #5e5042;
-  font-size: 12px;
+  min-width: 52px;
+  font-size: 13px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: var(--n-50);
   text-align: center;
 }
 
-.map-action-btn kbd {
-  padding: 2px 5px;
-  border: 1px solid rgba(43, 33, 26, 0.25);
+.quiet-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--parchment-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--n-50);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color var(--gk-motion-state) var(--gk-ease);
+}
+
+.quiet-btn:hover {
+  background: var(--n-600);
+}
+
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
   border-radius: 3px;
-  background: rgba(43, 33, 26, 0.08);
-  font: 600 11px/1 var(--font-body, system-ui, sans-serif);
+  background: var(--n-600);
+  color: var(--n-50);
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 @media (max-width: 760px) {
   .map-body { grid-template-columns: 1fr; }
-  .map-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid rgba(43, 33, 26, 0.18); border-left: 0; }
+  .map-legend {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-left: 0;
+    padding-top: 12px;
+    border-left: 0;
+    border-top: 1px solid var(--n-600);
+  }
   .legend-heading { grid-column: 1 / -1; }
   .recenter-btn { flex: 1; }
 }
 
 @media (max-width: 520px) {
-  .map-backdrop { padding: 10px; }
-  .map-header, .map-body { padding-left: 12px; padding-right: 12px; }
-  .map-actions-bar { flex-wrap: wrap; padding-left: 12px; padding-right: 12px; }
-  .map-action-btn.recenter-btn { order: 5; width: 100%; }
-  h2 { font-size: 22px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .close-map-btn,
-  .map-action-btn { transition: none; }
+  .map-header, .map-body, .map-actions-bar {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .map-actions-bar { flex-wrap: wrap; }
+  .quiet-btn.recenter-btn { order: 5; width: 100%; }
 }
 </style>

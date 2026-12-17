@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Rng } from '@/utils/rng';
-import { MAT } from '../materials';
-import { cone, taperedCylinder, blob } from '../geometry';
+import { MAT, variantMaterial } from '../materials';
+import { bakeGroundShade, cone, taperedCylinder, blob } from '../geometry';
 
 export interface BananaParams {
   /** Overall plant height in metres (leaf tips reach roughly this). */
@@ -63,7 +63,9 @@ export function createBanana(p: Partial<BananaParams> = {}): THREE.Group {
     const stemH = h * rng.range(0.52, 0.66);
     const stem = taperedCylinder(0.23 * s, 0.15 * s, stemH, 7);
     stem.translate(baseX, 0, baseZ);
-    const stemMesh = new THREE.Mesh(stem, MAT.bananaStem());
+    // The foot of each pseudostem takes the §7 baked ground darkening.
+    bakeGroundShade(stem, Math.min(0.4, stemH * 0.5));
+    const stemMesh = new THREE.Mesh(stem, variantMaterial(MAT.bananaStem()));
     stemMesh.castShadow = true;
     plant.add(stemMesh);
 

@@ -20,7 +20,7 @@ import { CloudSystem } from '@/game/rendering/CloudSystem';
 import { WorldManager } from '@/game/world/WorldManager';
 import { Player } from '@/game/entities/Player';
 import { Campfire } from '@/game/entities/Campfire';
-import { NPC, type NPCRole } from '@/game/entities/NPC';
+import { NPC, type NPCRole, type NPCScheduleEntry } from '@/game/entities/NPC';
 import { MovementSystem, PLAYER_HEIGHT, type CylinderCollider } from '@/game/systems/MovementSystem';
 import { InteractionSystem } from '@/game/systems/InteractionSystem';
 import { InventorySystem, ITEM_DEFS } from '@/game/systems/InventorySystem';
@@ -142,6 +142,8 @@ export class Game {
   private readonly familyFigures = new Map<string, NPC>();
   private familySyncTimer = 0;
   private spouseRelocatedTo: string | null = null;
+  /** The spouse's original post, so a fresh start can hand the cottage back. */
+  private spouseRelocatedFrom: { name: string; home: THREE.Vector3; schedule: NPCScheduleEntry[] } | null = null;
   private lastKnownDay = 1;
   private composer: EffectComposer | null = null;
   private gtao: GTAOPass | null = null;
@@ -349,7 +351,10 @@ export class Game {
 
     // Gentle halo only: threshold above the emissive paper/shoji range so
     // lanterns read as warm cores with a soft edge, not blown white discs.
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), 0.14, 0.4, 1.05));
+    // Exposure is neutral-mapped at 1.0 now, so the same emissive lanterns sit
+    // brighter: a higher threshold and a softer radius keep the halo a glow
+    // around the flame instead of a white orb.
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), 0.11, 0.35, 1.18));
     composer.addPass(new OutputPass());
     if (samples === 0) composer.addPass(new FXAAPass());
 
@@ -477,6 +482,13 @@ export class Game {
       director: this.director,
     });
     this.pendingGameplay = null;
+    // A previous journey's marriage must not outlive it: hand the villager
+    // their old post back before the fresh family module speaks again.
+    if (this.spouseRelocatedFrom) {
+      const npc = this.npcs.find((n) => n.name === this.spouseRelocatedFrom?.name);
+      npc?.relocate(this.spouseRelocatedFrom.home, this.spouseRelocatedFrom.schedule);
+      this.spouseRelocatedFrom = null;
+    }
     this.spouseRelocatedTo = null;
 
     this.inventory.reset();
@@ -1141,11 +1153,10 @@ export class Game {
     this.director.syncDay(this.world.day, this.world.season);
     const result = this.reportAction('rest');
     this.feedback.play('rest');
-    this.bridge.send({
-      type: 'dialogue',
-      speaker: 'You',
-      text: result.success ? result.text : 'You wake with the sunrise, fully rested.',
-    });
+    this.playRuntime.toast(
+      result.success ? result.text : 'You wake with the sunrise, fully rested.',
+      'success',
+    );
   }
 
   /**
@@ -1164,15 +1175,14 @@ export class Game {
       const npc = this.npcs.find((n) => n.name === spouseName);
       if (npc) {
         const home = new THREE.Vector3(cottageDoor.x, this.worldManager.heightAt(cottageDoor.x, cottageDoor.z), cottageDoor.z);
-        npc.relocate(home, [
+        const previous = npc.relocate(home, [
           { start: 0, x: cottageDoor.x, z: cottageDoor.z },
           { start: 0.35, x: 8, z: 2 },
           { start: 0.75, x: cottageDoor.x, z: cottageDoor.z },
         ]);
+        this.spouseRelocatedFrom = { name: spouseName, ...previous };
         this.spouseRelocatedTo = spouseName;
-        if (announce) {
-          this.bridge.send({ type: 'dialogue', speaker: 'You', text: `${spouseName} has moved their things into the cottage. The yard feels lived-in now.` });
-        }
+        if (announce) this.playRuntime.toast(`${spouseName} has moved their things into the cottage.`, 'success');
       }
     }
 
@@ -1215,9 +1225,7 @@ export class Game {
           this.bridge.send({ type: 'dialogue', speaker: name, text: dialogue });
         },
       });
-      if (announce) {
-        this.bridge.send({ type: 'dialogue', speaker: 'You', text: `${name} has come to live in the cottage yard. Small feet, everywhere.` });
-      }
+      if (announce) this.playRuntime.toast(`${name} has come to live in the cottage yard.`, 'success');
     }
     for (const [name, figure] of [...this.familyFigures]) {
       if (childNames.has(name)) continue;
@@ -1292,8 +1300,11 @@ export class Game {
       this.boat.board();
       this.movement.setSitting(true);
       this.player.setAnimState('sit');
+      // Seat the avatar on the same tick: if the frame is paused or skipped the
+      // swimmer must never be left treading water under a boarded canoe.
+      this.player.group.position.copy(this.boat.seatPosition());
       this.interactions?.setLabel('canoe', 'Step ashore');
-      this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You settle into the canoe. The current takes it gently downstream.' });
+      this.playRuntime.toast('You settle into the canoe. The current takes it gently downstream.');
       return;
     }
     this.boating = false;
@@ -1304,7 +1315,7 @@ export class Game {
     this.player.group.position.set(x, this.worldManager.heightAt(x, z), z);
     this.player.setAnim('idle');
     this.interactions?.setLabel('canoe', 'Board the canoe');
-    this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'You step out onto the warm bank.' });
+    this.playRuntime.toast('You step out onto the warm bank.');
   }
 
   setMenuMode(isMenu: boolean): void {

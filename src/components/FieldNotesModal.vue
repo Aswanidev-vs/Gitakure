@@ -10,25 +10,18 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>();
 
 const found = computed(() => props.entries.filter((entry) => entry.found));
-const total = computed(() => props.entries.length);
 </script>
 
 <template>
   <div v-if="open" class="notes-backdrop" @click.self="emit('close')">
-    <section class="notes-book" role="dialog" aria-modal="true" aria-label="Field notes">
+    <section class="notes-leaf" role="dialog" aria-modal="true" aria-label="Field notes">
       <header class="notes-header">
-        <div>
-          <p class="notes-kicker">Gitakure</p>
-          <h2>Field Notes</h2>
-        </div>
-        <button class="notes-close" type="button" aria-label="Close field notes" @click="emit('close')">
-          ✕
-        </button>
+        <h2 class="notes-title">Field notes</h2>
+        <button class="text-close" type="button" @click="emit('close')">Close</button>
       </header>
 
       <ol v-if="found.length" class="notes-list">
-        <li v-for="entry in found" :key="entry.id">
-          <span class="notes-leaf" aria-hidden="true"></span>
+        <li v-for="entry in found" :key="entry.id" class="notes-row">
           <div class="notes-body">
             <h3>{{ entry.title }}</h3>
             <p>{{ entry.detail }}</p>
@@ -40,8 +33,7 @@ const total = computed(() => props.entries.length);
       </p>
 
       <footer class="notes-footer">
-        <span>{{ found.length }} of {{ total }} pages written</span>
-        <span class="notes-sign" aria-hidden="true"></span>
+        <span class="notes-count">{{ found.length }} written</span>
       </footer>
     </section>
   </div>
@@ -54,134 +46,138 @@ const total = computed(() => props.entries.length);
   z-index: 55;
   display: grid;
   place-items: center;
-  padding: 20px;
-  background: rgba(24, 18, 12, 0.62);
+  padding: 16px;
+  background: var(--gk-scrim);
+  font-family: var(--font-body);
 }
 
-.notes-book {
-  width: min(560px, 100%);
-  max-height: 82vh;
-  overflow: auto;
-  padding: 24px 26px 18px;
-  border: 1px solid rgba(43, 33, 26, 0.3);
-  border-radius: 10px;
-  background: #f6eee2;
-  color: #2b211a;
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.34);
-  font-family: var(--font-body, 'Zen Kaku Gothic New', system-ui, sans-serif);
+.notes-leaf {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 94vw);
+  max-height: min(84vh, 640px);
+  border: 1px solid var(--parchment-border);
+  border-radius: 12px;
+  background: var(--n-800);
+  color: var(--n-50);
+  box-shadow: var(--gk-shadow);
+  animation: leaf-in var(--gk-motion-modal) var(--gk-ease);
+}
+
+@keyframes leaf-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 .notes-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid rgba(43, 33, 26, 0.22);
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--n-600);
 }
 
-.notes-kicker {
-  margin: 0 0 2px;
-  font-size: 12px;
-  color: #7a6853;
-}
-
-.notes-header h2 {
+.notes-title {
   margin: 0;
-  font-family: var(--font-display, Georgia, serif);
+  font-family: var(--font-display);
   font-size: 24px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: var(--n-50);
 }
 
-.notes-close {
-  width: 44px;
-  height: 44px;
-  margin: -8px -8px 0 0;
-  border: 0;
-  border-radius: 6px;
+.text-close {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
   background: transparent;
-  color: #6a553d;
-  font-size: 16px;
+  color: var(--n-200);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
   cursor: pointer;
+  transition: border-color var(--gk-motion-state) var(--gk-ease), color var(--gk-motion-state) var(--gk-ease);
 }
 
-.notes-close:hover {
-  background: rgba(43, 33, 26, 0.08);
-  color: #2b211a;
-}
-
-.notes-close:focus-visible {
-  outline: 2px solid var(--accent-primary, #d6923e);
-  outline-offset: 2px;
+.text-close:hover {
+  border-color: var(--parchment-border);
+  color: var(--n-50);
 }
 
 .notes-list {
   margin: 0;
-  padding: 4px 0 0;
+  padding: 0 20px;
   list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.notes-list li {
-  display: flex;
-  gap: 12px;
-  padding: 14px 0;
-  border-bottom: 1px dashed rgba(43, 33, 26, 0.16);
+.notes-row {
+  padding: 12px 0 12px 10px;
+  border-bottom: 1px solid var(--n-600);
+  border-left: 2px solid var(--gk-hem-under);
 }
 
-.notes-leaf {
-  flex: none;
-  width: 9px;
-  height: 9px;
-  margin-top: 6px;
-  border-radius: 50% 0 50% 50%;
-  background: var(--accent-secondary, #5d7f67);
-  transform: rotate(-18deg);
+.notes-row:last-child {
+  border-bottom: none;
 }
 
 .notes-body h3 {
-  margin: 0 0 3px;
-  font-family: var(--font-display, Georgia, serif);
-  font-size: 16px;
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 17px;
   font-weight: 600;
+  line-height: 1.25;
+  color: var(--n-50);
 }
 
 .notes-body p {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.55;
-  color: #5f5142;
+  max-width: 68ch;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--n-200);
 }
 
 .notes-empty {
-  margin: 24px 0;
+  margin: 0;
+  padding: 20px;
   font-size: 14px;
-  line-height: 1.6;
-  color: #7a6853;
+  line-height: 1.5;
+  color: var(--n-400);
 }
 
 .notes-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding-top: 14px;
-  font-size: 12px;
-  color: #7a6853;
-  font-variant-numeric: tabular-nums;
+  padding: 12px 20px;
+  border-top: 1px solid var(--n-600);
 }
 
-.notes-sign {
-  width: 34px;
-  height: 1px;
-  background: rgba(43, 33, 26, 0.35);
+.notes-count {
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  color: var(--n-400);
 }
 
 @media (max-width: 480px) {
-  .notes-book {
-    padding: 18px 18px 14px;
+  .notes-header,
+  .notes-footer {
+    padding-left: 12px;
+    padding-right: 12px;
   }
-  .notes-header h2 {
-    font-size: 21px;
+
+  .notes-list {
+    padding: 0 12px;
   }
 }
 </style>

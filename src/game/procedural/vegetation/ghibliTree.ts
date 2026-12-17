@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Rng } from '@/utils/rng';
-import { MAT } from '../materials';
-import { blob, taperedCylinder } from '../geometry';
+import { MAT, variantMaterial } from '../materials';
+import { bakeGroundShade, blob, taperedCylinder } from '../geometry';
 
 export interface GhibliTreeParams {
   height?: number;
@@ -18,7 +18,9 @@ export function createGhibliTree(p: Partial<GhibliTreeParams> = {}): THREE.Group
   g.name = 'ghibli-tree';
 
   const trunkH = height * 0.45;
-  const trunk = new THREE.Mesh(taperedCylinder(0.18, 0.12, trunkH, 7), MAT.bark());
+  // The lowest 0.4 m of the trunk carries the §7 baked ground darkening.
+  const trunkGeo = bakeGroundShade(taperedCylinder(0.18, 0.12, trunkH, 7));
+  const trunk = new THREE.Mesh(trunkGeo, variantMaterial(MAT.bark()));
   trunk.castShadow = true;
   g.add(trunk);
 

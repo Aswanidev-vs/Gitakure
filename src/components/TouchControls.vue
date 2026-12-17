@@ -125,26 +125,35 @@ function toggleRun(): void {
   }
 }
 
+/* A disabled layer keeps the boundary and stops taking pointers; the state is
+   never carried by opacity alone. */
 .touch-controls.disabled {
-  opacity: 0.35;
   pointer-events: none;
 }
 
 .touch-controls.disabled .joystick,
 .touch-controls.disabled .touch-btn {
   pointer-events: none;
+  background: var(--n-800);
+  border-color: var(--n-600);
+  color: var(--n-400);
 }
 
+.touch-controls.disabled .joystick-knob {
+  background: var(--n-600);
+  border-color: var(--n-600);
+}
+
+/* Stick field: a cloth pad, not a circle. */
 .joystick {
   position: absolute;
   left: max(18px, env(safe-area-inset-left));
   bottom: max(22px, env(safe-area-inset-bottom));
   width: 132px;
   height: 132px;
-  border-radius: 50%;
-  border: 1px solid rgba(246, 232, 208, 0.26);
-  background: rgba(24, 19, 14, 0.42);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--parchment-border);
+  border-radius: 6px;
+  background: var(--n-800);
   pointer-events: auto;
   touch-action: none;
 }
@@ -152,8 +161,8 @@ function toggleRun(): void {
 .joystick-ring {
   position: absolute;
   inset: 22px;
-  border-radius: 50%;
-  border: 1px solid rgba(246, 232, 208, 0.16);
+  border: 1px solid var(--n-600);
+  border-radius: 4px;
 }
 
 .joystick-knob {
@@ -163,10 +172,9 @@ function toggleRun(): void {
   width: 52px;
   height: 52px;
   margin: -26px 0 0 -26px;
-  border-radius: 50%;
-  background: rgba(214, 146, 62, 0.78);
-  border: 1px solid rgba(255, 240, 214, 0.55);
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--n-200);
+  border-radius: 4px;
+  background: var(--n-600);
   will-change: transform;
 }
 
@@ -183,36 +191,48 @@ function toggleRun(): void {
 .touch-btn {
   width: 64px;
   height: 64px;
-  border-radius: 50%;
-  border: 1px solid rgba(246, 232, 208, 0.3);
-  background: rgba(24, 19, 14, 0.5);
-  color: #f6e8d0;
-  font-family: var(--font-body, 'Zen Kaku Gothic New', system-ui, sans-serif);
-  font-size: 12px;
+  border: 1px solid var(--parchment-border);
+  border-radius: 4px;
+  background: var(--n-800);
+  color: var(--n-50);
+  font-family: var(--font-body);
+  font-size: 13px;
   font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  line-height: 1.3;
   pointer-events: auto;
   touch-action: none;
+  transition: background-color var(--gk-motion-state) var(--gk-ease);
 }
 
+.touch-btn:active {
+  background: var(--n-600);
+}
+
+/* Use is the row's one primary: cloth white with its own brass hem. */
 .touch-btn.primary {
   grid-column: span 2;
   width: 100%;
   height: 54px;
-  border-radius: 999px;
-  background: rgba(214, 146, 62, 0.86);
-  border-color: rgba(255, 240, 214, 0.5);
-  color: #241a10;
+  border: none;
+  border-bottom: 2px solid var(--gk-hem);
+  background: var(--parchment);
+  color: var(--ink);
+  font-size: 14px;
 }
 
+.touch-btn.primary:active {
+  background: var(--n-100);
+}
+
+/* Run is a toggle: a field step plus a brass thread, and the label says which. */
 .touch-btn.on {
-  background: rgba(93, 127, 103, 0.85);
-  border-color: rgba(210, 228, 214, 0.55);
-  color: #f2f7ef;
+  border-color: var(--n-600);
+  border-left: 3px solid var(--gk-hem);
+  background: var(--n-600);
+  color: var(--n-50);
 }
 
-.touch-btn:active {
-  transform: scale(0.96);
+.touch-btn.on:active {
+  background: var(--n-600);
 }
 </style>

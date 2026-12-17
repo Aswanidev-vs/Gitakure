@@ -3,28 +3,35 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { gameBridge } from '@/game/core/GameBridge'
 import type { FishingUiState } from '@/game/gameplay/fishing/FishingSystem'
 
-// Fishing panel: a bottom-left field-note card over the live river.
+// Fishing panel: the Leaf over the live river.
 //
 // It subscribes to the runtime's playState itself and sends every command
 // through the bridge as `fishing.<command>`, so it can be mounted anywhere
-// without wiring props or emitting through parents.
+// without wiring props or emitting through parents. Four bands in order —
+// header, status, readout plate, list — and one footer action bar.
 
 const IDLE: FishingUiState = {
   open: false,
   phase: 'idle',
+  nibble: false,
   tension: 0,
   progress: 0,
-  bite: false,
+  fishState: null,
+  charge: 0.55,
+  reach: 0,
+  aimWater: 'land',
+  aimDepth: 0,
+  aim: 0,
+  floatDepth: null,
   result: null,
   caughtCount: 0,
   hasRod: false,
-  hint: 'Stand at the bank and cast. The river runs slow here.',
+  hint: '',
+  log: [],
 }
 
 const fishing = ref<FishingUiState>(IDLE)
-const holding = ref(false)
 let unsubscribe: (() => void) | null = null
-let releaseHold: (() => void) | null = null
 
 function sliceOf(modules: Record<string, unknown> | undefined): FishingUiState | null {
   const slice = modules?.fishing
@@ -44,69 +51,31 @@ onMounted(() => {
 onBeforeUnmount(() => {
   unsubscribe?.()
   unsubscribe = null
-  releaseHold?.()
+  endPress()
 })
 
-function send(command: string): void {
-  gameBridge.emit({ type: 'playAction', action: `fishing.${command}` })
-}
-
-function hold(reeling: boolean): void {
-  if (holding.value === reeling) return
-  holding.value = reeling
-  send(reeling ? 'reel-start' : 'reel-stop')
-}
-
-// A pointer can leave the button or the window mid-fight, so the release is
-// watched on the window rather than on the button's own leave.
-function startHold(event: PointerEvent): void {
-  event.preventDefault()
-  hold(true)
-  if (releaseHold) return
-  releaseHold = () => {
-    hold(false)
-    window.removeEventListener('pointerup', releaseHold!)
-    window.removeEventListener('pointercancel', releaseHold!)
-    releaseHold = null
-  }
-  window.addEventListener('pointerup', releaseHold)
-  window.addEventListener('pointercancel', releaseHold)
-}
-
-function stopHold(): void {
-  releaseHold?.()
-  hold(false)
+function send(command: string, payload?: Record<string, unknown>): void {
+  gameBridge.emit({ type: 'playAction', action: `fishing.${command}`, payload })
 }
 
 const phase = computed(() => fishing.value.phase)
-const lineIsOut = computed(
+const settled = computed(
+  () => phase.value === 'idle' || phase.value === 'caught' || phase.value === 'escaped' || phase.value === 'snapped',
+)
+const lineOut = computed(
   () => phase.value === 'casting' || phase.value === 'waiting' || phase.value === 'bite' || phase.value === 'reeling',
 )
-const canCast = computed(
-  () =>
-    fishing.value.hasRod &&
-    (phase.value === 'idle' ||
-      phase.value === 'caught' ||
-      phase.value === 'escaped' ||
-      phase.value === 'snapped'),
-)
-const castLabel = computed(() => (fishing.value.result ? 'Cast again' : 'Cast the line'))
-const settled = computed(
-  () => phase.value === 'caught' || phase.value === 'escaped' || phase.value === 'snapped',
-)
-const tone = computed(() => {
-  if (phase.value === 'caught') return 'good'
-  if (phase.value === 'escaped' || phase.value === 'snapped') return 'bad'
-  return 'calm'
-})
-const statusLabel = computed(() => {
+
+const statusWord = computed(() => {
   switch (phase.value) {
+    case 'winding':
+      return 'Winding'
     case 'casting':
       return 'Casting'
     case 'waiting':
-      return 'Waiting'
+      return fishing.value.nibble ? 'Nibble' : 'Waiting'
     case 'bite':
-      return 'Strike'
+      return 'Bite'
     case 'reeling':
       return 'Fighting'
     case 'caught':
@@ -119,312 +88,542 @@ const statusLabel = computed(() => {
       return 'Ready'
   }
 })
+const statusLine = computed(() => fishing.value.result ?? fishing.value.hint)
+
 const tensionPct = computed(() => Math.round(fishing.value.tension * 100))
 const progressPct = computed(() => Math.round(fishing.value.progress * 100))
-const tensionWord = computed(() => {
-  const tension = fishing.value.tension
-  if (tension > 0.95) return 'about to part'
-  if (tension > 0.75) return 'tight'
-  if (tension > 0.35) return 'drawing in'
-  return 'slack'
+const chargePct = computed(() => Math.round(fishing.value.charge * 100))
+const reachMetres = computed(() => `${fishing.value.reach.toFixed(1)} m`)
+
+// The plate holds the one live figure: the line while it is being fought, the
+// wind-up while the rod is drawn back, and otherwise the water the cast is in.
+const plate = computed<{ figure: string; label: string }>(() => {
+  if (phase.value === 'reeling') return { figure: `${tensionPct.value}%`, label: 'line tension' }
+  if (phase.value === 'winding') return { figure: `${chargePct.value}%`, label: 'cast wind' }
+  const depth = fishing.value.floatDepth
+  if (depth !== null && (phase.value === 'waiting' || phase.value === 'bite')) {
+    return { figure: `${depth.toFixed(1)} m`, label: 'under the float' }
+  }
+  return { figure: reachMetres.value, label: 'the cast reaches' }
 })
-const tensionScale = computed(() => `scaleX(${fishing.value.tension})`)
-const progressScale = computed(() => `scaleX(${fishing.value.progress})`)
+
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'] as const
+const aimReading = computed(() => {
+  const word = COMPASS[Math.round(fishing.value.aim / 45) % 8] ?? 'north'
+  const state = fishing.value.aimWater
+  return state === 'land'
+    ? `${word} · dry bank`
+    : `${word} · ${state}, ${fishing.value.aimDepth.toFixed(1)} m`
+})
+const aimLocked = computed(() => !settled.value)
+const aimDetail = computed(() =>
+  aimLocked.value && phase.value !== 'winding' ? 'the line is out' : aimReading.value,
+)
+const fishWord = computed(() => fishing.value.fishState ?? 'sulking')
+
+type PressKind = 'cast' | 'reel' | 'strike' | null
+const pressKind = computed<PressKind>(() => {
+  switch (phase.value) {
+    case 'reeling':
+      return 'reel'
+    case 'winding':
+      return 'cast'
+    case 'bite':
+      return 'strike'
+    case 'idle':
+    case 'caught':
+    case 'escaped':
+    case 'snapped':
+      return fishing.value.hasRod ? 'cast' : null
+    default:
+      return null
+  }
+})
+
+const primaryLabel = computed(() => {
+  switch (pressKind.value) {
+    case 'cast':
+      return phase.value === 'winding' ? 'Let go to cast' : 'Cast'
+    case 'reel':
+      return 'Hold to reel'
+    case 'strike':
+      return 'Strike'
+    default:
+      return null
+  }
+})
+
+// When there is nothing to press, the footer says so in a sentence.
+const footNote = computed(() => {
+  if (!fishing.value.hasRod) return 'You need a rod to cast.'
+  if (phase.value === 'waiting') return 'Nothing to do but watch the float.'
+  if (phase.value === 'casting') return 'The line is in the air.'
+  return 'Nothing to do here just now.'
+})
+
+const quietLabel = computed(() => {
+  if (!fishing.value.hasRod) return null
+  if (phase.value === 'winding') return null
+  return lineOut.value ? 'Reel in' : 'Turn'
+})
+
+function runQuiet(): void {
+  if (lineOut.value) {
+    send('reset')
+    return
+  }
+  turnForward()
+}
+
+function turnForward(): void {
+  if (aimLocked.value) return
+  send('turn', { dir: 1 })
+}
+
+function turnBack(): void {
+  if (aimLocked.value) return
+  send('turn', { dir: -1 })
+}
+
+// Press-and-hold has to survive the pointer drifting off the button, and a
+// keyboard hold arrives as a keydown with repeats, so both go through one
+// window listener and one held kind.
+const pressing = ref(false)
+let heldKind: PressKind = null
+let detach: (() => void) | null = null
+
+function endPress(): void {
+  if (!heldKind) return
+  const kind = heldKind
+  heldKind = null
+  pressing.value = false
+  send(kind === 'cast' ? 'wind-release' : 'reel-stop')
+  detach?.()
+}
+
+function startPress(): void {
+  const kind = pressKind.value
+  if (!kind || heldKind) return
+  if (kind === 'strike') {
+    send('strike')
+    return
+  }
+  heldKind = kind
+  pressing.value = true
+  send(kind === 'cast' ? 'wind-start' : 'reel-start')
+  detach = () => {
+    window.removeEventListener('pointerup', endPress)
+    window.removeEventListener('pointercancel', endPress)
+  }
+  window.addEventListener('pointerup', endPress)
+  window.addEventListener('pointercancel', endPress)
+}
+
+function onPrimaryDown(event: PointerEvent): void {
+  event.preventDefault()
+  startPress()
+}
+
+function onPrimaryKey(event: KeyboardEvent, down: boolean): void {
+  if (event.key !== ' ' && event.key !== 'Enter') return
+  event.preventDefault()
+  if (!down) {
+    endPress()
+    return
+  }
+  if (event.repeat) return
+  startPress()
+}
 </script>
 
 <template>
-  <aside v-if="fishing.open" class="fishing" role="dialog" aria-label="Fishing" :data-tone="tone">
-    <header class="head">
+  <aside v-if="fishing.open" class="leaf" role="dialog" aria-label="Fishing">
+    <header class="leaf-head">
       <h2 class="title">Fishing</h2>
-      <button type="button" class="ghost close" @click="send('close')">Close</button>
+      <button type="button" class="close" @click="send('close')">Close</button>
     </header>
 
-    <p class="status">{{ statusLabel }}</p>
-    <p class="hint">{{ fishing.hint }}</p>
-
-    <p v-if="!fishing.hasRod" class="missing">
-      The bamboo rod comes with the kit. Without it there is nothing to cast.
+    <p class="status">
+      <span class="status-word">{{ statusWord }}</span>
+      <span class="status-sep" aria-hidden="true">·</span>
+      <span class="status-hint"><span class="status-text">{{ statusLine }}</span></span>
     </p>
 
-    <div v-if="phase === 'reeling'" class="reel">
-      <div class="meter-row">
-        <span class="meter-label">Tension</span>
-        <span class="figure">{{ tensionPct }}% · {{ tensionWord }}</span>
-      </div>
-      <div
-        class="meter"
-        role="progressbar"
-        aria-label="Line tension"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        :aria-valuenow="tensionPct"
-      >
-        <span class="fill fill-tension" :class="{ tight: fishing.tension > 0.75 }" :style="{ transform: tensionScale }"></span>
-        <span class="limit" aria-hidden="true"></span>
-      </div>
+    <div class="plate">
+      <span class="plate-figure">{{ plate.figure }}</span>
+      <span class="plate-label">{{ plate.label }}</span>
+    </div>
 
-      <div class="meter-row">
-        <span class="meter-label">Reeled in</span>
-        <span class="figure">{{ progressPct }}%</span>
-      </div>
-      <div
-        class="meter"
-        role="progressbar"
-        aria-label="Reel progress"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        :aria-valuenow="progressPct"
+    <ul class="rows">
+      <template v-if="phase === 'reeling'">
+        <li class="row row-fish" :data-fish="fishWord">
+          <span class="row-name">Fish</span>
+          <span class="row-detail">{{ fishWord }}</span>
+        </li>
+        <li class="row">
+          <span class="row-name">Line in</span>
+          <span class="row-figure">{{ progressPct }}%</span>
+        </li>
+      </template>
+      <li v-else>
+        <button
+          type="button"
+          class="row row-action"
+          :aria-disabled="aimLocked ? 'true' : undefined"
+          @click="turnForward"
+          @keydown.left.prevent="turnBack"
+        >
+          <span class="row-name">{{ aimLocked ? '— Aim' : 'Aim' }}</span>
+          <span class="row-detail">{{ aimDetail }}</span>
+        </button>
+      </li>
+
+      <li v-for="row in fishing.log" :key="row.id" class="row">
+        <span class="row-name">{{ row.name }}</span>
+        <span class="row-detail">{{ row.count }} landed · best {{ row.best.toFixed(2) }} kg</span>
+      </li>
+      <li v-if="fishing.log.length === 0" class="row row-empty">Nothing landed yet.</li>
+    </ul>
+
+    <footer class="leaf-foot">
+      <button
+        v-if="primaryLabel"
+        type="button"
+        class="primary"
+        :aria-pressed="pressing ? 'true' : undefined"
+        @pointerdown="onPrimaryDown"
+        @pointerup="endPress"
+        @pointercancel="endPress"
+        @keydown="onPrimaryKey($event, true)"
+        @keyup="onPrimaryKey($event, false)"
+        @blur="endPress"
       >
-        <span class="fill fill-progress" :style="{ transform: progressScale }"></span>
-      </div>
+        {{ primaryLabel }}
+      </button>
+      <p v-else class="foot-note">{{ footNote }}</p>
 
       <button
+        v-if="quietLabel"
         type="button"
-        class="primary hold"
-        :aria-pressed="holding"
-        @pointerdown="startHold"
-        @keydown.space.prevent="hold(true)"
-        @keyup.space.prevent="stopHold"
-        @keydown.enter.prevent="hold(true)"
-        @keyup.enter.prevent="stopHold"
-        @blur="stopHold"
+        class="quiet"
+        @click="runQuiet"
+        @keydown.left.prevent="turnBack"
       >
-        Hold to reel
+        {{ quietLabel }}
       </button>
-    </div>
-
-    <p v-else-if="settled && fishing.result" class="result">{{ fishing.result }}</p>
-
-    <div v-if="phase !== 'reeling'" class="actions">
-      <button v-if="phase === 'bite'" type="button" class="primary" @click="send('strike')">Strike</button>
-      <button v-else-if="canCast" type="button" class="primary" @click="send('begin')">{{ castLabel }}</button>
-      <button v-if="lineIsOut" type="button" class="ghost" @click="send('reset')">Reel in</button>
-    </div>
-
-    <footer class="foot">
-      <span>Fish landed</span>
-      <span class="figure">{{ fishing.caughtCount }}</span>
     </footer>
   </aside>
 </template>
 
 <style scoped>
-.fishing {
+/* The Leaf: an opaque leaf of indigo cloth with a kasavu hem on the bottom
+   edge. Tokens only — no local colours, no translucency, no blur. */
+.leaf {
   position: absolute;
   left: 20px;
   bottom: 20px;
   z-index: 60;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  width: min(420px, calc(100% - 40px));
-  padding: 16px;
-  background: rgba(28, 22, 17, 0.92);
-  border: 1px solid #dfcfb8;
+  width: min(400px, calc(100vw - 32px));
+  background: var(--n-800);
+  border: 1px solid var(--parchment-border);
+  border-bottom: 2px solid var(--gk-hem);
   border-radius: 6px;
-  color: #f6eee2;
-  font-family: 'Zen Kaku Gothic New', 'Noto Sans', system-ui, sans-serif;
+  box-shadow: var(--gk-shadow);
+  color: var(--n-50);
+  font-family: var(--font-body);
   font-size: 14px;
   line-height: 1.45;
   user-select: none;
-  /* The HUD overlay is pointer-events:none; this card is an actual control. */
+  /* The HUD overlay is pointer-events:none; this leaf is an actual control. */
   pointer-events: auto;
-  animation: panel-in 180ms ease-out;
+  animation: leaf-in 180ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.head {
+/* The laterite underrule of the hem, directly above the 2px brass. */
+.leaf::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--gk-hem-under);
+  pointer-events: none;
+}
+
+/* Band 1 — header. */
+.leaf-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 48px;
+  padding: 2px 8px 2px 16px;
 }
 
 .title {
   margin: 0;
-  font-family: Georgia, 'Shippori Mincho', serif;
-  font-size: 18px;
+  font-family: var(--font-display);
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-.status {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(246, 238, 226, 0.7);
-}
-
-.fishing[data-tone='good'] .status {
-  color: #93bfa0;
-}
-
-.fishing[data-tone='bad'] .status {
-  color: #d99a89;
-}
-
-.hint,
-.result,
-.missing {
-  margin: 0;
-}
-
-.hint {
-  color: rgba(246, 238, 226, 0.78);
-}
-
-.result {
-  color: rgba(246, 238, 226, 0.92);
-}
-
-.fishing[data-tone='good'] .result {
-  color: #a8ceb3;
-}
-
-.fishing[data-tone='bad'] .result {
-  color: #dda694;
-}
-
-.missing {
-  padding: 8px 12px;
-  border: 1px solid rgba(223, 207, 184, 0.4);
-  border-radius: 6px;
-  background: rgba(246, 238, 226, 0.06);
-  color: rgba(246, 238, 226, 0.85);
-  font-size: 13px;
-}
-
-.reel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.meter-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  color: rgba(246, 238, 226, 0.75);
-}
-
-.meter-label {
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-.figure {
-  font-variant-numeric: tabular-nums;
-}
-
-.meter {
-  position: relative;
-  height: 8px;
-  border-radius: 4px;
-  background: rgba(246, 238, 226, 0.12);
-  overflow: hidden;
-}
-
-.fill {
-  position: absolute;
-  inset: 0;
-  transform-origin: left center;
-  border-radius: 4px;
-}
-
-.fill-tension {
-  background: #d6923e;
-}
-
-.fill-tension.tight {
-  background: #b75e4b;
-}
-
-.fill-progress {
-  background: #5d7f67;
-}
-
-/* The snap threshold, so a tight line reads as a place on the bar, not a mood. */
-.limit {
-  position: absolute;
-  top: -2px;
-  bottom: -2px;
-  left: 95%;
-  width: 1px;
-  background: rgba(246, 238, 226, 0.55);
-}
-
-.actions {
-  display: flex;
-  gap: 8px;
-}
-
-.primary,
-.ghost {
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 6px;
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.primary {
-  flex: 1;
-  border: 1px solid #d6923e;
-  background: #d6923e;
-  color: #1b211d;
-}
-
-.primary:hover {
-  background: #e0a355;
-}
-
-.primary:active {
-  background: #c78534;
-}
-
-.ghost {
-  border: 1px solid rgba(246, 238, 226, 0.35);
-  background: transparent;
-  color: #f6eee2;
-}
-
-.ghost:hover {
-  border-color: rgba(246, 238, 226, 0.6);
+  line-height: 1.25;
+  color: var(--n-50);
 }
 
 .close {
-  padding: 0 14px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--n-200);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: border-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.hold {
+.close:hover {
+  border-color: var(--parchment-border);
+}
+
+/* Band 2 — status row. */
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  padding: 0 16px 12px;
+  min-height: 20px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.status-word {
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--n-400);
+}
+
+.status-sep {
+  color: var(--n-400);
+}
+
+.status-hint {
+  flex: 1 1 60%;
+  font-weight: 400;
+  color: var(--n-400);
+}
+
+/* The hint is one sentence and no more than two lines; the clamp sits on an
+   inner span so the row keeps its baseline on the state word. */
+.status-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* Band 3 — the readout plate: the one rich moment on the leaf. */
+.plate {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-height: 64px;
+  margin: 0 16px;
+  padding: 16px 16px 16px 13px;
+  background: var(--n-600);
+  border-left: 3px solid var(--accent-secondary);
+  border-radius: 4px;
+}
+
+.plate-figure {
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--n-50);
+}
+
+.plate-label {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--n-200);
+}
+
+/* Band 4 — the list: the only scrollable region. */
+.rows {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 264px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 14px;
+  text-align: left;
+}
+
+.rows > li + li .row,
+.rows > li + li.row {
+  border-top: 1px solid var(--n-600);
+}
+
+.row-name {
+  flex: none;
+  font-weight: 500;
+  color: var(--n-50);
+}
+
+.row-detail {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--n-400);
+}
+
+.row-figure {
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--n-50);
+}
+
+.row-action {
   width: 100%;
-  margin-top: 4px;
+  min-height: 44px;
+  cursor: pointer;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.row-action:hover {
+  background: var(--n-600);
+}
+
+.row-action[aria-disabled='true'] {
+  cursor: default;
+}
+
+.row-action[aria-disabled='true'] .row-name {
+  color: var(--n-400);
+}
+
+.row-action[aria-disabled='true']:hover {
+  background: transparent;
+}
+
+/* The fish names its own state; the thread is laterite only while it pulls. */
+.row-fish {
+  position: relative;
+}
+
+.row-fish::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 3px;
+  background: var(--parchment-border);
+}
+
+.row-fish[data-fish='running']::before {
+  background: var(--accent-secondary);
+}
+
+.row-fish[data-fish='running'] .row-detail {
+  color: var(--n-200);
+}
+
+.row-empty {
+  min-height: 44px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--n-400);
+}
+
+/* Footer action bar: at most one primary and one quiet action. */
+.leaf-foot {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-height: 48px;
+  margin-top: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--n-600);
+}
+
+.foot-note {
+  flex: 1 1 0;
+  align-self: center;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--n-400);
+}
+
+.primary,
+.quiet {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: border-color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.primary {
+  border: 0;
+  border-bottom: 2px solid var(--gk-hem);
+  background: var(--parchment);
+  color: var(--ink);
   touch-action: none;
 }
 
+.quiet {
+  border: 1px solid var(--parchment-border);
+  background: transparent;
+  color: var(--n-50);
+}
+
+.quiet:hover {
+  border-color: var(--n-50);
+}
+
+.close:focus-visible,
+.row-action:focus-visible,
 .primary:focus-visible,
-.ghost:focus-visible {
-  outline: 2px solid #d6923e;
+.quiet:focus-visible {
+  outline: 2px solid var(--gk-focus);
   outline-offset: 2px;
 }
 
-.foot {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(223, 207, 184, 0.35);
-  font-size: 12px;
-  color: rgba(246, 238, 226, 0.75);
-}
-
-@keyframes panel-in {
+@keyframes leaf-in {
   from {
     opacity: 0;
     transform: translateY(8px);
@@ -435,18 +634,23 @@ const progressScale = computed(() => `scaleX(${fishing.value.progress})`)
   }
 }
 
-@media (max-width: 520px) {
-  .fishing {
+@media (max-width: 640px) {
+  .leaf {
     left: 12px;
-    right: 12px;
     bottom: 12px;
-    width: auto;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fishing {
+  .leaf {
     animation: none;
+  }
+
+  .close,
+  .row-action,
+  .primary,
+  .quiet {
+    transition: none;
   }
 }
 </style>

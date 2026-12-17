@@ -1,24 +1,42 @@
+/* Golden Cedar — warm umber wood with real value steps, washi parchment,
+   lantern amber and sunset terracotta as threads. Every surface is opaque
+   except modal scrims and the main-menu vignette. */
 :root {
   color-scheme: dark;
-  --gk-bg: #0f1a17;
-  --gk-fg: #e8f0ea;
-  --gk-accent: #8fb3a0;
+  --gk-bg: #1a1510;
+  --gk-fg: #f8f1e4;
+  --gk-accent: #ebb04d;
 
-  /* Storybook field-note palette (DESIGN.md §3) */
-  --n-950: #1b211d;
-  --n-800: #30382f;
-  --n-600: #5e665a;
-  --n-400: #959689;
-  --n-200: #d8d2bd;
-  --n-100: #eee7d2;
-  --n-50: #faf6e9;
-  --accent-primary: #d6923e;
-  --accent-secondary: #5d7f67;
-  --parchment: #f6eee2;
-  --parchment-border: #dfcfb8;
-  --ink: #2b211a;
-  --font-display: Georgia, 'Shippori Mincho', serif;
-  --font-body: 'Zen Kaku Gothic New', 'Noto Sans', system-ui, sans-serif;
+  --n-950: #1a1510;
+  --n-800: #261f18;
+  --n-600: #3d3124;
+  --n-400: #a89984;
+  --n-200: #d5c7b2;
+  --n-100: #ebe0cc;
+  --n-50: #f8f1e4;
+  --accent-primary: #ebb04d;
+  --accent-secondary: #d96b43;
+  --parchment: #f3dfb8;
+  --parchment-border: #6e5840;
+  --ink: #261b10;
+  --font-display: 'Shippori Mincho', 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', ui-serif, serif;
+  --font-body: 'Zen Kaku Gothic New', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Noto Sans', system-ui, sans-serif;
+
+  --gk-hem: #ebb04d;
+  --gk-hem-under: #d96b43;
+  --gk-shadow: 0 10px 28px rgba(10, 7, 4, 0.55);
+  --gk-focus: #ebb04d;
+  --gk-scrim: rgba(20, 15, 10, 0.78);
+
+  --gk-status-success: #82ce8c;
+  --gk-status-warning: #f2a457;
+  --gk-status-error: #f27d6a;
+  --gk-status-info: #6fc9e4;
+
+  --gk-ease: cubic-bezier(0.2, 0, 0, 1);
+  --gk-motion-state: 120ms;
+  --gk-motion-enter: 180ms;
+  --gk-motion-modal: 260ms;
 }
 
 * {
@@ -35,35 +53,118 @@ body,
   overflow: hidden;
   background: var(--gk-bg);
   color: var(--gk-fg);
-  font-family: 'Zen Kaku Gothic New', system-ui, -apple-system, sans-serif;
+  font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
 }
 
-button {
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+button,
+input,
+select,
+textarea {
   font-family: inherit;
 }
+
+:focus-visible {
+  outline: 2px solid var(--gk-focus);
+  outline-offset: 2px;
+}
+
+/* Every figure on screen is Zen, tabular. */
+.gk-figure {
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Diegetic interaction prompt, projected into the scene by CSS2DRenderer.
+   A ticket: opaque indigo, 1px boundary, a 2px brass thread on its left edge.
    Pointer-events stay off: it is a label, not a control. */
 .world-prompt {
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: rgba(28, 22, 17, 0.72);
-  backdrop-filter: blur(4px);
-  border: 1px solid rgba(246, 232, 208, 0.28);
-  color: #f8edda;
-  font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
-  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--parchment-border);
+  border-left: 2px solid var(--gk-hem);
+  border-radius: 4px;
+  background: var(--n-800);
+  color: var(--n-50);
+  font-family: var(--font-body);
+  font-size: 13px;
   font-weight: 500;
   line-height: 1;
-  letter-spacing: 0.01em;
   white-space: nowrap;
-  pointer-events: none;
+  pointer-events: auto;
   user-select: none;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.34);
+}
+
+/* The label's own text is the verb; the keycap is drawn by CSS so the prompt
+   stays a single text node. */
+.world-prompt::before {
+  content: 'F';
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  background: var(--n-600);
+  color: var(--n-50);
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.world-prompt kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  background: var(--n-600);
+  color: var(--n-50);
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.world-prompt .prompt-verb {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--n-50);
+}
+
+@media (pointer: coarse) {
+  .world-prompt {
+    height: 44px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .world-prompt {
-    transition: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    animation-name: none !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
   }
 }

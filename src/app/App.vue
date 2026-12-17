@@ -48,6 +48,12 @@ const showNotes = ref(false);
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
 const dialogueText = ref('');
+const DIALOGUE_MS = 6000;
+let dialogueTimer = 0;
+function closeDialogue(): void {
+  window.clearTimeout(dialogueTimer);
+  dialogueOpen.value = false;
+}
 
 const started = ref(false);
 const starting = ref(false);
@@ -77,6 +83,10 @@ const offDialogue = gameBridge.on('dialogue', (e) => {
   dialogueSpeaker.value = e.speaker;
   dialogueText.value = e.text;
   dialogueOpen.value = true;
+  // A caption is not a conversation: it fades on its own so the world never
+  // waits on a keypress to keep living.
+  window.clearTimeout(dialogueTimer);
+  dialogueTimer = window.setTimeout(closeDialogue, DIALOGUE_MS);
 });
 const offPlayState = gameBridge.on('playState', (e) => {
   gameplay.set(e.state);
@@ -115,19 +125,23 @@ function togglePause() {
   gameBridge.emit({ type: 'setPaused', paused: paused.value });
 }
 
-// One owner for every surface that takes focus: a panel, a dialogue or a
-// modal. The world pauses and the engine's F/G/jump keys stand down while it
-// holds. Remember whether the pause came from here so closing does not undo a
-// deliberate P pause.
+// Every surface that takes focus (a panel, a modal, a dialogue) stops the
+// engine's F/G/jump keys and the movement listener. Only a modal also stops the
+// world: a gameplay panel's mechanics run on the live loop — a cast flies, a
+// bite comes, a fire needs minding — so freezing the loop under it would stop
+// the very thing the panel controls. Remember whether the pause came from here
+// so closing does not undo a deliberate P pause.
 const gameplayFocus = computed(() => gameplay.state.focus);
-const uiOwnsInput = computed(() =>
-  showSettings.value || showInventory.value || showMap.value || showNotes.value ||
-  dialogueOpen.value || !!gameplayFocus.value,
+const modalOpen = computed(() =>
+  showSettings.value || showInventory.value || showMap.value || showNotes.value,
 );
+const uiOwnsInput = computed(() => modalOpen.value || !!gameplayFocus.value);
 
 let pausedByModal = false;
 watch(uiOwnsInput, (open) => {
   gameBridge.emit({ type: 'setInputContext', owner: 'ui', active: open });
+});
+watch(modalOpen, (open) => {
   if (open && !paused.value) {
     paused.value = true;
     pausedByModal = true;
@@ -232,7 +246,7 @@ async function startGame(fresh: boolean) {
     started.value = true;
     gameBridge.emit({ type: 'setMenuMode', isMenu: false });
   } catch {
-    gameError.value = 'The countryside could not open this journey.';
+    gameError.value = 'The countryside could not open a save here.';
   } finally {
     starting.value = false;
   }
@@ -246,7 +260,7 @@ function returnToMenu() {
 
 function onKey(e: KeyboardEvent) {
   if (dialogueOpen.value && (e.code === 'KeyF' || e.code === 'KeyE' || e.code === 'Space' || e.code === 'Escape')) {
-    dialogueOpen.value = false;
+    closeDialogue();
     // The game's own interact listener is on window too; without this the same
     // keypress that dismisses the dialogue would immediately reopen it.
     e.stopImmediatePropagation();
@@ -436,7 +450,7 @@ onBeforeUnmount(() => {
       :open="dialogueOpen"
       :speaker="dialogueSpeaker"
       :text="dialogueText"
-      @close="dialogueOpen = false"
+      @close="closeDialogue"
     />
 
     <SettingsModal
@@ -455,9 +469,9 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   overflow: hidden;
-  background: #0f1a17;
-  font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
-  color: #e8f0ea;
+  background: var(--gk-bg);
+  font-family: var(--font-body);
+  color: var(--n-50);
 }
 .game-canvas {
   position: absolute;
@@ -476,15 +490,25 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 8px;
   width: min(420px, calc(100% - 32px));
-  padding: 24px;
-  border: 1px solid rgba(223, 207, 184, 0.75);
-  border-radius: 8px;
-  background: rgba(43, 33, 26, 0.94);
-  color: #f6eee2;
+  padding: 20px;
+  border: 1px solid var(--parchment-border);
+  border-radius: 6px;
+  background: var(--n-800);
+  color: var(--n-50);
   line-height: 1.5;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
+  box-shadow: var(--gk-shadow);
 }
-.game-error span { color: #d8d2bd; }
+.game-error strong {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.game-error span {
+  font-size: 14px;
+  color: var(--n-200);
+}
+/* Boot readout: one sentence and a 4px thread. */
 .build-progress {
   position: absolute;
   left: 50%;
@@ -492,33 +516,31 @@ onBeforeUnmount(() => {
   transform: translateX(-50%);
   width: min(340px, calc(100% - 48px));
   padding: 12px 16px;
-  border: 1px solid #dfcfb8;
-  border-radius: 8px;
-  background: rgba(246, 238, 226, 0.95);
-  color: #2b211a;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--parchment-border);
+  border-radius: 6px;
+  background: var(--n-800);
+  color: var(--n-50);
+  box-shadow: var(--gk-shadow);
 }
 .build-phase {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 500;
-  text-align: center;
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--n-200);
 }
 .build-track {
-  height: 6px;
-  border-radius: 3px;
-  background: rgba(43, 33, 26, 0.15);
+  height: 4px;
+  border-radius: 2px;
+  background: var(--n-600);
   overflow: hidden;
 }
 .build-fill {
   width: 100%;
   height: 100%;
-  border-radius: 3px;
-  background: #d6923e;
+  border-radius: 2px;
+  background: var(--accent-primary);
   transform-origin: left center;
-  transition: transform 240ms ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .build-fill { transition: none; }
+  transition: transform var(--gk-motion-state) var(--gk-ease);
 }
 </style>

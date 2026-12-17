@@ -1,23 +1,20 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { gameBridge } from '@/game/core/GameBridge';
 import { useGameplayStore } from '@/stores/gameplayStore';
 import {
-  HOURS_PER_STAGE,
-  MAX_STAGE,
-  MIN_WATER,
-  SEED_CROPS,
+  CROP_LIST,
+  calendarLine,
   createPlots,
-  cropName,
-  plotStateLabel,
   plotView,
   type FarmingUiState,
   type PlotView,
 } from '@/game/gameplay/farming/plotLogic';
 
-// Bottom-left farm overlay. Reads the module's published slice (or a slice
-// handed in by the parent) and speaks back only through `farming.<command>`
-// play actions, so the DOM never holds crop state of its own.
+// The farm leaf: 400px of indigo cloth in the bottom-left corner over the live
+// scene. It reads the module's published slice and speaks back only through
+// `farming.<command>` play actions, so the DOM holds no crop state of its own
+// beyond which list it is showing.
 
 const props = defineProps<{ view?: FarmingUiState | null }>();
 
@@ -31,6 +28,11 @@ const fallback: FarmingUiState = {
   hasHoe: false,
   hasCan: false,
   hint: '',
+  statusWord: 'Fallow',
+  day: 1,
+  season: 'spring',
+  ripeCount: 0,
+  basketReady: true,
 };
 
 function published(): FarmingUiState {
@@ -40,58 +42,107 @@ function published(): FarmingUiState {
 
 const view = computed<FarmingUiState>(() => props.view ?? published());
 const isOpen = computed(() => view.value.open);
-const selectedPlot = computed<PlotView>(() =>
-  view.value.plots.find((plot) => plot.index === view.value.selected) ?? view.value.plots[0] ?? fallback.plots[0]!,
+const selectedPlot = computed<PlotView>(
+  () => view.value.plots.find((plot) => plot.index === view.value.selected) ?? view.value.plots[0] ?? fallback.plots[0]!,
 );
 
-const seedOptions = computed(() =>
-  Object.entries(SEED_CROPS).map(([seedId, cropId]) => ({
-    seedId,
-    cropId,
-    name: cropName(cropId),
-    count: view.value.seeds[seedId] ?? 0,
-  })),
+// The list shows the beds, or the seed packets when a broken bed is waiting for
+// one. One list, one purpose at a time: the leaf has four bands and no more.
+const mode = ref<'beds' | 'seeds'>('beds');
+
+watch(
+  () => [view.value.open, view.value.selected, selectedPlot.value.state],
+  () => {
+    mode.value = 'beds';
+  },
 );
 
 interface BedAction {
   key: string;
   label: string;
   command: string;
-  primary?: boolean;
-  disabled?: boolean;
-  note?: string;
+  disabled: boolean;
+  /** Said in words when the action is not available. */
+  why: string;
 }
 
-const actions = computed<BedAction[]>(() => {
+const hasSeed = computed(() => Object.values(view.value.seeds).some((count) => count > 0));
+
+const primaryAction = computed<BedAction>(() => {
   const plot = selectedPlot.value;
   const { hasHoe, hasCan } = view.value;
   switch (plot.state) {
     case 'wild':
-      return [{ key: 'till', label: 'Till the soil', command: 'till', primary: true, disabled: !hasHoe, note: hasHoe ? '' : 'Garden hoe needed' }];
     case 'harvested':
-      return [{ key: 'till', label: 'Turn the soil', command: 'till', primary: true, disabled: !hasHoe, note: hasHoe ? '' : 'Garden hoe needed' }];
+      return {
+        key: 'till',
+        label: plot.label,
+        command: 'till',
+        disabled: !hasHoe,
+        why: 'You need a garden hoe for this bed.',
+      };
     case 'tilled':
-      // Sowing is the next verb; the seed row below carries it.
-      return [];
+      return {
+        key: 'sow',
+        label: 'Sow a seed',
+        command: 'open-seeds',
+        disabled: !hasSeed,
+        why: 'No seed in your pack. The basket at the head of the beds holds a packet each morning.',
+      };
     case 'planted':
-      return [
-        { key: 'water', label: 'Water the bed', command: 'water', primary: plot.water <= MIN_WATER, disabled: !hasCan, note: hasCan ? '' : 'Watering can needed' },
-      ];
+      return {
+        key: 'water',
+        label: 'Water the bed',
+        command: 'water',
+        disabled: !hasCan,
+        why: 'The watering can is not in your pack.',
+      };
     case 'ripe':
-      return [
-        { key: 'harvest', label: plot.label, command: 'harvest', primary: true },
-        { key: 'water', label: 'Water the bed', command: 'water', disabled: !hasCan, note: hasCan ? '' : 'Watering can needed' },
-      ];
+      return { key: 'harvest', label: plot.label, command: 'harvest', disabled: false, why: '' };
   }
 });
 
-const canSow = computed(() => selectedPlot.value.state === 'tilled');
-
-const growthPercent = computed(() => {
-  const plot = selectedPlot.value;
-  if (plot.state !== 'planted' && plot.state !== 'ripe') return 0;
-  return Math.round((plot.hoursGrown / (HOURS_PER_STAGE * MAX_STAGE)) * 100);
+const statusHint = computed(() => {
+  const action = primaryAction.value;
+  return action.disabled ? action.why : view.value.hint;
 });
+
+const plateLabel = computed(() => (view.value.ripeCount === 1 ? 'bed ready to cut' : 'beds ready to cut'));
+
+interface SeedRow {
+  seedId: string;
+  name: string;
+  count: number;
+  detail: string;
+  disabled: boolean;
+}
+
+const seedRows = computed<SeedRow[]>(() => {
+  const season = view.value.season;
+  // The basket gives one packet a morning; the wording of an empty row follows
+  // what the basket is doing today rather than promising one unconditionally.
+  const empty = view.value.basketReady
+    ? 'none in the pack — the basket at the head of the beds has a packet'
+    : 'none in the pack — the basket is bare until morning';
+  return CROP_LIST.map((def) => {
+    const count = view.value.seeds[def.seedId] ?? 0;
+    const fit = def.seasons[season];
+    return {
+      seedId: def.seedId,
+      name: def.seedName,
+      count,
+      detail: count > 0 ? calendarLine(def.id) : empty,
+      disabled: count <= 0,
+      fit,
+    };
+  })
+    .sort((a, b) => b.fit - a.fit)
+    .map(({ seedId, name, count, detail, disabled }) => ({ seedId, name, count, detail, disabled }));
+});
+
+function showsMoisture(plot: PlotView): boolean {
+  return plot.state === 'tilled' || plot.state === 'planted' || plot.state === 'ripe';
+}
 
 function send(command: string, payload?: unknown): void {
   gameBridge.emit({ type: 'playAction', action: `farming.${command}`, payload });
@@ -105,433 +156,414 @@ function select(index: number): void {
   send('select-plot', index);
 }
 
-function run(action: BedAction): void {
+function runPrimary(): void {
+  const action = primaryAction.value;
   if (action.disabled) return;
+  if (action.command === 'open-seeds') {
+    mode.value = 'seeds';
+    return;
+  }
   send(action.command, selectedPlot.value.index);
 }
 
-function sow(seedId: string, count: number): void {
-  if (count <= 0) return;
-  send('plant', seedId);
+function backToBeds(): void {
+  mode.value = 'beds';
 }
 
-function waterPercent(plot: PlotView): number {
-  return Math.round(plot.water * 100);
-}
-
-function isDry(plot: PlotView): boolean {
-  return plot.water <= MIN_WATER && (plot.state === 'planted' || plot.state === 'ripe');
+function sow(row: SeedRow): void {
+  if (row.disabled) return;
+  send('plant', { index: selectedPlot.value.index, seedId: row.seedId });
 }
 </script>
 
 <template>
-  <div v-if="isOpen" class="farm-panel" role="dialog" aria-label="Terrace beds">
-    <div class="farm-head">
-      <h2 class="farm-title">
-        Terrace beds
-        <span class="farm-note">Paddy slope, six beds</span>
-      </h2>
-      <button class="farm-close" type="button" @click="close">Close</button>
+  <section v-if="isOpen" class="leaf" role="dialog" aria-label="Terrace beds">
+    <header class="leaf-head">
+      <h2 class="leaf-title">Terrace beds</h2>
+      <button class="leaf-close" type="button" @click="close">Close</button>
+    </header>
+
+    <p class="leaf-status">
+      <span class="leaf-status-word">{{ view.statusWord }}</span>
+      <span class="leaf-status-sep" aria-hidden="true">·</span>
+      <span class="leaf-status-hint">{{ statusHint }}</span>
+    </p>
+
+    <div class="leaf-plate">
+      <span class="leaf-figure">{{ view.ripeCount }}</span>
+      <span class="leaf-figure-label">{{ plateLabel }}</span>
     </div>
 
-    <div class="farm-sheet">
-      <div class="beds" role="group" aria-label="Six terrace beds">
-        <button
-          v-for="plot in view.plots"
-          :key="plot.index"
-          type="button"
-          class="bed"
-          :class="{
-            'is-selected': plot.index === view.selected,
-            'is-dry': isDry(plot),
-            'is-empty': plot.state === 'wild' || plot.state === 'harvested',
-          }"
-          :aria-pressed="plot.index === view.selected"
-          @click="select(plot.index)"
-        >
-          <span class="bed-index">{{ String(plot.index + 1).padStart(2, '0') }}</span>
-          <span class="bed-state">{{ plotStateLabel(plot) }}</span>
-          <span class="bed-name">{{ plot.cropId ? cropName(plot.cropId) : 'No crop' }}</span>
-          <span class="bed-meters">
-            <span class="bed-ticks" aria-hidden="true">
-              <i v-for="step in MAX_STAGE" :key="step" :class="{ on: step <= plot.stage }" />
-            </span>
-            <span class="bed-water">{{ waterPercent(plot) }}%</span>
-          </span>
-        </button>
-      </div>
-
-      <div v-if="actions.length > 0" class="farm-actions">
-        <button
-          v-for="action in actions"
-          :key="action.key"
-          type="button"
-          class="btn"
-          :class="action.primary ? 'btn-primary' : 'btn-secondary'"
-          :disabled="action.disabled"
-          @click="run(action)"
-        >
-          {{ action.label }}
-          <span v-if="action.note" class="btn-note">{{ action.note }}</span>
-        </button>
-      </div>
-
-      <div v-if="canSow" class="seeds" role="group" aria-label="Seeds in your pack">
-        <button
-          v-for="seed in seedOptions"
-          :key="seed.seedId"
-          type="button"
-          class="btn btn-secondary seed"
-          :disabled="seed.count <= 0"
-          @click="sow(seed.seedId, seed.count)"
-        >
-          <span>Sow {{ seed.name.toLowerCase() }}</span>
-          <span class="seed-count">{{ seed.count }} left</span>
-        </button>
-      </div>
-
-      <p v-else-if="growthPercent > 0" class="farm-growth">
-        <span class="growth-label">Growth</span>
-        <span class="growth-track" aria-hidden="true"><i :style="{ width: `${growthPercent}%` }" /></span>
-        <span class="growth-value">{{ growthPercent }}%</span>
-      </p>
+    <div v-if="mode === 'beds'" class="leaf-list" role="group" aria-label="Six terrace beds">
+      <button
+        v-for="plot in view.plots"
+        :key="plot.index"
+        type="button"
+        class="row"
+        :class="{ 'is-selected': plot.index === view.selected, 'is-dry': plot.dry }"
+        :aria-current="plot.index === view.selected ? 'true' : undefined"
+        @click="select(plot.index)"
+      >
+        <span class="row-main">
+          <span class="row-name">{{ plot.name }}</span>
+          <span class="row-detail">{{ plot.detail }}</span>
+        </span>
+        <span v-if="showsMoisture(plot)" class="row-figure">{{ plot.waterPercent }}%</span>
+      </button>
     </div>
 
-    <div class="farm-foot">
-      <p class="farm-hint">{{ view.hint }}</p>
-      <div class="farm-tools">
-        <span class="tool" :class="{ on: view.hasHoe }">Garden hoe {{ view.hasHoe ? 'in pack' : 'missing' }}</span>
-        <span class="tool" :class="{ on: view.hasCan }">Watering can {{ view.hasCan ? 'in pack' : 'missing' }}</span>
-      </div>
+    <div v-else class="leaf-list" role="group" aria-label="Seed in your pack">
+      <button
+        v-for="seed in seedRows"
+        :key="seed.seedId"
+        type="button"
+        class="row"
+        :class="{ 'is-disabled': seed.disabled }"
+        :aria-disabled="seed.disabled ? 'true' : undefined"
+        @click="sow(seed)"
+      >
+        <span class="row-main">
+          <span class="row-name">{{ seed.disabled ? `— ${seed.name}` : seed.name }}</span>
+          <span class="row-detail">{{ seed.detail }}</span>
+        </span>
+        <span class="row-figure">{{ seed.count }}</span>
+      </button>
     </div>
-  </div>
+
+    <footer class="leaf-foot">
+      <button
+        v-if="mode === 'beds'"
+        type="button"
+        class="btn-primary"
+        :class="{ 'is-disabled': primaryAction.disabled }"
+        :aria-disabled="primaryAction.disabled ? 'true' : undefined"
+        @click="runPrimary"
+      >
+        {{ primaryAction.disabled ? `— ${primaryAction.label}` : primaryAction.label }}
+      </button>
+      <button v-else type="button" class="btn-quiet" @click="backToBeds">Back to beds</button>
+    </footer>
+
+    <div class="leaf-hem" aria-hidden="true" />
+  </section>
 </template>
 
 <style scoped>
-/* Parchment sheet on a dark field-note backing. Everything sits on the 4px
-   grid; the six bed cells are spatial because the beds are, and each carries
-   its own amber selection bar rather than a floating card treatment. */
-.farm-panel {
+/* The Leaf (DIRECTION.md §5): opaque indigo cloth, four bands in order, one
+   readout plate, one cloth-white primary, and the kasavu hem along the bottom.
+   Every colour comes from the token set; brass is hem and thread only. */
+.leaf {
   position: absolute;
   left: 20px;
   bottom: 20px;
   z-index: 60;
-  width: min(440px, calc(100vw - 40px));
-  background: rgba(28, 22, 17, 0.92);
-  border: 1px solid rgba(223, 207, 184, 0.32);
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100vw - 32px));
+  background: var(--n-800);
+  border: 1px solid var(--parchment-border);
+  border-bottom: 2px solid var(--gk-hem, #d9a441);
   border-radius: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
-  color: var(--parchment, #f6eee2);
+  box-shadow: var(--gk-shadow, 0 10px 28px rgba(4, 12, 16, 0.45));
+  color: var(--n-50);
   font-family: var(--font-body, 'Zen Kaku Gothic New', system-ui, sans-serif);
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 400;
   line-height: 1.45;
   pointer-events: auto;
   user-select: none;
 }
 
-.farm-head {
+/* Band 1 — header */
+.leaf-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 12px 12px 16px;
-  border-bottom: 1px solid rgba(223, 207, 184, 0.16);
-}
-
-.farm-title {
-  margin: 0;
-  font-family: var(--font-display, Georgia, 'Shippori Mincho', serif);
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--parchment, #f6eee2);
-}
-
-.farm-note {
-  display: block;
-  margin-top: 2px;
-  font-family: var(--font-body, 'Zen Kaku Gothic New', system-ui, sans-serif);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.02em;
-  color: rgba(246, 238, 226, 0.6);
-}
-
-.farm-close {
   flex-shrink: 0;
-  min-height: 44px;
+  min-height: 48px;
+  padding: 12px 16px;
+}
+
+.leaf-title {
+  margin: 0;
+  font-family: var(--font-display, 'Shippori Mincho', ui-serif, serif);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--n-50);
+}
+
+.leaf-close {
+  flex-shrink: 0;
   min-width: 44px;
-  padding: 0 14px;
+  min-height: 44px;
+  padding: 0 8px;
   background: transparent;
-  border: 1px solid rgba(223, 207, 184, 0.4);
-  border-radius: 6px;
-  color: var(--parchment, #f6eee2);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--n-200);
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
+  line-height: 1.3;
   cursor: pointer;
-  transition: background-color 160ms ease, border-color 160ms ease;
+  transition: border-color 120ms cubic-bezier(0.2, 0, 0, 1), color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.farm-close:hover {
-  background: rgba(246, 238, 226, 0.08);
-  border-color: rgba(223, 207, 184, 0.6);
+.leaf-close:hover {
+  border-color: var(--parchment-border);
+  color: var(--n-50);
 }
 
-.farm-sheet {
-  margin: 12px 12px 0;
-  padding: 12px;
-  background: var(--parchment, #f6eee2);
-  border: 1px solid var(--parchment-border, #dfcfb8);
-  border-radius: 6px;
-  color: var(--ink, #2b211a);
-}
-
-.beds {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.bed {
-  position: relative;
-  display: grid;
-  gap: 2px;
-  align-content: start;
-  min-height: 76px;
-  padding: 8px 8px 8px 12px;
-  background: #fbf5ec;
-  border: 1px solid var(--parchment-border, #dfcfb8);
-  border-radius: 6px;
-  color: var(--ink, #2b211a);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 160ms ease, border-color 160ms ease;
-}
-
-.bed:hover {
-  background: #fdf8f0;
-}
-
-/* The selection mark: a 3px amber brush bar, echoing the title mark. */
-.bed.is-selected {
-  border-color: var(--accent-primary, #d6923e);
-  background: #fdf8f0;
-}
-
-.bed.is-selected::before {
-  content: '';
-  position: absolute;
-  left: 4px;
-  top: 8px;
-  bottom: 8px;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--accent-primary, #d6923e);
-}
-
-.bed-index {
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  color: #8a7a63;
-  font-variant-numeric: tabular-nums;
-}
-
-.bed-state {
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-.bed.is-empty .bed-state {
-  color: #5f5245;
-}
-
-.bed-name {
-  font-size: 11.5px;
-  color: #6b5c49;
-}
-
-.bed-meters {
+/* Band 2 — status row */
+.leaf-status {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  margin-top: 2px;
-}
-
-.bed-ticks {
-  display: inline-flex;
-  gap: 2px;
-}
-
-.bed-ticks i {
-  display: block;
-  width: 7px;
-  height: 3px;
-  background: #ded2bd;
-}
-
-.bed-ticks i.on {
-  background: var(--accent-secondary, #5d7f67);
-}
-
-.bed-water {
-  font-size: 10.5px;
-  color: #6b5c49;
-  font-variant-numeric: tabular-nums;
-}
-
-.bed.is-dry .bed-water {
-  color: #a25c34;
-}
-
-.farm-actions {
-  display: flex;
-  flex-wrap: wrap;
+  align-items: baseline;
   gap: 8px;
-  margin-top: 12px;
+  flex-shrink: 0;
+  min-height: 20px;
+  margin: 0;
+  padding: 0 16px 12px;
+  font-size: 12px;
 }
 
-.seeds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
+.leaf-status-word {
+  flex-shrink: 0;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--n-400);
 }
 
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 6px;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 160ms ease, border-color 160ms ease;
+.leaf-status-sep {
+  flex-shrink: 0;
+  color: var(--n-400);
 }
 
-.btn-primary {
-  background: var(--accent-primary, #d6923e);
-  border: 1px solid #b8782c;
-  color: #241a12;
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: #c8852f;
-}
-
-.btn-secondary {
-  background: #fbf5ec;
-  border: 1px solid #c3b096;
-  color: #33271c;
-}
-
-.btn-secondary:hover:not(:disabled) {
-  background: #fffaf2;
-}
-
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.btn-note {
-  font-size: 10.5px;
+.leaf-status-hint {
   font-weight: 400;
-  color: #7a6a56;
-}
-
-.seed-count {
-  font-size: 11px;
-  font-weight: 400;
-  color: #6b5c49;
-  font-variant-numeric: tabular-nums;
-}
-
-.farm-growth {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 12px 0 0;
-  font-size: 11.5px;
-  color: #5a4b3b;
-}
-
-.growth-label {
-  letter-spacing: 0.04em;
-}
-
-.growth-track {
-  flex: 1;
-  height: 4px;
-  background: #e4d7c2;
-  border-radius: 2px;
+  line-height: 1.35;
+  color: var(--n-400);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.growth-track i {
-  display: block;
-  height: 100%;
-  background: var(--accent-secondary, #5d7f67);
+/* Band 3 — readout plate */
+.leaf-plate {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  min-height: 64px;
+  margin: 0 16px 12px;
+  padding: 12px 14px 12px 16px;
+  background: var(--n-600);
+  border-left: 3px solid var(--accent-secondary);
+  border-radius: 4px;
 }
 
-.growth-value {
+.leaf-figure {
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
+  color: var(--n-50);
 }
 
-.farm-foot {
+.leaf-figure-label {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--n-200);
+}
+
+/* Band 4 — list */
+.leaf-list {
+  flex: 1 1 auto;
+  max-height: 264px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--n-600);
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 16px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.row:not(:last-child) {
+  border-bottom: 1px solid var(--n-600);
+}
+
+.row:hover:not(.is-disabled) {
+  background: var(--n-600);
+}
+
+.row.is-selected {
+  background: var(--n-600);
+}
+
+.row.is-selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--accent-primary);
+}
+
+.row-main {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px 16px 14px;
+  gap: 2px;
+  min-width: 0;
 }
 
-.farm-hint {
-  margin: 0;
-  font-size: 12.5px;
-  color: rgba(246, 238, 226, 0.88);
+.row-name {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--n-50);
 }
 
-.farm-tools {
+.row-detail {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--n-400);
+}
+
+/* The selected and hovered rows sit on Surface 2, where muted text fails. */
+.row:hover:not(.is-disabled) .row-detail,
+.row.is-selected .row-detail,
+.row:hover:not(.is-disabled) .row-figure,
+.row.is-selected .row-figure {
+  color: var(--n-200);
+}
+
+.row-figure {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--n-200);
+}
+
+.row.is-dry:not(.is-selected):not(:hover) .row-figure {
+  color: var(--gk-status-warning, #d08a5a);
+}
+
+.row.is-disabled {
+  cursor: default;
+}
+
+.row.is-disabled .row-name {
+  color: var(--n-400);
+  font-weight: 400;
+}
+
+.row.is-disabled .row-figure {
+  color: var(--n-400);
+}
+
+/* Footer action bar */
+.leaf-foot {
   display: flex;
-  gap: 12px;
-  font-size: 11px;
-  color: rgba(246, 238, 226, 0.52);
+  gap: 8px;
+  flex-shrink: 0;
+  min-height: 48px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--n-600);
 }
 
-.tool.on {
-  color: #a8c4b0;
+.btn-primary,
+.btn-quiet {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1), border-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.farm-close:focus-visible,
-.bed:focus-visible,
-.btn:focus-visible {
-  outline: 2px solid var(--accent-primary, #d6923e);
+.btn-primary {
+  background: var(--parchment);
+  border: 0;
+  border-bottom: 2px solid var(--gk-hem, #d9a441);
+  color: var(--ink);
+}
+
+.btn-primary:hover:not(.is-disabled) {
+  background: var(--n-100);
+}
+
+.btn-primary.is-disabled {
+  background: var(--n-600);
+  border-bottom-color: transparent;
+  color: var(--n-200);
+  cursor: default;
+}
+
+.btn-quiet {
+  background: transparent;
+  border: 1px solid var(--parchment-border);
+  color: var(--n-50);
+}
+
+.btn-quiet:hover {
+  border-color: var(--n-200);
+}
+
+/* The kasavu hem's 1px laterite rule, directly above the 2px brass hem. */
+.leaf-hem {
+  height: 1px;
+  background: var(--gk-hem-under, #a9543c);
+}
+
+.leaf-close:focus-visible,
+.row:focus-visible,
+.btn-primary:focus-visible,
+.btn-quiet:focus-visible {
+  outline: 2px solid var(--gk-focus, #d9a441);
   outline-offset: 2px;
 }
 
-@media (max-width: 768px) {
-  .farm-panel {
+@media (max-width: 640px) {
+  .leaf {
     left: 12px;
     bottom: 12px;
-    width: min(440px, calc(100vw - 24px));
-  }
-  .bed {
-    min-height: 72px;
-    padding: 8px;
+    width: min(400px, calc(100vw - 24px));
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .farm-close,
-  .bed,
-  .btn {
-    transition: none;
+  .leaf-close,
+  .row,
+  .btn-primary,
+  .btn-quiet {
+    transition-duration: 1ms;
   }
 }
 </style>
