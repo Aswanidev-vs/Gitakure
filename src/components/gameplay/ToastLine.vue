@@ -2,8 +2,8 @@
 import { computed } from 'vue';
 import type { ToastState } from '@/types/gameplay';
 
-// One short message at a time, sliding in above the interaction prompt.
-// The game owns the lifetime (3.4 s); this component is purely presentational.
+// One short message at a time, above the interaction prompt. The game owns the
+// lifetime (3.4 s); this component is purely presentational.
 
 const props = defineProps<{ toast: ToastState | null }>();
 
@@ -28,7 +28,7 @@ const toneClass = computed(() => {
       role="status"
       aria-live="polite"
     >
-      <span class="toast-rule" aria-hidden="true"></span>
+      <span class="toast-thread" aria-hidden="true"></span>
       <span class="toast-text">{{ toast.text }}</span>
     </div>
   </Transition>
@@ -38,63 +38,60 @@ const toneClass = computed(() => {
 .toast {
   position: absolute;
   left: 50%;
-  bottom: 92px;
+  bottom: 96px;
   transform: translateX(-50%);
   display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: min(420px, calc(100vw - 32px));
-  padding: 10px 16px 10px 12px;
-  border-radius: 6px;
-  border: 1px solid rgba(223, 207, 184, 0.28);
-  background: rgba(28, 22, 17, 0.92);
-  color: #f6eee2;
-  font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
+  align-items: stretch;
+  gap: 12px;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 10px 14px 10px 12px;
+  border: 1px solid var(--parchment-border);
+  border-radius: 4px;
+  background: var(--n-800);
+  color: var(--n-50);
+  font-family: var(--font-body);
   font-size: 13px;
-  line-height: 1.35;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  font-weight: 400;
+  line-height: 1.4;
   z-index: 58;
   pointer-events: none;
 }
 
-.toast-rule {
-  width: 3px;
-  align-self: stretch;
+/* The status colour rides a 2px thread; the sentence carries the meaning. */
+.toast-thread {
+  width: 2px;
+  flex: none;
   border-radius: 2px;
-  background: #8fb3a0;
+  background: var(--gk-status-info);
 }
 
-.tone-success .toast-rule {
-  background: #6f9a6a;
+.tone-success .toast-thread {
+  background: var(--gk-status-success);
 }
 
-.tone-warn .toast-rule {
-  background: #b75e4b;
+.tone-warn .toast-thread {
+  background: var(--gk-status-warning);
 }
 
-.tone-info .toast-rule {
-  background: #d6923e;
+.tone-info .toast-thread {
+  background: var(--gk-status-info);
 }
 
 .toast-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   text-wrap: pretty;
 }
 
 .toast-enter-active,
 .toast-leave-active {
-  transition: opacity 180ms ease, transform 180ms ease;
+  transition: opacity var(--gk-motion-enter) var(--gk-ease);
 }
 
 .toast-enter-from,
 .toast-leave-to {
   opacity: 0;
-  transform: translate(-50%, 6px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .toast-enter-active,
-  .toast-leave-active {
-    transition: none;
-  }
 }
 </style>

@@ -6,7 +6,7 @@ const props = defineProps<{ hasSave: boolean; busy?: boolean }>();
 const emit = defineEmits<{ continue: []; newJourney: []; settings: []; github: [] }>();
 
 const saveStatus = computed(() =>
-  props.busy ? 'Preparing the valley…' : props.hasSave ? 'Save found on this device' : 'No saved journey yet',
+  props.busy ? 'Preparing the valley…' : props.hasSave ? 'Save found on this device' : 'No save on this device yet',
 );
 
 const showGithub = ref(false);
@@ -15,367 +15,348 @@ const showAbout = ref(false);
 
 <template>
   <div class="main-menu-overlay">
-    <!-- Left Navigation & Title Panel -->
-    <div class="menu-sidebar">
-      <!-- Brand Header -->
+    <!-- The indigo field: one opaque leaf of cloth, hemmed on the seam where
+         the world begins. -->
+    <div class="menu-field">
       <div class="brand-block">
-        <svg class="brand-symbol" viewBox="0 0 176 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <svg class="brand-mark" viewBox="0 0 176 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <!-- low sun -->
-          <circle cx="126" cy="22" r="11" fill="#f0b85c"/>
-          <!-- drifting cloud -->
-          <path d="M146 30 Q150 22 158 25 Q163 18 170 24 Q176 24 175 31 Z" fill="#f7eee2" opacity="0.92"/>
-          <!-- mountain range -->
-          <path d="M6 52 L40 18 L64 40 L88 20 L116 52 Z" fill="#5d7f67" opacity="0.55"/>
-          <path d="M40 18 L47 27 L56 24" stroke="#f7eee2" stroke-width="2" stroke-linecap="round"/>
-          <path d="M6 52 L40 18 L64 40 L88 20 L116 52" stroke="#f7eee2" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-          <!-- foreground hill -->
-          <path d="M0 53 Q28 44 54 52 Q82 44 110 52 Q140 44 176 52" stroke="#f7eee2" stroke-width="2.2" stroke-linecap="round" opacity="0.9"/>
+          <circle class="mark-sun" cx="126" cy="22" r="11" />
+          <!-- ridge -->
+          <path class="mark-ridge" d="M6 52 L40 18 L64 40 L88 20 L116 52 Z" />
+          <!-- line work -->
+          <g class="mark-line">
+            <path d="M40 18 L47 27 L56 24" />
+            <path d="M6 52 L40 18 L64 40 L88 20 L116 52" />
+            <path d="M0 53 Q28 44 54 52 Q82 44 110 52 Q140 44 176 52" />
+          </g>
         </svg>
 
-        <h1 class="game-title">Gitakure</h1>
-        <p class="game-tagline">A life away, shaped by your journey</p>
+        <h1 class="wordmark">Gitakure</h1>
+        <p class="tagline">A quiet countryside. Wander, or don't.</p>
       </div>
 
-      <!-- Field-note menu index -->
       <nav class="menu-nav" aria-label="Main menu">
         <button
           v-if="hasSave"
-          class="menu-pill active-pill"
+          class="menu-row is-current"
           type="button"
           :disabled="busy"
+          aria-current="true"
           @click="emit('continue')"
         >
-          <span class="menu-marker" aria-hidden="true"></span>
-          <span class="pill-label">Continue</span>
+          Continue
         </button>
 
         <button
-          :class="['menu-pill', { 'active-pill': !hasSave }]"
+          :class="['menu-row', { 'is-current': !hasSave }]"
           type="button"
           :disabled="busy"
+          :aria-current="!hasSave ? 'true' : undefined"
           @click="emit('newJourney')"
         >
-          <span class="menu-marker" aria-hidden="true"></span>
-          <span class="pill-label">Begin</span>
+          Begin
         </button>
 
-        <button class="menu-pill" type="button" @click="emit('settings')">
-          <span class="menu-marker" aria-hidden="true"></span>
-          <span class="pill-label">Settings</span>
+        <button class="menu-row" type="button" @click="emit('settings')">
+          Settings
         </button>
 
-        <button class="menu-pill" type="button" @click="showGithub = true">
-          <span class="menu-marker" aria-hidden="true"></span>
-          <span class="pill-label">Winter Memories</span>
+        <button class="menu-row" type="button" @click="showGithub = true">
+          Winter memories
         </button>
 
-        <button class="menu-pill" type="button" @click="showAbout = true">
-          <span class="menu-marker" aria-hidden="true"></span>
-          <span class="pill-label">About</span>
+        <button class="menu-row" type="button" @click="showAbout = true">
+          About
         </button>
       </nav>
 
-      <!-- Version & Hints -->
       <div class="menu-footer">
         <span class="version-label">v3.0.0</span>
         <span class="save-status">{{ saveStatus }}</span>
       </div>
     </div>
 
-    <!-- Modals -->
     <GithubModal :open="showGithub" @close="showGithub = false" @connected="emit('github')" />
 
-    <div v-if="showAbout" class="modal-backdrop" @click.self="showAbout = false">
-      <div class="parchment-modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
-        <h2 id="about-title" class="modal-title">About Gitakure</h2>
+    <div v-if="showAbout" class="about-backdrop" @click.self="showAbout = false">
+      <div class="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
+        <header class="modal-header">
+          <h2 id="about-title" class="modal-title">About Gitakure</h2>
+          <button class="modal-close" type="button" @click="showAbout = false">Close</button>
+        </header>
         <p class="modal-body">
-          A peaceful countryside world blending Japanese and Kerala aesthetics. Step away from busy digital life: wander the village, sit on the bench, watch the river ripple in the sunset, or spend quiet time with your companion cat.
+          A quiet countryside blending Japanese and Kerala aesthetics. Step away from a busy screen for a while:
+          wander the village, sit on the bench, watch the river in the evening, or spend an hour with your companion cat.
         </p>
         <p class="modal-body">
-          Built programmatically with Three.js, Vue 3, Pinia and Dexie. No heavy external engines needed. Nature models by Quaternius (CC0).
+          Built programmatically with Three.js, Vue 3, Pinia and Dexie. Nature models by Quaternius (CC0).
         </p>
-        <div class="modal-actions">
-          <button class="close-btn" type="button" @click="showAbout = false">Close</button>
-        </div>
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-
 .main-menu-overlay {
   position: fixed;
   inset: 0;
   z-index: 100;
   display: flex;
-  pointer-events: none; /* Allows click-through to 3D canvas where needed */
+  pointer-events: none; /* the world stays clickable to the right of the field */
   user-select: none;
-  font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
-  color: #faf3e4;
+  font-family: var(--font-body);
+  color: var(--n-50);
 }
 
-/* Left Sidebar framing — warm field-note scrim over the live sunset */
-.menu-sidebar {
+/* 420px of opaque indigo; the seam carries the only gold on screen. */
+.menu-field {
+  position: relative;
   pointer-events: auto;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  width: 100%;
-  max-width: 460px;
+  width: 420px;
+  max-width: 100%;
   height: 100%;
-  padding: 40px 48px;
-  background: linear-gradient(90deg, rgba(28, 22, 19, 0.82) 0%, rgba(38, 28, 22, 0.58) 55%, rgba(38, 28, 22, 0) 100%);
-  animation: fadeIn 0.8s ease-out;
+  padding: 40px 32px 24px;
+  background: var(--n-950);
+  border-right: 1px solid var(--parchment-border);
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateX(-16px); }
-  to { opacity: 1; transform: translateX(0); }
+/* Vertical kasavu hem down the seam: 2px brass over 1px laterite. */
+.menu-field::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--gk-hem);
 }
 
-/* Brand Section */
+.menu-field::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 2px;
+  bottom: 0;
+  width: 1px;
+  background: var(--gk-hem-under);
+}
+
+/* Brand */
 .brand-block {
-  margin-bottom: 24px;
+  margin-bottom: 32px;
 }
 
-.brand-symbol {
+.brand-mark {
   width: 140px;
   height: 52px;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.4));
-  margin-bottom: 4px;
+  margin-bottom: 8px;
 }
 
-.game-title {
-  font-family: Georgia, 'Shippori Mincho', serif;
-  /* DESIGN.md §3b caps the desktop title at 48px. */
-  font-size: clamp(38px, 4vw, 48px);
+.mark-sun {
+  fill: #d9a441;
+}
+
+.mark-ridge {
+  fill: #a9543c;
+}
+
+.mark-line {
+  fill: none;
+  stroke: #ede7d6;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wordmark {
+  margin: 8px 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(36px, 3.6vw, 44px);
   font-weight: 600;
-  color: #fbf3e3;
-  line-height: 1;
-  margin: 4px 0 0;
-  text-shadow: 0 3px 16px rgba(20, 12, 8, 0.55);
-  letter-spacing: 0.5px;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
+  color: var(--n-50);
 }
 
-.game-tagline {
-  font-family: Georgia, 'Shippori Mincho', serif;
-  font-size: 17px;
-  font-style: italic;
-  color: #f0dcc2;
-  margin: 10px 0 0;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+.tagline {
+  margin: 12px 0 0;
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--n-200);
 }
 
-/* Navigation Index */
+/* Menu rows, not pills */
 .menu-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-top: auto;
-  margin-bottom: auto;
+  gap: 2px;
+  margin: auto 0;
   padding: 16px 0;
-  max-width: 300px;
 }
 
-/* Field-note menu row */
-.menu-pill {
+.menu-row {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
   width: 100%;
   min-height: 44px;
-  padding: 10px 16px;
-  border-radius: 8px;
+  padding: 10px 14px;
   border: none;
+  border-radius: 4px;
   background: transparent;
-  color: #efe2ce;
-  font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
-  font-size: 15px;
+  color: var(--n-50);
+  font-family: var(--font-body);
+  font-size: 16px;
   font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
+  line-height: 1.3;
   text-align: left;
+  cursor: pointer;
+  transition: background-color var(--gk-motion-state) var(--gk-ease);
 }
 
-.menu-pill:hover {
-  background: rgba(255, 246, 226, 0.1);
-  transform: translateX(4px);
+.menu-row:hover {
+  background: var(--n-600);
 }
 
-.menu-pill:focus-visible {
-  outline: 2px solid #d6923e;
-  outline-offset: 2px;
-  background: rgba(255, 246, 226, 0.14);
+.menu-row.is-current {
+  background: var(--n-600);
 }
 
-.menu-pill:disabled {
-  opacity: 0.45;
-  cursor: wait;
-  transform: none;
-}
-
-.menu-pill:disabled:hover {
-  background: transparent;
-}
-
-.menu-pill.active-pill:disabled:hover {
-  background: rgba(214, 146, 62, 0.94);
-}
-
-.menu-marker {
-  width: 8px;
-  height: 8px;
-  flex-shrink: 0;
-  border: 1.5px solid rgba(239, 226, 206, 0.7);
-  border-radius: 50%;
-}
-
-/* Amber brush-stroke selection */
-.menu-pill.active-pill {
-  background: rgba(214, 146, 62, 0.94);
-  color: #2b1d12;
-  font-weight: 600;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
-}
-
-.menu-pill.active-pill::before {
+.menu-row.is-current::before {
   content: '';
   position: absolute;
-  left: -12px;
-  top: 50%;
-  width: 4px;
-  height: 22px;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
   border-radius: 2px;
-  background: #f0b85c;
-  transform: translateY(-50%);
+  background: var(--gk-hem);
 }
 
-.menu-pill.active-pill .menu-marker {
-  border-color: #3a2717;
-  background: #3a2717;
+.menu-row:disabled {
+  color: var(--n-400);
+  cursor: wait;
+  background: transparent;
 }
 
-.menu-pill.active-pill:hover {
-  background: rgba(227, 160, 74, 0.98);
-  transform: translateX(4px);
+.menu-row.is-current:disabled {
+  background: var(--n-600);
+  color: var(--n-200);
 }
 
-.pill-label {
-  flex-grow: 1;
-}
-
-/* Footer Version */
 .menu-footer {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid rgba(247, 238, 226, 0.18);
   display: flex;
   align-items: baseline;
   gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--n-600);
+}
+
+.version-label,
+.save-status {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--n-400);
 }
 
 .version-label {
-  font-size: 12px;
-  color: rgba(247, 238, 226, 0.72);
-  font-weight: 500;
-  letter-spacing: 0.4px;
+  font-variant-numeric: tabular-nums;
 }
 
-.save-status {
-  font-size: 12px;
-  color: rgba(247, 238, 226, 0.72);
-}
-
-@media (max-width: 640px) {
-  .menu-sidebar {
-    max-width: 100%;
-    padding: 24px 20px;
-    background: linear-gradient(180deg, rgba(28, 22, 19, 0.82) 0%, rgba(38, 28, 22, 0.45) 55%, rgba(38, 28, 22, 0.08) 100%);
-  }
-
-  .brand-symbol {
-    width: 112px;
-    height: 42px;
-  }
-
-  .menu-nav {
-    max-width: 100%;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .menu-sidebar {
-    animation: none;
-  }
-
-  .menu-pill {
-    transition: none;
-  }
-
-  .menu-pill:hover {
-    transform: none;
-  }
-}
-
-/* About Modal (Parchment Paper Aesthetic) */
-.modal-backdrop {
+/* About modal */
+.about-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(10, 16, 14, 0.75);
-  backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 16px;
   z-index: 500;
   pointer-events: auto;
+  background: rgba(15, 26, 32, 0.78);
 }
 
-.parchment-modal {
-  width: min(480px, 90vw);
-  background: #f4ece1;
-  color: #27201a;
-  border: 2px solid #dfcfb8;
-  border-radius: 18px;
-  padding: 32px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+.about-modal {
+  width: min(560px, 94vw);
+  padding: 20px 24px 24px;
+  border: 1px solid var(--parchment-border);
+  border-radius: 12px;
+  background: var(--n-800);
+  color: var(--n-50);
+  box-shadow: var(--gk-shadow);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--n-600);
 }
 
 .modal-title {
-  font-family: Georgia, 'Shippori Mincho', serif;
-  font-size: 28px;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 24px;
   font-weight: 600;
-  margin: 0 0 14px;
-  color: #1c1612;
+  line-height: 1.2;
+  color: var(--n-50);
+}
+
+.modal-close {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--n-200);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: border-color var(--gk-motion-state) var(--gk-ease), color var(--gk-motion-state) var(--gk-ease);
+}
+
+.modal-close:hover {
+  border-color: var(--parchment-border);
+  color: var(--n-50);
 }
 
 .modal-body {
-  font-size: 15px;
-  line-height: 1.6;
-  margin-bottom: 14px;
-  color: #382e26;
+  margin: 16px 0 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--n-200);
+  max-width: 68ch;
 }
 
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 24px;
-}
+@media (max-width: 640px) {
+  .menu-field {
+    width: 100%;
+    padding: 32px 20px 20px;
+    border-right: none;
+    border-bottom: 1px solid var(--parchment-border);
+  }
 
-.close-btn {
-  padding: 10px 22px;
-  background: #3a4e44;
-  color: #f7eee2;
-  border: none;
-  border-radius: 9999px;
-  font-size: 14.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.2s;
-}
+  .menu-field::after,
+  .menu-field::before {
+    display: none;
+  }
 
-.close-btn:hover {
-  background: #283730;
+  .brand-mark {
+    width: 112px;
+    height: 42px;
+  }
 }
 </style>

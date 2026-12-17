@@ -63,116 +63,86 @@ function apply() {
 
 <template>
   <div v-if="open" class="settings-backdrop" @click.self="emit('close')">
-    <div class="parchment-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
-      <!-- Header -->
-      <div class="settings-header">
-        <div class="header-left">
-          <svg class="header-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
-            <circle cx="12" cy="12" r="3"/>
-          </svg>
-          <h2 class="header-title">Settings</h2>
-        </div>
-        <button class="close-x-btn" type="button" aria-label="Close" @click="emit('close')">✕</button>
-      </div>
+    <div class="settings-leaf" role="dialog" aria-modal="true" aria-label="Settings">
+      <header class="settings-header">
+        <h2 class="settings-title">Settings</h2>
+        <button class="text-close" type="button" @click="emit('close')">Close</button>
+      </header>
 
-      <!-- Main Layout -->
       <div class="settings-body">
-        <!-- Sidebar Navigation -->
-        <nav class="settings-sidebar" aria-label="Settings categories">
+        <nav class="settings-rail" aria-label="Settings categories">
           <button
-            :class="['sidebar-item', { active: activeTab === 'graphics' }]"
+            :class="['rail-row', { 'is-active': activeTab === 'graphics' }]"
             type="button"
+            :aria-current="activeTab === 'graphics' ? 'true' : undefined"
             @click="activeTab = 'graphics'"
           >
-            <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect width="20" height="14" x="2" y="3" rx="2"/>
-              <line x1="8" x2="16" y1="21" y2="21"/>
-              <line x1="12" x2="12" y1="17" y2="21"/>
-            </svg>
-            <span>Graphics</span>
+            Graphics
           </button>
 
           <button
-            :class="['sidebar-item', { active: activeTab === 'audio' }]"
+            :class="['rail-row', { 'is-active': activeTab === 'audio' }]"
             type="button"
+            :aria-current="activeTab === 'audio' ? 'true' : undefined"
             @click="activeTab = 'audio'"
           >
-            <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
-              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
-            </svg>
-            <span>Audio</span>
+            Audio
           </button>
 
           <button
-            :class="['sidebar-item', { active: activeTab === 'controls' }]"
+            :class="['rail-row', { 'is-active': activeTab === 'controls' }]"
             type="button"
+            :aria-current="activeTab === 'controls' ? 'true' : undefined"
             @click="activeTab = 'controls'"
           >
-            <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="6" x2="10" y1="12" y2="12"/>
-              <line x1="8" x2="8" y1="10" y2="14"/>
-              <line x1="15" x2="15.01" y1="13" y2="13"/>
-              <line x1="18" x2="18.01" y1="11" y2="11"/>
-              <rect width="20" height="12" x="2" y="6" rx="6"/>
-            </svg>
-            <span>Controls</span>
+            Controls
           </button>
 
           <button
-            :class="['sidebar-item', { active: activeTab === 'accessibility' }]"
+            :class="['rail-row', { 'is-active': activeTab === 'accessibility' }]"
             type="button"
+            :aria-current="activeTab === 'accessibility' ? 'true' : undefined"
             @click="activeTab = 'accessibility'"
           >
-            <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="4" r="1"/>
-              <path d="m18 19 1-7-6 1"/>
-              <path d="m5 8 3-3 5.5 3-2.36 3.5"/>
-              <path d="M4.24 14.5a5 5 0 0 0 6.88 6"/>
-              <path d="M13.76 17.5a5 5 0 0 0-4-7.6"/>
-            </svg>
-            <span>Gameplay</span>
+            Gameplay
           </button>
 
           <button
-            :class="['sidebar-item', { active: activeTab === 'github' }]"
+            :class="['rail-row', { 'is-active': activeTab === 'github' }]"
             type="button"
+            :aria-current="activeTab === 'github' ? 'true' : undefined"
             @click="activeTab = 'github'"
           >
-            <svg class="tab-icon" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/>
-            </svg>
-            <span>GitHub</span>
+            GitHub
           </button>
         </nav>
 
-        <!-- Right Content Section -->
-        <div class="settings-content">
-          <!-- 1. Graphics (Matches Image 3 & 10) -->
-          <div v-if="activeTab === 'graphics'" class="settings-panel">
-            <!-- Graphics Quality -->
-            <div class="form-row">
-              <span class="row-label">Graphics Quality</span>
-              <div class="pill-group">
+        <!-- The right column holds controls, not cards. -->
+        <div class="settings-panel">
+          <template v-if="activeTab === 'graphics'">
+            <div class="control-row">
+              <span class="row-label">Graphics quality</span>
+              <div class="choices" role="group" aria-label="Graphics quality">
                 <button
-                  :class="['option-pill', { active: draft.graphics.quality === 'low' }]"
+                  :class="['choice', { 'is-active': draft.graphics.quality === 'low' }]"
                   type="button"
+                  :aria-pressed="draft.graphics.quality === 'low'"
                   @click="setQuality('low')"
                 >
                   Low
                 </button>
                 <button
-                  :class="['option-pill', { active: draft.graphics.quality === 'medium' }]"
+                  :class="['choice', { 'is-active': draft.graphics.quality === 'medium' }]"
                   type="button"
+                  :aria-pressed="draft.graphics.quality === 'medium'"
                   @click="setQuality('medium')"
                 >
                   Medium
                 </button>
                 <button
-                  :class="['option-pill', { active: draft.graphics.quality === 'high' }]"
+                  :class="['choice', { 'is-active': draft.graphics.quality === 'high' }]"
                   type="button"
+                  :aria-pressed="draft.graphics.quality === 'high'"
                   @click="setQuality('high')"
                 >
                   High
@@ -180,99 +150,126 @@ function apply() {
               </div>
             </div>
 
-            <!-- Character Model Archetype (Image 2) -->
-            <div class="form-row">
-              <span class="row-label">Character Model</span>
-              <div class="pill-group">
+            <div class="control-row">
+              <span class="row-label">Character model</span>
+              <div class="choices" role="group" aria-label="Character model">
                 <button
-                  :class="['option-pill', { active: selectedCharacterModel === 'female' }]"
+                  :class="['choice', { 'is-active': selectedCharacterModel === 'female' }]"
                   type="button"
+                  :aria-pressed="selectedCharacterModel === 'female'"
                   @click="setCharacter('female')"
                 >
-                  Female (Mika)
+                  Mika
                 </button>
                 <button
-                  :class="['option-pill', { active: selectedCharacterModel === 'male' }]"
+                  :class="['choice', { 'is-active': selectedCharacterModel === 'male' }]"
                   type="button"
+                  :aria-pressed="selectedCharacterModel === 'male'"
                   @click="setCharacter('male')"
                 >
-                  Male (Traveler)
+                  Traveler
                 </button>
               </div>
             </div>
 
-            <!-- Shadow Quality -->
-            <div class="form-row">
-              <span class="row-label">Shadow Quality</span>
-              <div class="pill-group">
+            <div class="control-row">
+              <span class="row-label">Shadow quality</span>
+              <div class="choices" role="group" aria-label="Shadow quality">
                 <button
-                  :class="['option-pill', { active: !draft.graphics.shadows }]"
+                  :class="['choice', { 'is-active': !draft.graphics.shadows }]"
                   type="button"
+                  :aria-pressed="!draft.graphics.shadows"
                   @click="draft.graphics.shadows = false"
                 >
                   Off
                 </button>
                 <button
-                  :class="['option-pill', { active: draft.graphics.shadows }]"
+                  :class="['choice', { 'is-active': draft.graphics.shadows }]"
                   type="button"
+                  :aria-pressed="draft.graphics.shadows"
                   @click="draft.graphics.shadows = true"
                 >
                   High
                 </button>
               </div>
             </div>
-          </div>
+          </template>
 
-          <!-- 2. Audio -->
-          <div v-else-if="activeTab === 'audio'" class="settings-panel">
-            <div class="form-row">
-              <span class="row-label">Master Volume</span>
+          <template v-else-if="activeTab === 'audio'">
+            <div class="control-row">
+              <span class="row-label">Master volume</span>
               <div class="slider-wrap">
-                <input v-model.number="draft.audio.master" type="range" min="0" max="1" step="0.05" class="custom-slider" />
+                <input
+                  v-model.number="draft.audio.master"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  class="thread-slider"
+                  aria-label="Master volume"
+                />
                 <span class="slider-val">{{ Math.round(draft.audio.master * 100) }}%</span>
               </div>
             </div>
 
-            <div class="form-row">
-              <span class="row-label">Ambience (Wind &amp; River)</span>
+            <div class="control-row">
+              <span class="row-label">Ambience (wind and river)</span>
               <div class="slider-wrap">
-                <input v-model.number="draft.audio.ambience" type="range" min="0" max="1" step="0.05" class="custom-slider" />
+                <input
+                  v-model.number="draft.audio.ambience"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  class="thread-slider"
+                  aria-label="Ambience"
+                />
                 <span class="slider-val">{{ Math.round(draft.audio.ambience * 100) }}%</span>
               </div>
             </div>
 
-            <div class="form-row">
-              <span class="row-label">Sound Effects (Steps &amp; Fire)</span>
+            <div class="control-row">
+              <span class="row-label">Sound effects (steps and fire)</span>
               <div class="slider-wrap">
-                <input v-model.number="draft.audio.sfx" type="range" min="0" max="1" step="0.05" class="custom-slider" />
+                <input
+                  v-model.number="draft.audio.sfx"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  class="thread-slider"
+                  aria-label="Sound effects"
+                />
                 <span class="slider-val">{{ Math.round(draft.audio.sfx * 100) }}%</span>
               </div>
             </div>
 
-            <div class="form-row">
+            <div class="control-row">
               <span class="row-label">Music</span>
-              <label class="toggle-switch">
-                <input v-model="draft.audio.music" type="checkbox" />
-                <span class="switch-slider"></span>
+              <label class="switch">
+                <input v-model="draft.audio.music" type="checkbox" aria-label="Music" />
+                <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+                <span class="switch-word">{{ draft.audio.music ? 'On' : 'Off' }}</span>
               </label>
             </div>
-          </div>
+          </template>
 
-          <!-- 3. Controls -->
-          <div v-else-if="activeTab === 'controls'" class="settings-panel">
-            <div class="form-row">
-              <span class="row-label">Camera Perspective</span>
-              <div class="pill-group">
+          <template v-else-if="activeTab === 'controls'">
+            <div class="control-row">
+              <span class="row-label">Camera perspective</span>
+              <div class="choices" role="group" aria-label="Camera perspective">
                 <button
-                  :class="['option-pill', { active: draft.camera.mode === 'thirdPerson' }]"
+                  :class="['choice', { 'is-active': draft.camera.mode === 'thirdPerson' }]"
                   type="button"
+                  :aria-pressed="draft.camera.mode === 'thirdPerson'"
                   @click="draft.camera.mode = 'thirdPerson'"
                 >
                   Third-person
                 </button>
                 <button
-                  :class="['option-pill', { active: draft.camera.mode === 'firstPerson' }]"
+                  :class="['choice', { 'is-active': draft.camera.mode === 'firstPerson' }]"
                   type="button"
+                  :aria-pressed="draft.camera.mode === 'firstPerson'"
                   @click="draft.camera.mode = 'firstPerson'"
                 >
                   First-person
@@ -280,92 +277,110 @@ function apply() {
               </div>
             </div>
 
-            <div class="form-row">
-              <span class="row-label">Camera Distance</span>
+            <div class="control-row">
+              <span class="row-label">Camera distance</span>
               <div class="slider-wrap">
-                <input v-model.number="draft.camera.followDistance" type="range" min="3" max="14" step="0.5" class="custom-slider" />
-                <span class="slider-val">{{ draft.camera.followDistance }}m</span>
+                <input
+                  v-model.number="draft.camera.followDistance"
+                  type="range"
+                  min="3"
+                  max="14"
+                  step="0.5"
+                  class="thread-slider"
+                  aria-label="Camera distance"
+                />
+                <span class="slider-val">{{ draft.camera.followDistance }} m</span>
               </div>
             </div>
 
-            <div class="form-row">
-              <span class="row-label">Field of View</span>
+            <div class="control-row">
+              <span class="row-label">Field of view</span>
               <div class="slider-wrap">
-                <input v-model.number="draft.camera.fov" type="range" min="40" max="70" step="1" class="custom-slider" />
+                <input
+                  v-model.number="draft.camera.fov"
+                  type="range"
+                  min="40"
+                  max="70"
+                  step="1"
+                  class="thread-slider"
+                  aria-label="Field of view"
+                />
                 <span class="slider-val">{{ draft.camera.fov }}°</span>
               </div>
             </div>
 
-            <div class="controls-guide">
-              <h4 class="guide-title">Keyboard Shortcuts</h4>
+            <section class="guide" aria-label="Keyboard shortcuts">
+              <h3 class="guide-title">Keyboard shortcuts</h3>
               <ul class="guide-list">
-                <li><kbd>W A S D</kbd> Move (<kbd>Shift</kbd> to run)</li>
+                <li><kbd>W A S D</kbd> Walk, <kbd>Shift</kbd> to run</li>
                 <li><kbd>Space</kbd> Jump</li>
-                <li><kbd>E</kbd> / <kbd>F</kbd> Interact, talk, sit</li>
+                <li><kbd>E</kbd> or <kbd>F</kbd> Interact, talk, sit</li>
                 <li><kbd>G</kbd> Give a gift to a villager</li>
-                <li><kbd>Tab</kbd> / <kbd>I</kbd> Open Bag</li>
-                <li><kbd>J</kbd> Field Notes</li>
-                <li><kbd>M</kbd> Valley Map</li>
+                <li><kbd>Tab</kbd> or <kbd>I</kbd> Open the bag</li>
+                <li><kbd>J</kbd> Field notes</li>
+                <li><kbd>M</kbd> Valley map</li>
                 <li><kbd>V</kbd> Switch camera view</li>
-                <li><kbd>P</kbd> Pause game</li>
-                <li><kbd>Esc</kbd> Open Settings</li>
-                <li><kbd>Mouse</kbd> Drag to look around (up/down/360)</li>
-                <li><kbd>Touch</kbd> On-screen stick & action buttons</li>
+                <li><kbd>P</kbd> Pause</li>
+                <li><kbd>Esc</kbd> Open settings</li>
+                <li><kbd>Mouse</kbd> Drag to look around</li>
+                <li><kbd>Touch</kbd> On-screen stick and actions</li>
               </ul>
-            </div>
-          </div>
+            </section>
+          </template>
 
-          <!-- 4. Accessibility -->
-          <div v-else-if="activeTab === 'accessibility'" class="settings-panel">
-            <div class="form-row">
-              <span class="row-label">Reduced Motion</span>
-              <label class="toggle-switch">
-                <input v-model="draft.reducedMotion" type="checkbox" />
-                <span class="switch-slider"></span>
+          <template v-else-if="activeTab === 'accessibility'">
+            <div class="control-row">
+              <span class="row-label">Reduced motion</span>
+              <label class="switch">
+                <input v-model="draft.reducedMotion" type="checkbox" aria-label="Reduced motion" />
+                <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+                <span class="switch-word">{{ draft.reducedMotion ? 'On' : 'Off' }}</span>
               </label>
             </div>
-            <div class="form-row">
-              <span class="row-label">Always Show Time of Day</span>
-              <label class="toggle-switch">
-                <input v-model="draft.showTime" type="checkbox" />
-                <span class="switch-slider"></span>
+            <div class="control-row">
+              <span class="row-label">Always show time of day</span>
+              <label class="switch">
+                <input v-model="draft.showTime" type="checkbox" aria-label="Always show time of day" />
+                <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+                <span class="switch-word">{{ draft.showTime ? 'On' : 'Off' }}</span>
               </label>
             </div>
-            <div class="form-row">
-              <span class="row-label">Show Weather</span>
-              <label class="toggle-switch">
-                <input v-model="draft.showWeather" type="checkbox" />
-                <span class="switch-slider"></span>
+            <div class="control-row">
+              <span class="row-label">Show weather</span>
+              <label class="switch">
+                <input v-model="draft.showWeather" type="checkbox" aria-label="Show weather" />
+                <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+                <span class="switch-word">{{ draft.showWeather ? 'On' : 'Off' }}</span>
               </label>
             </div>
-            <div class="form-row">
+            <div class="control-row">
               <span class="row-label">Show FPS counter</span>
-              <label class="toggle-switch">
-                <input v-model="draft.showFps" type="checkbox" />
-                <span class="switch-slider"></span>
+              <label class="switch">
+                <input v-model="draft.showFps" type="checkbox" aria-label="Show FPS counter" />
+                <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+                <span class="switch-word">{{ draft.showFps ? 'On' : 'Off' }}</span>
               </label>
             </div>
-          </div>
+          </template>
 
-          <!-- 5. GitHub -->
-          <div v-else class="settings-panel">
-            <h4 class="github-title">GitHub Memories Integration</h4>
-            <p class="github-note">
-              Gitakure honors your personal coding milestones without competition. Your commits and repositories subtly sprout quiet keepsakes, lanterns, and saplings around the village.
+          <template v-else>
+            <h3 class="section-title">GitHub keepsakes</h3>
+            <p class="section-body">
+              Gitakure reads your public GitHub history and lets quiet keepsakes appear around the village:
+              lanterns, saplings and small stone markers. Nothing here asks you to compete or to keep a streak.
             </p>
-            <p class="github-privacy">
-              ✦ Public data only. No tokens or private data stored on any server.
-            </p>
-          </div>
+            <p class="section-meta">Public data only. No token leaves this device.</p>
+          </template>
         </div>
       </div>
 
-      <!-- Footer Buttons (Matches Image 3 & 10) -->
-      <div class="settings-footer">
-        <button class="btn-reset" type="button" @click="emit('returnToMenu')">Return to menu</button>
-        <button class="btn-reset" type="button" @click="resetDefaults">Reset to Default</button>
-        <button class="btn-apply" type="button" @click="apply">Apply</button>
-      </div>
+      <footer class="settings-footer">
+        <button class="quiet-text" type="button" @click="emit('returnToMenu')">Return to menu</button>
+        <div class="footer-actions">
+          <button class="quiet-btn" type="button" @click="resetDefaults">Reset to defaults</button>
+          <button class="primary-btn" type="button" @click="apply">Apply</button>
+        </div>
+      </footer>
     </div>
   </div>
 </template>
@@ -374,375 +389,505 @@ function apply() {
 .settings-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 13, 11, 0.72);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 450;
   padding: 16px;
-  font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
+  z-index: 450;
+  background: rgba(15, 26, 32, 0.78);
+  font-family: var(--font-body);
   user-select: none;
 }
 
-.parchment-settings-modal {
+/* The Leaf at modal scale */
+.settings-leaf {
+  display: flex;
+  flex-direction: column;
   width: min(720px, 94vw);
-  background: #f6eee2;
-  border: 1px solid rgba(43, 33, 26, 0.32);
+  max-height: min(88vh, 720px);
+  border: 1px solid var(--parchment-border);
   border-radius: 12px;
-  padding: 24px 28px 24px;
-  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.48);
-  color: #2b231d;
-  animation: popIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  background: var(--n-800);
+  color: var(--n-50);
+  box-shadow: var(--gk-shadow);
+  animation: leaf-in var(--gk-motion-modal) var(--gk-ease);
 }
 
-@keyframes popIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+@keyframes leaf-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 .settings-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
-  border-bottom: 1px solid rgba(43, 33, 26, 0.18);
-  padding-bottom: 12px;
+  gap: 16px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--n-600);
 }
 
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.header-icon {
-  width: 22px;
-  height: 22px;
-  color: #48392d;
-}
-
-.header-title {
+.settings-title {
   margin: 0;
-  font-family: Georgia, 'Shippori Mincho', serif;
-  font-size: 26px;
+  font-family: var(--font-display);
+  font-size: 24px;
   font-weight: 600;
-  color: #2b221a;
-  line-height: 1.1;
+  line-height: 1.2;
+  color: var(--n-50);
 }
 
-.close-x-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin: -8px -8px 0 0;
+.text-close {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
   background: transparent;
-  border: none;
-  font-size: 18px;
-  color: #6a5747;
+  color: var(--n-200);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
   cursor: pointer;
-  border-radius: 8px;
-  transition: background-color 160ms ease, color 160ms ease;
+  transition: border-color var(--gk-motion-state) var(--gk-ease), color var(--gk-motion-state) var(--gk-ease);
 }
 
-.close-x-btn:hover {
-  background: rgba(43, 33, 26, 0.08);
-  color: #1a1410;
+.text-close:hover {
+  border-color: var(--parchment-border);
+  color: var(--n-50);
 }
 
-/* Body: Sidebar + Content */
 .settings-body {
   display: grid;
-  grid-template-columns: 188px 1fr;
-  gap: 24px;
-  min-height: 312px;
+  grid-template-columns: 176px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
 }
 
-.settings-sidebar {
+/* Left rail: section rows, the brass thread on the active one */
+.settings-rail {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  border-right: 1px solid rgba(43, 33, 26, 0.16);
-  padding-right: 14px;
+  padding: 8px;
+  border-right: 1px solid var(--n-600);
 }
 
-.sidebar-item {
+.rail-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
   min-height: 44px;
-  padding: 10px 12px;
+  padding: 0 12px;
   border: none;
-  border-radius: 8px;
+  border-radius: 4px;
   background: transparent;
-  color: #554435;
-  font-family: 'Zen Kaku Gothic New', system-ui, sans-serif;
+  color: var(--n-100);
+  font-family: var(--font-body);
   font-size: 14px;
   font-weight: 500;
-  cursor: pointer;
+  line-height: 1.3;
   text-align: left;
-  transition: background-color 160ms ease, color 160ms ease;
+  cursor: pointer;
+  transition: background-color var(--gk-motion-state) var(--gk-ease), color var(--gk-motion-state) var(--gk-ease);
 }
 
-.sidebar-item:hover {
-  background: #ece0ce;
+.rail-row:hover,
+.rail-row.is-active {
+  background: var(--n-600);
+  color: var(--n-50);
 }
 
-.sidebar-item.active {
-  background: #2b211a;
-  color: #f6eee2;
-  font-weight: 600;
-}
-
-.sidebar-item:focus-visible,
-.close-x-btn:focus-visible,
-.option-pill:focus-visible,
-.btn-reset:focus-visible,
-.btn-apply:focus-visible {
-  outline: 2px solid #d6923e;
-  outline-offset: 2px;
-}
-
-.tab-icon {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-}
-
-/* Right Content */
-.settings-content {
-  padding: 4px 4px;
+.rail-row.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--gk-hem);
 }
 
 .settings-panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 20px 16px;
 }
 
-.form-row {
+.control-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 40px;
+  min-height: 52px;
+  padding: 4px 0;
+}
+
+.control-row + .control-row {
+  border-top: 1px solid var(--n-600);
 }
 
 .row-label {
   font-size: 14px;
-  font-weight: 600;
-  color: #382c22;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--n-50);
 }
 
-/* Pill Selectors */
-.pill-group {
+/* Choice rows, not pill groups */
+.choices {
   display: flex;
   gap: 4px;
-  background: #ebdcc8;
-  padding: 4px;
-  border-radius: 8px;
-  border: 1px solid rgba(43, 33, 26, 0.16);
 }
 
-.option-pill {
-  min-height: 32px;
-  padding: 4px 12px;
-  border: none;
-  border-radius: 6px;
+.choice {
+  position: relative;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--parchment-border);
+  border-radius: 4px;
   background: transparent;
-  color: #5d4d3d;
-  font-size: 13px;
-  font-weight: 600;
+  color: var(--n-200);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
   cursor: pointer;
-  transition: background-color 160ms ease, color 160ms ease;
+  transition: background-color var(--gk-motion-state) var(--gk-ease), color var(--gk-motion-state) var(--gk-ease);
 }
 
-.option-pill:hover {
-  color: #271f18;
+.choice:hover {
+  background: var(--n-600);
+  color: var(--n-50);
 }
 
-.option-pill.active {
-  background: #fbf5ed;
-  color: #1f1812;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+.choice.is-active {
+  border-color: var(--n-600);
+  background: var(--n-600);
+  color: var(--n-50);
 }
 
-/* Custom Slider */
+.choice.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--gk-hem);
+}
+
+/* Slider: a 4px thread with a 14px brass knob inside a 2px indigo ring */
 .slider-wrap {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.custom-slider {
-  accent-color: #3f3126;
-  width: 140px;
+.thread-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 168px;
+  height: 24px;
+  margin: 0;
+  background: transparent;
+  accent-color: #d9a441;
   cursor: pointer;
+}
+
+.thread-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--n-600);
+}
+
+.thread-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 2px solid var(--n-800);
+  border-radius: 3px;
+  background: var(--accent-primary);
+}
+
+.thread-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--n-600);
+}
+
+.thread-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--n-800);
+  border-radius: 3px;
+  background: var(--accent-primary);
 }
 
 .slider-val {
+  min-width: 48px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: #4d3d30;
-  min-width: 40px;
+  line-height: 1.2;
+  color: var(--n-50);
   text-align: right;
 }
 
-/* Toggle Switch (Image 3 green toggle) */
-.toggle-switch {
+/* Switch: 44x24 track, a square knob, and the word beside it */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.switch-track {
   position: relative;
-  display: inline-block;
+  display: block;
   width: 44px;
   height: 24px;
+  border: 1px solid var(--parchment-border);
+  border-radius: 4px;
+  background: var(--n-600);
+  transition: border-color var(--gk-motion-state) var(--gk-ease);
 }
 
-.toggle-switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.switch-slider {
+.switch-knob {
   position: absolute;
-  cursor: pointer;
-  inset: 0;
-  background-color: #c9bbaa;
-  transition: 0.25s;
-  border-radius: 24px;
-}
-
-.switch-slider:before {
-  position: absolute;
-  content: "";
-  height: 18px;
-  width: 18px;
   left: 3px;
-  bottom: 3px;
-  background-color: white;
-  transition: 0.25s;
-  border-radius: 50%;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  top: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: var(--n-50);
+  transition: transform var(--gk-motion-state) var(--gk-ease);
 }
 
-input:checked + .switch-slider {
-  background-color: #5d8b58;
+.switch input:checked + .switch-track {
+  border-color: var(--n-200);
 }
 
-input:checked + .switch-slider:before {
-  transform: translateX(20px);
+.switch input:checked + .switch-track .switch-knob {
+  transform: translateX(18px);
 }
 
-/* Footer Action Buttons */
-.settings-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 14px;
-  margin-top: 22px;
-  padding-top: 14px;
-  border-top: 2px solid #ecdcc8;
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--gk-focus);
+  outline-offset: 2px;
 }
 
-.btn-reset {
-  min-height: 44px;
-  padding: 9px 20px;
-  border: 1px solid rgba(43, 33, 26, 0.24);
-  background: #eadecd;
-  color: #2b211a;
-  border-radius: 8px;
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 160ms ease;
+.switch-word {
+  min-width: 26px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--n-400);
 }
 
-.btn-reset:hover {
-  background: #ded0bc;
-}
-
-.btn-apply {
-  min-height: 44px;
-  padding: 9px 24px;
-  border: none;
-  background: #4e784a;
-  color: #ffffff;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 160ms ease;
-}
-
-.btn-apply:hover {
-  background: #41663d;
-}
-
-/* Controls Guide */
-.controls-guide {
-  background: #efe4d3;
-  border: 1px solid #d8c7b0;
-  border-radius: 12px;
-  padding: 14px 16px;
-  margin-top: 4px;
+/* Shortcut ledger */
+.guide {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--n-600);
 }
 
 .guide-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: #2b221a;
-  margin-bottom: 8px;
+  margin: 0 0 8px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: var(--n-400);
 }
 
 .guide-list {
-  list-style: none;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px 12px;
-  font-size: 12.5px;
-  color: #524235;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--n-200);
 }
 
 .guide-list kbd {
-  background: #ffffff;
-  border: 1px solid #caa885;
-  border-radius: 4px;
-  padding: 2px 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--n-600);
+  color: var(--n-50);
+  font-family: var(--font-body);
   font-size: 11px;
-  font-weight: 700;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-  color: #221c17;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
-.github-title {
-  font-family: Georgia, 'Shippori Mincho', serif;
-  font-size: 26px;
-  margin-bottom: 8px;
-}
-
-.github-note {
-  font-size: 14px;
-  line-height: 1.6;
-  color: #4b3e32;
-  margin-bottom: 12px;
-}
-
-.github-privacy {
-  font-size: 13px;
-  color: #5d8b58;
+.section-title {
+  margin: 12px 0 8px;
+  font-family: var(--font-display);
+  font-size: 17px;
   font-weight: 600;
+  line-height: 1.25;
+  color: var(--n-50);
+}
+
+.section-body {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--n-200);
+}
+
+.section-meta {
+  margin: 12px 0 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--n-400);
+}
+
+/* Footer: one primary, two quiet */
+.settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--n-600);
+}
+
+.footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.quiet-text {
+  min-height: 44px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--n-200);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: color var(--gk-motion-state) var(--gk-ease);
+}
+
+.quiet-text:hover {
+  color: var(--n-50);
+}
+
+.quiet-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--parchment-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--n-50);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color var(--gk-motion-state) var(--gk-ease);
+}
+
+.quiet-btn:hover {
+  background: var(--n-600);
+}
+
+.primary-btn {
+  min-height: 44px;
+  padding: 0 20px;
+  border: none;
+  border-bottom: 2px solid var(--gk-hem);
+  border-radius: 4px;
+  background: var(--parchment);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color var(--gk-motion-state) var(--gk-ease);
+}
+
+.primary-btn:hover {
+  background: var(--n-100);
 }
 
 @media (max-width: 680px) {
   .settings-body {
     grid-template-columns: 1fr;
   }
-  .settings-sidebar {
-    border-right: none;
-    border-bottom: 2px solid #ecdcc8;
-    padding-bottom: 12px;
+
+  .settings-rail {
     flex-direction: row;
+    gap: 4px;
     overflow-x: auto;
+    padding: 8px 12px;
+    border-right: none;
+    border-bottom: 1px solid var(--n-600);
+  }
+
+  .rail-row.is-active::before {
+    top: auto;
+    bottom: 0;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    height: 3px;
+  }
+
+  .settings-panel {
+    padding: 8px 12px 12px;
+  }
+
+  .settings-header,
+  .settings-footer {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .settings-footer,
+  .footer-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .quiet-btn,
+  .primary-btn {
+    width: 100%;
   }
 }
 </style>

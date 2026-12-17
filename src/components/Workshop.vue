@@ -108,6 +108,7 @@ onBeforeUnmount(() => {
           <label>{{ def.label }}: {{ currentParams()[def.key] }}</label>
           <input
             type="range"
+            class="thread-slider"
             :min="def.min"
             :max="def.max"
             :step="def.step"
@@ -130,70 +131,190 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   display: flex;
-  background: #0f1a17;
-  color: #e8f0ea;
-  font-family: system-ui, sans-serif;
+  background: var(--n-950);
+  color: var(--n-50);
+  font-family: var(--font-body);
 }
+
+/* A leaf of indigo cloth with the kasavu hem down the seam. */
 .panel {
+  position: relative;
   width: 320px;
-  padding: 1rem;
+  padding: 16px;
   overflow-y: auto;
-  border-right: 1px solid rgba(180, 200, 190, 0.2);
-  background: rgba(15, 26, 23, 0.9);
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--parchment-border);
+  background: var(--n-800);
 }
+
+.panel::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--gk-hem);
+}
+
+.panel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 2px;
+  bottom: 0;
+  width: 1px;
+  background: var(--gk-hem-under);
+}
+
 .panel h1 {
-  font-size: 1.2rem;
-  margin: 0 0 1rem;
+  margin: 0 0 16px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--n-50);
 }
+
 .kinds {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-bottom: 1rem;
+  gap: 4px;
+  margin-bottom: 16px;
 }
+
 .kinds button {
-  padding: 0.4rem 0.7rem;
-  border: 1px solid rgba(180, 200, 190, 0.3);
+  position: relative;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--parchment-border);
+  border-radius: 4px;
   background: transparent;
-  color: #e8f0ea;
-  border-radius: 6px;
+  color: var(--n-200);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
   cursor: pointer;
-  text-transform: capitalize;
+  transition: background-color var(--gk-motion-state) var(--gk-ease), color var(--gk-motion-state) var(--gk-ease);
 }
+
+.kinds button:hover {
+  background: var(--n-600);
+  color: var(--n-50);
+}
+
 .kinds button.active {
-  background: #8fb3a0;
-  color: #0f1a17;
+  border-color: var(--n-600);
+  background: var(--n-600);
+  color: var(--n-50);
+  padding-left: 16px;
 }
+
+.kinds button.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--gk-hem);
+}
+
 .param {
-  margin-bottom: 0.8rem;
+  margin-bottom: 12px;
 }
+
 .param label {
   display: block;
-  font-size: 0.8rem;
-  opacity: 0.85;
-  margin-bottom: 0.2rem;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  color: var(--n-200);
 }
-.param input {
+
+.thread-slider {
+  -webkit-appearance: none;
+  appearance: none;
   width: 100%;
-}
-.actions {
-  display: flex;
-  gap: 0.5rem;
-  margin-top: 1rem;
-}
-.actions button {
-  flex: 1;
-  padding: 0.5rem;
-  border: 1px solid rgba(180, 200, 190, 0.3);
+  height: 24px;
+  margin: 0;
   background: transparent;
-  color: #e8f0ea;
-  border-radius: 6px;
+  accent-color: #d9a441;
   cursor: pointer;
 }
-.actions .export {
-  background: #8fb3a0;
-  color: #0f1a17;
+
+.thread-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--n-600);
 }
+
+.thread-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 2px solid var(--n-800);
+  border-radius: 3px;
+  background: var(--accent-primary);
+}
+
+.thread-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--n-600);
+}
+
+.thread-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--n-800);
+  border-radius: 3px;
+  background: var(--accent-primary);
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.actions button {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--parchment-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--n-50);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color var(--gk-motion-state) var(--gk-ease);
+}
+
+.actions button:hover {
+  background: var(--n-600);
+}
+
+.actions .export {
+  border: none;
+  border-bottom: 2px solid var(--gk-hem);
+  background: var(--parchment);
+  color: var(--ink);
+}
+
+.actions .export:hover {
+  background: var(--n-100);
+}
+
 .viewport {
   flex: 1;
   position: relative;

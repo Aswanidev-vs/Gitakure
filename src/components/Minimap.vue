@@ -9,10 +9,6 @@ const emit = defineEmits<{ openMap: [] }>();
 const miniViewport = { width: 100, height: 100, padding: 3 } as const;
 
 const playerMarker = computed(() => props.markers.find((marker) => marker.kind === 'player'));
-const playerPoint = computed(() => {
-  const player = playerMarker.value;
-  return player ? worldToMap(player.x, player.z, miniViewport) : null;
-});
 const visibleMarkers = computed(() => props.markers.filter((marker) => marker.kind !== 'player'));
 
 function markerStyle(marker: MapMarker): Record<string, string> {
@@ -46,23 +42,18 @@ const routes = computed(() => ({
   <button
     class="minimap"
     type="button"
-    aria-label="Open live valley map. Player, villagers, cat, and canoe positions update automatically."
+    aria-label="Open the valley map"
     @click="emit('openMap')"
   >
-    <span class="minimap-heading">
-      <span>Valley map</span>
-      <kbd class="keycap">M</kbd>
-    </span>
     <span class="minimap-frame" aria-hidden="true">
       <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <rect width="100" height="100" fill="#7c9863" />
-        <path :d="routes.river" class="map-route river-route" />
-        <path :d="routes.creek" class="map-route creek-route" />
-        <path :d="routes.mainRoad" class="map-route road-route" />
-        <path :d="routes.branchRoad" class="map-route road-route" />
-        <path d="M9 73 25 69 31 84 15 91Z" class="terrace-patch" />
-        <circle cx="56" cy="46" r="9" class="village-patch" />
-        <circle v-if="playerPoint" :cx="playerPoint.x" :cy="playerPoint.y" r="12" class="player-zone" />
+        <rect width="100" height="100" class="map-ground" />
+        <path :d="routes.river" class="map-route map-river" />
+        <path :d="routes.creek" class="map-route map-creek" />
+        <path :d="routes.mainRoad" class="map-route map-road" />
+        <path :d="routes.branchRoad" class="map-route map-road" />
+        <path d="M9 73 25 69 31 84 15 91Z" class="map-terrace" />
+        <rect x="48" y="38" width="16" height="16" rx="2" class="map-village" />
       </svg>
       <span
         v-for="marker in visibleMarkers"
@@ -77,67 +68,52 @@ const routes = computed(() => ({
         :style="markerStyle(playerMarker)"
       ></span>
     </span>
-    <span class="minimap-foot">Open the live map</span>
+    <kbd class="minimap-key" aria-hidden="true">M</kbd>
   </button>
 </template>
 
 <style scoped>
 .minimap {
   display: grid;
+  justify-items: center;
   gap: 6px;
-  width: 184px;
-  padding: 8px;
-  border: 1px solid rgba(216, 210, 189, 0.24);
-  border-radius: 6px;
-  background: rgba(27, 33, 29, 0.86);
-  color: #f6eee2;
+  width: 160px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--n-50);
   font: inherit;
-  text-align: left;
   cursor: pointer;
   pointer-events: auto;
-  transition: background-color 160ms ease, border-color 160ms ease;
 }
 
-.minimap:hover {
-  background: rgba(27, 33, 29, 0.96);
-  border-color: rgba(214, 146, 62, 0.62);
-}
-
-.minimap:focus-visible {
-  outline: 2px solid #d6923e;
-  outline-offset: 2px;
-}
-
-.minimap-heading,
-.minimap-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.minimap-heading {
-  padding: 0 2px;
-  color: #f6eee2;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.minimap-foot {
-  padding: 0 2px;
-  color: rgba(246, 238, 226, 0.62);
-  font-size: 10px;
-}
-
+/* 160px square, opaque indigo backing, 1px boundary, kasavu hem on the bottom. */
 .minimap-frame {
   position: relative;
   display: block;
-  aspect-ratio: 1;
+  width: 160px;
+  height: 160px;
   overflow: hidden;
-  border: 1px solid rgba(246, 238, 226, 0.28);
-  border-radius: 4px;
-  background: #7c9863;
+  border: 1px solid var(--parchment-border);
+  border-bottom: 2px solid var(--gk-hem);
+  border-radius: 6px;
+  background: var(--n-800);
+  transition: border-color var(--gk-motion-state) var(--gk-ease);
+}
+
+.minimap-frame::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--gk-hem-under);
+}
+
+.minimap:hover .minimap-frame {
+  border-color: var(--n-200);
+  border-bottom-color: var(--gk-hem);
 }
 
 .minimap-frame svg {
@@ -146,84 +122,54 @@ const routes = computed(() => ({
   height: 100%;
 }
 
-.map-route {
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  fill: none;
+.map-ground {
+  fill: var(--n-800);
 }
 
-.river-route {
-  stroke: #75b1c1;
+.map-route {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map-river {
+  stroke: var(--parchment-border);
   stroke-width: 7;
 }
 
-.creek-route {
-  stroke: #75b1c1;
+.map-creek {
+  stroke: var(--parchment-border);
   stroke-width: 3;
 }
 
-.road-route {
-  stroke: #d9ba83;
-  stroke-width: 2;
+.map-road {
+  stroke: var(--n-600);
+  stroke-width: 1.6;
   stroke-dasharray: 2.5 1.7;
 }
 
-.terrace-patch {
-  fill: rgba(214, 178, 100, 0.62);
-  stroke: rgba(110, 91, 48, 0.56);
+.map-terrace {
+  fill: var(--n-600);
+}
+
+.map-village {
+  fill: var(--n-600);
+  stroke: var(--n-400);
   stroke-width: 0.8;
-}
-
-.village-patch {
-  fill: rgba(107, 76, 54, 0.55);
-  stroke: rgba(246, 238, 226, 0.3);
-  stroke-width: 0.6;
-}
-
-.player-zone {
-  fill: rgba(214, 146, 62, 0.16);
-  stroke: rgba(246, 238, 226, 0.72);
-  stroke-width: 0.7;
-  stroke-dasharray: 1 1.5;
 }
 
 .map-marker {
   position: absolute;
-  width: 7px;
-  height: 7px;
-  border: 1px solid rgba(246, 238, 226, 0.9);
-  border-radius: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--n-200);
   pointer-events: none;
 }
 
-.marker-player {
-  width: 12px;
-  height: 12px;
-  border: 2px solid #f6eee2;
-  border-radius: 2px;
-  background: #d6923e;
-  clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
-}
-
-.marker-npc {
-  background: #d8d2bd;
-}
-
-.marker-cat {
-  border-radius: 2px;
-  background: #e2ad72;
-}
-
-.marker-boat {
-  border-radius: 2px;
-  background: #8aa6b5;
-}
-
+/* Brass marks fixed places only — never a passing cat, never a goal. */
 .marker-shrine,
-.marker-pagoda {
-  background: #b75e4b;
-}
-
+.marker-pagoda,
 .marker-campfire,
 .marker-bench,
 .marker-bridge,
@@ -232,40 +178,41 @@ const routes = computed(() => ({
 .marker-dock,
 .marker-village,
 .marker-poi {
-  width: 6px;
-  height: 6px;
-  border-radius: 2px;
-  background: #5d7f67;
+  background: var(--accent-primary);
 }
 
-.keycap {
+.marker-player {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--n-50);
+}
+
+.minimap-key {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border: 1px solid rgba(246, 238, 226, 0.24);
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
   border-radius: 3px;
-  background: rgba(246, 238, 226, 0.12);
-  color: rgba(246, 238, 226, 0.88);
-  font: 600 10px/1 inherit;
+  background: var(--n-600);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--n-50);
 }
 
 @media (max-width: 640px) {
   .minimap {
-    width: 148px;
-    padding: 6px;
+    width: 132px;
   }
 
-  .minimap-foot {
-    display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .minimap {
-    transition: none;
+  .minimap-frame {
+    width: 132px;
+    height: 132px;
   }
 }
 </style>
