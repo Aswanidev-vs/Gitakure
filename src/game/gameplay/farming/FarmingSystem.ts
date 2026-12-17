@@ -1,25 +1,35 @@
 import * as THREE from 'three';
-import { MAT } from '@/game/procedural/materials';
+import { TOON_GRADIENT_MAP } from '@/game/procedural/materials';
 import type { GameplayContext, GameplayModule } from '../types';
+import { CropKit } from './cropMeshes';
+import { cropDefForSeed, sowingLine } from './crops';
+import { registerFarmItems } from './items';
 import {
+  CROP_LIST,
   MAX_STAGE,
   MIN_WATER,
   PLOT_COUNT,
+  SEED_BASKET_ID,
+  SEED_CROPS,
   advancePlot,
+  applyRain,
+  basketCenter,
+  basketLabel,
   canHarvest,
   canTill,
   canWater,
   cropName,
   createPlots,
+  fieldStatusWord,
   harvestPlot,
-  parsePlots,
+  parseFarm,
   plantPlot,
   plotCenter,
   plotHint,
   plotId,
   plotLabel,
   plotView,
-  SEED_CROPS,
+  seedForSeason,
   serializePlots,
   tillPlot,
   waterPlot,
@@ -29,37 +39,31 @@ import {
 
 // Six terrace beds on the paddy slopes: the world-side half of farming.
 //
-// All rules live in ./plotLogic.ts. This class builds the beds, keeps one
-// interactable per bed in sync with its state, feeds world hours into the growth
-// function, and publishes a serializable slice for FarmingPanel.vue.
+// All rules live in ./plotLogic.ts and ./crops.ts. This class builds the beds
+// and their crop silhouettes, keeps one interactable per bed in sync with its
+// state, feeds world hours and day boundaries into the growth and rain rules,
+// and publishes a serializable slice for FarmingPanel.vue.
 
 const SOIL_W = 2.0;
 const SOIL_D = 1.8;
 const SOIL_H = 0.18;
 const TURF_H = 0.22;
 const INTERACT_RADIUS = 1.8;
+const BASKET_RADIUS = 1.6;
 /**
  * A paused game, a save reload or a clock jump can report a whole day at once.
  * Growth is capped here so nothing leaps from seed to ripe in a single frame.
  */
 const MAX_STEP_HOURS = 4;
 
-const STEM_LAYOUT: readonly (readonly [number, number, number][])[] = [
-  [[-0.5, -0.35, 0.06], [0.05, 0.15, -0.05], [0.55, -0.25, 0.04]],
-  [[-0.6, -0.4, 0.05], [-0.15, 0.3, -0.06], [0.25, -0.3, 0.05], [0.65, 0.25, -0.04]],
-  [[-0.65, -0.4, 0.04], [-0.25, 0.3, -0.05], [0.15, -0.35, 0.03], [0.55, 0.25, -0.06], [-0.05, 0.05, 0.05]],
-  [[-0.65, -0.4, 0.04], [-0.25, 0.3, -0.05], [0.15, -0.35, 0.03], [0.55, 0.25, -0.06], [-0.05, 0.05, 0.05]],
-];
-const STEM_HEIGHT = [0.16, 0.34, 0.58, 0.72];
-const LEAF_LAYOUT: readonly (readonly [number, number, number])[] = [
-  [-0.45, 0.1, 0.6],
-  [0.35, -0.1, -0.7],
-  [0, -0.35, 1.2],
-];
-const FRUIT_LAYOUT: readonly (readonly [number, number])[] = [
-  [-0.3, 0.1],
-  [0.3, -0.1],
-];
+// Backwater Kasavu ground colours (DIRECTION.md §7), used for the beds and the
+// basket only; the crops bring their own palette in ./cropMeshes.ts.
+const COLOR_PADDY = 0x7c9a45;
+const COLOR_DRY_EARTH = 0x9c5f42;
+const COLOR_WET_EARTH = 0x6b4a32;
+const COLOR_COIR = 0xc0a574;
+const COLOR_SAND = 0xd6c293;
+const COLOR_CLOTH = 0xede7d6;
 
 export class FarmingSystem implements GameplayModule {
   readonly id = 'farming';
@@ -69,65 +73,70 @@ export class FarmingSystem implements GameplayModule {
   private plots: Plot[] = createPlots();
 
   // Scene graph handles, one entry per plot, in plot order.
+  private readonly bedGroups: THREE.Group[] = [];
   private readonly turfMeshes: THREE.Mesh[] = [];
   private readonly soilMeshes: THREE.Mesh[] = [];
-  private readonly stageGroups: THREE.Group[][] = [];
-  private readonly fruitMeshes: THREE.Mesh[][] = [];
+  private cropGroups: (THREE.Group | null)[] = [];
+  private cropKeys: string[] = [];
 
-  // Owned resources: the geometry set is shared by all six beds and the
-  // materials are per-system clones of the palette, so disposal here can never
-  // pull a material out from under another module.
+  // Owned bed resources: the geometry set is shared by all six beds and the
+  // materials are this system's own, so disposal here can never pull a material
+  // out from under another module.
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
-  private matSoil!: THREE.MeshToonMaterial;
+  private readonly cropKit = new CropKit();
+  private matSoilDry!: THREE.MeshToonMaterial;
+  private matSoilWet!: THREE.MeshToonMaterial;
   private matTurf!: THREE.MeshToonMaterial;
-  private matSprout!: THREE.MeshToonMaterial;
-  private matPlant!: THREE.MeshToonMaterial;
-  private matFruit: Record<string, THREE.MeshToonMaterial> = {};
   private geoSoil!: THREE.BoxGeometry;
   private geoTurf!: THREE.BoxGeometry;
-  private stemGeometries: THREE.BufferGeometry[] = [];
-  private geoLeaf!: THREE.BoxGeometry;
-  private geoFruit!: THREE.BoxGeometry;
   private built = false;
 
   private open = false;
   private selected = 0;
   private lastAbsoluteHours = 0;
+  private lastDay = 0;
   private hasHoe = false;
   private hasCan = false;
-  private seeds: Record<string, number> = { seed_rice: 0, seed_banana: 0, seed_chili: 0 };
+  private seeds: Record<string, number> = {};
+  private basketDay = 0;
 
   // --- Lifecycle ----------------------------------------------------------
 
   init(ctx: GameplayContext): void {
     this.ctx = ctx;
+    registerFarmItems();
     if (!this.built) {
       this.buildResources();
       for (let i = 0; i < PLOT_COUNT; i++) this.buildPlot(i, ctx);
+      this.buildBasket(ctx);
       this.built = true;
     }
     ctx.scene.add(this.root);
     this.lastAbsoluteHours = this.absoluteHours(ctx);
+    this.lastDay = ctx.clock().day;
     this.refreshTools(ctx);
     this.refreshAll(ctx);
+    this.refreshBasket(ctx);
   }
 
   dispose(): void {
     if (this.ctx) {
       for (let i = 0; i < PLOT_COUNT; i++) this.ctx.removeInteractable(plotId(i));
+      this.ctx.removeInteractable(SEED_BASKET_ID);
     }
     this.root.removeFromParent();
     this.root.clear();
     for (const geometry of this.geometries) geometry.dispose();
     for (const material of this.materials) material.dispose();
+    this.cropKit.dispose();
     this.geometries.length = 0;
     this.materials.length = 0;
+    this.bedGroups.length = 0;
     this.turfMeshes.length = 0;
     this.soilMeshes.length = 0;
-    this.stageGroups.length = 0;
-    this.fruitMeshes.length = 0;
-    this.stemGeometries = [];
+    this.cropGroups = [];
+    this.cropKeys = [];
     this.built = false;
     this.ctx = null;
   }
@@ -137,6 +146,7 @@ export class FarmingSystem implements GameplayModule {
   update(_dt: number, ctx: GameplayContext): void {
     this.ctx = ctx;
     this.refreshTools(ctx);
+    this.advanceDay(ctx);
 
     const absolute = this.absoluteHours(ctx);
     const elapsed = absolute - this.lastAbsoluteHours;
@@ -158,6 +168,25 @@ export class FarmingSystem implements GameplayModule {
         ctx.refreshUi();
       }
     }
+  }
+
+  /** Day boundary: the soil takes the rain, and the basket fills again. */
+  private advanceDay(ctx: GameplayContext): void {
+    const clock = ctx.clock();
+    if (this.lastDay === 0) {
+      this.lastDay = clock.day;
+      return;
+    }
+    if (clock.day === this.lastDay) return;
+    this.lastDay = clock.day;
+
+    const rain = applyRain(this.plots, clock.season, clock.day);
+    if (rain.rained) {
+      ctx.toast(rain.wetted > 0 ? 'Rain over the terrace beds.' : 'Rain falls on the terraces.', 'info');
+      this.refreshAll(ctx);
+    }
+    this.refreshBasket(ctx);
+    ctx.refreshUi();
   }
 
   // --- Commands -----------------------------------------------------------
@@ -189,6 +218,8 @@ export class FarmingSystem implements GameplayModule {
         return this.water(ctx, this.indexOf(payload) ?? this.selected);
       case 'harvest':
         return this.harvest(ctx, this.indexOf(payload) ?? this.selected);
+      case 'take-seed':
+        return this.takeSeed(ctx);
       default:
         return false;
     }
@@ -217,8 +248,9 @@ export class FarmingSystem implements GameplayModule {
   private plant(ctx: GameplayContext, payload: unknown, fallback: number): boolean {
     const index = this.indexOf(payload) ?? fallback;
     const plot = this.plots[index]!;
-    const seedId = typeof payload === 'string' ? payload : 'seed_rice';
-    if (!SEED_CROPS[seedId]) {
+    const seedId = this.seedOf(payload);
+    const def = cropDefForSeed(seedId);
+    if (!def || !SEED_CROPS[seedId]) {
       ctx.toast('That is not seed you can sow.', 'warn');
       return true;
     }
@@ -234,7 +266,8 @@ export class FarmingSystem implements GameplayModule {
     this.selected = index;
     plantPlot(plot, seedId);
     this.refreshPlot(index, ctx);
-    ctx.toast(`${cropName(plot.cropId)} sown.`, 'success');
+    ctx.feedback?.play('gather');
+    ctx.toast(sowingLine(def.id, ctx.clock().season), 'success');
     ctx.refreshUi();
     return true;
   }
@@ -250,10 +283,11 @@ export class FarmingSystem implements GameplayModule {
       return true;
     }
     this.selected = index;
-    waterPlot(plot);
+    waterPlot(plot, ctx.clock().day);
     this.refreshPlot(index, ctx);
     ctx.setAnim('farm_water');
     ctx.feedback?.play('water');
+    ctx.toast('The bed drinks and the soil darkens.', 'success');
     ctx.refreshUi();
     return true;
   }
@@ -272,8 +306,31 @@ export class FarmingSystem implements GameplayModule {
     ctx.setAnim('farm_till', 1.1);
     ctx.feedback?.play('gather');
     this.refreshPlot(index, ctx);
-    const seeds = result.seedCount === 1 ? 'seed' : 'seeds';
-    ctx.toast(`Harvested ${cropName(result.cropId).toLowerCase()}. ${result.seedCount} ${seeds} kept back.`, 'success');
+    const seeds = result.seedCount === 1 ? 'seed packet' : 'seed packets';
+    ctx.toast(
+      `Cut ${result.cropCount} ${cropName(result.cropId).toLowerCase()}. ${result.seedCount} ${seeds} kept back.`,
+      'success',
+    );
+    ctx.refreshUi();
+    return true;
+  }
+
+  /** The seed basket at the head of the beds: one packet a morning, never a shop. */
+  private takeSeed(ctx: GameplayContext): boolean {
+    const clock = ctx.clock();
+    if (this.basketDay === clock.day) {
+      ctx.toast('The basket is bare until morning.', 'info');
+      return true;
+    }
+    const seedId = seedForSeason(clock.season, clock.day);
+    const def = cropDefForSeed(seedId);
+    if (!def) return false;
+    ctx.inventory.add(seedId, 1);
+    this.basketDay = clock.day;
+    this.refreshTools(ctx);
+    this.refreshBasket(ctx);
+    ctx.feedback?.play('gather');
+    ctx.toast(`${def.seedName} from the basket.`, 'success');
     ctx.refreshUi();
     return true;
   }
@@ -308,6 +365,7 @@ export class FarmingSystem implements GameplayModule {
   // --- UI -----------------------------------------------------------------
 
   ui(): FarmingUiState {
+    const clock = this.ctx ? this.ctx.clock() : { timeOfDay: 0, day: 1, season: 'spring' as const };
     const selected = this.plots[this.selected] ?? this.plots[0]!;
     return {
       open: this.open,
@@ -316,20 +374,28 @@ export class FarmingSystem implements GameplayModule {
       seeds: { ...this.seeds },
       hasHoe: this.hasHoe,
       hasCan: this.hasCan,
-      hint: plotHint(selected, this.hasHoe, this.hasCan),
+      hint: plotHint(selected, this.hasHoe, this.hasCan, clock.season),
+      statusWord: fieldStatusWord(this.plots),
+      day: clock.day,
+      season: clock.season,
+      ripeCount: this.plots.filter(canHarvest).length,
+      basketReady: this.basketDay !== clock.day,
     };
   }
 
-  serialize(): { plots: Plot[] } {
-    return { plots: serializePlots(this.plots) };
+  serialize(): { plots: Plot[]; basketDay: number } {
+    return { plots: serializePlots(this.plots), basketDay: this.basketDay };
   }
 
   load(saved: unknown): void {
-    this.plots = parsePlots(saved);
+    const farm = parseFarm(saved);
+    this.plots = farm.plots;
+    this.basketDay = farm.basketDay;
     this.selected = Math.max(0, Math.min(PLOT_COUNT - 1, this.selected));
     if (this.built && this.ctx) {
       // Loaded beds may be at any state; redraw before the next frame.
       for (let i = 0; i < PLOT_COUNT; i++) this.refreshPlot(i, this.ctx);
+      this.refreshBasket(this.ctx);
       this.ctx.refreshUi();
     }
   }
@@ -337,21 +403,12 @@ export class FarmingSystem implements GameplayModule {
   // --- Scene --------------------------------------------------------------
 
   private buildResources(): void {
-    this.matSoil = this.ownMaterial(MAT.dirt());
-    this.matTurf = this.ownMaterial(MAT.groundGrass());
-    this.matSprout = this.ownMaterial(MAT.leafLight());
-    this.matPlant = this.ownMaterial(MAT.leafMid());
-    this.matFruit = {
-      rice: this.ownMaterial(MAT.rope()),
-      banana: this.ownMaterial(MAT.bamboo()),
-      chili: this.ownMaterial(MAT.vermillion()),
-    };
+    this.matSoilDry = this.ownMaterial(COLOR_DRY_EARTH);
+    this.matSoilWet = this.ownMaterial(COLOR_WET_EARTH);
+    this.matTurf = this.ownMaterial(COLOR_PADDY);
 
-    this.stemGeometries = STEM_HEIGHT.map((height) => this.ownGeometry(new THREE.BoxGeometry(0.09, height, 0.09)));
     this.geoSoil = this.ownGeometry(new THREE.BoxGeometry(SOIL_W, SOIL_H, SOIL_D));
     this.geoTurf = this.ownGeometry(new THREE.BoxGeometry(SOIL_W, TURF_H, SOIL_D));
-    this.geoLeaf = this.ownGeometry(new THREE.BoxGeometry(0.3, 0.02, 0.14));
-    this.geoFruit = this.ownGeometry(new THREE.BoxGeometry(0.1, 0.16, 0.1));
   }
 
   private buildPlot(index: number, ctx: GameplayContext): void {
@@ -361,27 +418,20 @@ export class FarmingSystem implements GameplayModule {
     // show daylight under the box edge.
     group.position.set(center.x, ctx.heightAt(center.x, center.z) - 0.06, center.z);
     this.root.add(group);
+    this.bedGroups[index] = group;
 
     const turf = new THREE.Mesh(this.geoTurf, this.matTurf);
     turf.position.y = TURF_H / 2;
     group.add(turf);
     this.turfMeshes[index] = turf;
 
-    const soil = new THREE.Mesh(this.geoSoil, this.matSoil);
+    const soil = new THREE.Mesh(this.geoSoil, this.matSoilDry);
     soil.position.y = SOIL_H / 2;
     group.add(soil);
     this.soilMeshes[index] = soil;
 
-    const stages: THREE.Group[] = [];
-    const fruits: THREE.Mesh[] = [];
-    for (let stage = 0; stage <= MAX_STAGE; stage++) {
-      const stageGroup = this.buildStage(stage, fruits);
-      stageGroup.visible = false;
-      group.add(stageGroup);
-      stages.push(stageGroup);
-    }
-    this.stageGroups[index] = stages;
-    this.fruitMeshes[index] = fruits;
+    this.cropGroups[index] = null;
+    this.cropKeys[index] = '';
 
     ctx.addInteractable({
       id: plotId(index),
@@ -394,39 +444,43 @@ export class FarmingSystem implements GameplayModule {
     });
   }
 
-  /** One crop silhouette per growth step, all sharing the bed's geometry set. */
-  private buildStage(stage: number, fruits: THREE.Mesh[]): THREE.Group {
+  private buildBasket(ctx: GameplayContext): void {
+    const center = basketCenter();
     const group = new THREE.Group();
-    const layout = STEM_LAYOUT[stage] ?? STEM_LAYOUT[0]!;
-    const geometry = this.stemGeometries[stage] ?? this.stemGeometries[0]!;
-    const height = STEM_HEIGHT[stage] ?? STEM_HEIGHT[0]!;
-    const material = stage === 0 ? this.matSprout : this.matPlant;
+    group.position.set(center.x, ctx.heightAt(center.x, center.z), center.z);
+    this.root.add(group);
 
-    for (const [x, z, tilt] of layout) {
-      const stem = new THREE.Mesh(geometry, material);
-      stem.position.set(x, SOIL_H + height / 2, z);
-      stem.rotation.z = tilt;
-      group.add(stem);
-    }
+    const body = new THREE.Mesh(
+      this.ownGeometry(new THREE.CylinderGeometry(0.2, 0.16, 0.26, 8)),
+      this.ownMaterial(COLOR_COIR),
+    );
+    body.position.y = 0.13;
+    group.add(body);
 
-    if (stage >= 2) {
-      for (const [x, z, spin] of LEAF_LAYOUT) {
-        const leaf = new THREE.Mesh(this.geoLeaf, this.matPlant);
-        leaf.position.set(x, SOIL_H + height * 0.45, z);
-        leaf.rotation.y = spin;
-        group.add(leaf);
-      }
-    }
+    const rim = new THREE.Mesh(
+      this.ownGeometry(new THREE.CylinderGeometry(0.22, 0.22, 0.05, 8)),
+      this.ownMaterial(COLOR_SAND),
+    );
+    rim.position.y = 0.27;
+    group.add(rim);
 
-    if (stage === MAX_STAGE) {
-      for (const [x, z] of FRUIT_LAYOUT) {
-        const fruit = new THREE.Mesh(this.geoFruit, this.matPlant);
-        fruit.position.set(x, SOIL_H + height * 0.7, z);
-        group.add(fruit);
-        fruits.push(fruit);
-      }
-    }
-    return group;
+    const packet = new THREE.Mesh(
+      this.ownGeometry(new THREE.BoxGeometry(0.16, 0.05, 0.12)),
+      this.ownMaterial(COLOR_CLOTH),
+    );
+    packet.position.set(0.02, 0.3, -0.01);
+    packet.rotation.y = 0.4;
+    group.add(packet);
+
+    ctx.addInteractable({
+      id: SEED_BASKET_ID,
+      label: basketLabel(true),
+      position: new THREE.Vector3(center.x, group.position.y + 0.3, center.z),
+      radius: BASKET_RADIUS,
+      onInteract: () => {
+        if (this.ctx) this.takeSeed(this.ctx);
+      },
+    });
   }
 
   private refreshAll(ctx: GameplayContext): void {
@@ -436,22 +490,43 @@ export class FarmingSystem implements GameplayModule {
   private refreshPlot(index: number, ctx: GameplayContext): void {
     const plot = this.plots[index];
     if (!plot) return;
-    const stages = this.stageGroups[index];
-    if (stages) {
-      const showCrop = plot.state === 'planted' || plot.state === 'ripe';
-      for (let stage = 0; stage <= MAX_STAGE; stage++) {
-        stages[stage]!.visible = showCrop && plot.stage === stage;
-      }
-      if (showCrop) {
-        const fruitMaterial = (plot.cropId && this.matFruit[plot.cropId]) || this.matPlant;
-        for (const fruit of this.fruitMeshes[index] ?? []) fruit.material = fruitMaterial;
-      }
-    }
+    this.refreshCropMesh(index, plot);
+
     const turf = this.turfMeshes[index];
     if (turf) turf.visible = plot.state === 'wild';
     const soil = this.soilMeshes[index];
-    if (soil) soil.visible = plot.state !== 'wild';
+    if (soil) {
+      soil.visible = plot.state !== 'wild';
+      // The soil itself says whether it holds water, in one step, on the
+      // events that change it rather than every frame.
+      const wanted = plot.water > MIN_WATER ? this.matSoilWet : this.matSoilDry;
+      if (soil.material !== wanted) soil.material = wanted;
+    }
     ctx.interactions.setLabel(plotId(index), plotLabel(plot));
+  }
+
+  /** One silhouette per bed, rebuilt only when its crop or growth step changes. */
+  private refreshCropMesh(index: number, plot: Plot): void {
+    const growing = (plot.state === 'planted' || plot.state === 'ripe') && plot.cropId !== null;
+    const key = growing ? `${plot.cropId}:${Math.min(MAX_STAGE, plot.stage)}` : '';
+    if (key === this.cropKeys[index]) return;
+    this.cropKeys[index] = key;
+
+    const previous = this.cropGroups[index];
+    if (previous) previous.removeFromParent();
+    this.cropGroups[index] = null;
+    const bed = this.bedGroups[index];
+    if (!key || !bed) return;
+
+    const group = this.cropKit.build(plot.cropId, plot.stage);
+    group.position.y = SOIL_H;
+    bed.add(group);
+    this.cropGroups[index] = group;
+  }
+
+  private refreshBasket(ctx: GameplayContext): void {
+    const ready = this.basketDay !== ctx.clock().day;
+    ctx.interactions.setLabel(SEED_BASKET_ID, basketLabel(ready));
   }
 
   // --- Helpers ------------------------------------------------------------
@@ -464,14 +539,12 @@ export class FarmingSystem implements GameplayModule {
   private refreshTools(ctx: GameplayContext): void {
     this.hasHoe = ctx.inventory.has('hoe');
     this.hasCan = ctx.inventory.has('watering_can');
-    this.seeds = {
-      seed_rice: ctx.inventory.count('seed_rice'),
-      seed_banana: ctx.inventory.count('seed_banana'),
-      seed_chili: ctx.inventory.count('seed_chili'),
-    };
+    const seeds: Record<string, number> = {};
+    for (const def of CROP_LIST) seeds[def.seedId] = ctx.inventory.count(def.seedId);
+    this.seeds = seeds;
   }
 
-  /** Payload may be a plot index or a seed id; only an index selects a bed. */
+  /** Payload may be a bed index, a seed id or a `{ index, seedId }` bag. */
   private indexOf(payload: unknown): number | null {
     if (typeof payload === 'number' && Number.isInteger(payload) && payload >= 0 && payload < PLOT_COUNT) {
       return payload;
@@ -483,10 +556,19 @@ export class FarmingSystem implements GameplayModule {
     return null;
   }
 
-  private ownMaterial(base: THREE.Material): THREE.MeshToonMaterial {
-    const clone = base.clone() as THREE.MeshToonMaterial;
-    this.materials.push(clone);
-    return clone;
+  private seedOf(payload: unknown): string {
+    if (typeof payload === 'string') return payload;
+    if (typeof payload === 'object' && payload !== null) {
+      const seedId = (payload as { seedId?: unknown }).seedId;
+      if (typeof seedId === 'string') return seedId;
+    }
+    return 'seed_rice';
+  }
+
+  private ownMaterial(color: number): THREE.MeshToonMaterial {
+    const material = new THREE.MeshToonMaterial({ color, gradientMap: TOON_GRADIENT_MAP });
+    this.materials.push(material);
+    return material;
   }
 
   private ownGeometry<T extends THREE.BufferGeometry>(geometry: T): T {
