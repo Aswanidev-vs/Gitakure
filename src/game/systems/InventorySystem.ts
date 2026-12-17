@@ -69,6 +69,12 @@ export const ITEM_DEFS: Record<string, ItemDef> = {
   keepsake: { id: 'keepsake', name: 'Family Keepsake', category: 'materials', icon: 'scroll', description: 'A small thing worth handing down.' },
 };
 
+// Each life-sim module owns the items it introduces and registers them once at
+// init, so a new crop, catch or dish never means editing this catalogue.
+export function registerItems(defs: Record<string, ItemDef>): void {
+  Object.assign(ITEM_DEFS, defs);
+}
+
 // A traveller's small kit, not a warehouse: gathering something should still
 // feel like adding to the pack. The tools are handed over at the start so every
 // life-sim verb is playable within a minute of beginning.
@@ -80,8 +86,7 @@ const STARTING_COUNTS: Record<string, number> = {
 };
 
 /** Game-side inventory: item counts, collection and consumption. */
-export class InventorySystem {
-  private counts = new Map<string, number>(Object.entries(STARTING_COUNTS));
+export class InventorySystem {  private counts = new Map<string, number>(Object.entries(STARTING_COUNTS));
 
   add(id: string, amount = 1): boolean {
     if (!ITEM_DEFS[id] || amount <= 0) return false;

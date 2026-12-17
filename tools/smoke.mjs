@@ -157,6 +157,19 @@ try {
   );
   console.log('smoke: E at the bank opened fishing:', fishingOpen);
   if (!fishingOpen) errors.push('E at the fishing spot did not open the fishing panel');
+  // A panel takes the keyboard, not the world: its mechanics run on the live
+  // loop (a cast flies, a bite comes), so the loop must keep ticking under it.
+  const loopUnderPanel = await page.evaluate(() => window.__gitakure.loopRunning?.() === true);
+  if (!loopUnderPanel) errors.push('opening the fishing panel stopped the game loop');
+  await page.evaluate(() => window.__gitakure.playAction('fishing.begin'));
+  await sleep(1400);
+  const castPhase = await page.evaluate(
+    () => window.__gitakure.playState()?.modules?.fishing?.phase,
+  );
+  console.log('smoke: cast under the open panel reached', castPhase);
+  if (castPhase !== 'casting' && castPhase !== 'waiting') {
+    errors.push(`fishing did not advance under the open panel (phase "${castPhase}")`);
+  }
   await page.evaluate(() => window.__gitakure.playAction('fishing.close'));
   await sleep(300);
 
@@ -169,7 +182,7 @@ try {
   if (!boarded) errors.push('E beside the canoe did not board it');
   const boatY = await page.evaluate(() => window.__gitakure.playerPosition()?.[1]);
   await page.screenshot({ path: 'smoke-shots/boat.png' });
-  // Boarding prints a dialogue; the first E dismisses it, the next steps ashore.
+  // Boarding toasts (non-blocking); E steps ashore from the bank it lands on.
   await page.keyboard.press('KeyE');
   await sleep(300);
   await page.keyboard.press('KeyE');

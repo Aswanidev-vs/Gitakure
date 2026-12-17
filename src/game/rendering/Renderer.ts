@@ -28,10 +28,12 @@ export class Renderer {
       powerPreference: 'high-performance',
     });
     this.instance.setPixelRatio(Math.min(window.devicePixelRatio, settings.pixelRatioCap));
-    this.instance.toneMapping = THREE.ACESFilmicToneMapping;
+    this.instance.toneMapping = THREE.NeutralToneMapping;
     // OutputPass applies tone mapping + sRGB once across the composer, so the
     // exposure must account for the full chain (lower than a raw renderer pass).
-    this.instance.toneMappingExposure = 0.85;
+    // Neutral keeps the toon ramp's saturation; ACES was greying sakura and
+    // browning the terracotta roofs (DIRECTION.md §7).
+    this.instance.toneMappingExposure = 1.0;
     // Explicit sRGB output keeps the warm golden-hour palette from shifting (§1.2).
     this.instance.outputColorSpace = THREE.SRGBColorSpace;
     this.instance.shadowMap.enabled = settings.shadows;

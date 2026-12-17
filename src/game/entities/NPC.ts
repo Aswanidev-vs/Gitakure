@@ -364,14 +364,20 @@ export class NPC {
   /**
    * Move house: a married villager's days re-centre on the cottage instead of
    * their old post. The figure walks there through the normal schedule logic.
+   * Returns the post it left, so a fresh journey can undo the move.
    */
-  relocate(home: THREE.Vector3, schedule: NPCScheduleEntry[]): void {
+  relocate(
+    home: THREE.Vector3,
+    schedule: NPCScheduleEntry[],
+  ): { home: THREE.Vector3; schedule: NPCScheduleEntry[] } {
+    const previous = { home: this.home.clone(), schedule: this.schedule.map((e) => ({ ...e })) };
     this.home.copy(home);
     this.target.copy(home);
     this.schedule = [...schedule].sort((a, b) => a.start - b.start);
     this.scheduledX = Number.NaN;
     this.scheduledZ = Number.NaN;
     this.scheduledPos = null;
+    return previous;
   }
 
   /** Pick the scheduled waypoint for a world time fraction (0..1). */
