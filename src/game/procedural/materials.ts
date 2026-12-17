@@ -1,27 +1,71 @@
 import * as THREE from 'three';
 import { getSurfaceTextures, disposeSurfaceTextures, type SurfaceTextureKind } from './textures';
 
-// Reusable stylized Ghibli-ish toon material palette. Shared across procedural
-// assets to keep draw calls down and the look cohesive (spec §8, §18).
-// MeshToonMaterial gives cel-shaded bands; a shared gradient map keeps the
-// bands consistent across all materials.
+// DIRECTION §7 palette, kept in one place so every generator draws from a single
+// dye lot: Kerala laterite and terracotta under a Japanese cedar roof.
+export const PALETTE = {
+  // Roofs
+  roofTerracotta: 0xb25b3c,
+  roofTileBleached: 0xc97a50,
+  roofLaterite: 0x8e3f2f,
+  roofRidge: 0x6e3524,
+  roofThatch: 0xa8926a,
+  roofThatchDark: 0x7e6b4a,
+  // Walls
+  limePlaster: 0xe8dfc9,
+  ochreWash: 0xd9c49a,
+  lateriteBlock: 0x9c5f42,
+  lateriteCourse: 0x7e4730,
+  // Timber
+  paleCedar: 0x8a6440,
+  timber: 0x5c3f28,
+  rafterEnd: 0x3e2a1c,
+  shojiPaper: 0xf0e6cf,
+  kumiko: 0x4a3324,
+  // Iron and brass
+  brass: 0xd9a441,
+  brassWorn: 0xb4872f,
+  iron: 0x3e4a50,
+  // Ground
+  paddyGreen: 0x7c9a45,
+  youngPaddy: 0xa8be62,
+  wetEarth: 0x6b4a32,
+  lateritePath: 0xa55b3e,
+  backwater: 0x3e6e74,
+  deepChannel: 0x2a5158,
+  sand: 0xd6c293,
+  // Planting
+  elephantEar: 0x3e7f5e,
+  bamboo: 0x8fb34a,
+  bambooNode: 0x6b7f3a,
+  // Dressing
+  clayPot: 0xa55b3e,
+  clothWhite: 0xede7d6,
+  coir: 0xc0a574,
+  boatHull: 0x4a4036,
+  // Weathering tints for timber and laterite
+  weatheredGrey: 0x8e8a7e,
+  weatheredDark: 0x6e6a5e,
+  weatheredTawny: 0xa08c6a,
+  // Baked occlusion
+  groundShade: 0x2a3a3e,
+  contactPatch: 0x26363a,
+} as const;
 
 const gradientMap = (() => {
-  // Eight-band toon ramp. The old three-band ramp jumped from 80/255 straight
-  // to full sun, so a shadowed wall had one flat value to model with. The extra
-  // bands plus a darker floor (40/255) let form read on the shadow side while
-  // still keeping local colour — the bands only shape the terminator.
-  const data = new Uint8Array([
-    40, 40, 40, 255,
-    76, 76, 76, 255,
-    110, 110, 110, 255,
-    142, 142, 142, 255,
-    172, 172, 172, 255,
-    202, 202, 202, 255,
-    230, 230, 230, 255,
-    255, 255, 255, 255,
-  ]);
-  const tex = new THREE.DataTexture(data, 8, 1, THREE.RGBAFormat);
+  // Five-band toon ramp floored at 128/255. The old eight-band ramp bottomed out
+  // at 40/255, which killed the local colour of anything turned from the key; a
+  // 50% floor keeps half of it so form reads without a black terminator.
+  const bands = [128, 160, 192, 224, 255];
+  const data = new Uint8Array(bands.length * 4);
+  for (let i = 0; i < bands.length; i++) {
+    const v = bands[i]!;
+    data[i * 4] = v;
+    data[i * 4 + 1] = v;
+    data[i * 4 + 2] = v;
+    data[i * 4 + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, bands.length, 1, THREE.RGBAFormat);
   tex.needsUpdate = true;
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
@@ -33,6 +77,7 @@ const gradientMap = (() => {
 export const TOON_GRADIENT_MAP = gradientMap;
 
 const palette: Record<string, THREE.MeshToonMaterial> = {};
+const variants = new Map<string, THREE.MeshToonMaterial>();
 
 function mat(
   color: number,
@@ -57,6 +102,8 @@ function mat(
   if (opts.texture) {
     const pair = getSurfaceTextures(opts.texture);
     if (pair) {
+      // The surface maps are neutral detail maps: seams, pits and grain at a
+      // value near 1, so the material colour is the hue the eye reads.
       m.map = pair.map;
       m.bumpMap = pair.bumpMap;
       m.bumpScale = opts.bumpScale ?? 0.04;
@@ -70,18 +117,39 @@ function mat(
   return m;
 }
 
+/**
+ * A vertex-coloured twin of a shared material. Per-instance colour variation and
+ * the baked ground darkening both ride the `color` attribute, and a twin per base
+ * material keeps mergeParts collapsing a whole village to one draw per bucket.
+ */
+export function variantMaterial(base: THREE.Material): THREE.Material {
+  if (!(base instanceof THREE.MeshToonMaterial)) return base;
+  if (base.vertexColors) return base;
+  const cached = variants.get(base.uuid);
+  if (cached) return cached;
+  const twin = base.clone();
+  twin.vertexColors = true;
+  variants.set(base.uuid, twin);
+  return twin;
+}
+
+let contactPatch: THREE.MeshBasicMaterial | null = null;
+
 export const MAT = {
   // Foliage
   leafDark: () => mat(0x3a6b3a),
   leafMid: () => mat(0x4f8f4f),
   leafLight: () => mat(0x6fb56a),
   leafAutumn: () => mat(0xd2743a),
-  leafSakura: () => mat(0xe87a90, { emissive: 0x30121c }),  // mid pink
+  leafSakura: () => mat(0xe87a90, { emissive: 0x30121c }), // mid pink
   leafSakuraLight: () => mat(0xffb7c5, { emissive: 0x14080c }), // sun-facing highlight
   leafSakuraDeep: () => mat(0xb84a62, { emissive: 0x5a2236 }), // shaded underside
   palmFrond: () => mat(0x3f8f5a),
-  bamboo: () => mat(0x8fb34a),
-  bambooNode: () => mat(0x6b8f3a),
+  // Elephant ear (kerai / plantain-relative understory): broad 1.8 m paddles.
+  elephantEar: () => mat(PALETTE.elephantEar, { side: THREE.DoubleSide }),
+  elephantEarLight: () => mat(0x4f9573, { side: THREE.DoubleSide }),
+  bamboo: () => mat(PALETTE.bamboo),
+  bambooNode: () => mat(PALETTE.bambooNode),
   // Banana (Kerala vazha): pale pseudostem, broad deep-green paddles, dry skirt.
   // Leaves are bent planes seen from both sides, hence DoubleSide.
   bananaStem: () => mat(0x7d9a58, { roughness: 0.9 }),
@@ -95,33 +163,59 @@ export const MAT = {
   leafMapleLight: () => mat(0xe06a3a, { emissive: 0x331108 }),
   leafMapleDeep: () => mat(0x9e2b25, { emissive: 0x1c0605 }),
 
-  // Wood / bark
-  bark: () => mat(0x7a5236, { roughness: 1, texture: 'woodPlank', bumpScale: 0.05 }),
-  barkDark: () => mat(0x4a352a, { roughness: 1, texture: 'woodPlank', bumpScale: 0.05 }),
-  woodPlank: () => mat(0x9a6d48, { roughness: 0.85, texture: 'woodPlank', bumpScale: 0.045 }),
-  woodDark: () => mat(0x5a3d29, { roughness: 0.9, texture: 'woodPlank', bumpScale: 0.035 }),
+  // Wood / bark (§7 timber: pale cedar, structural, exposed rafter end)
+  bark: () => mat(PALETTE.paleCedar, { roughness: 1, texture: 'woodPlank', bumpScale: 0.05 }),
+  barkDark: () => mat(PALETTE.timber, { roughness: 1, texture: 'woodPlank', bumpScale: 0.05 }),
+  woodPlank: () => mat(PALETTE.paleCedar, { roughness: 0.85, texture: 'woodPlank', bumpScale: 0.045 }),
+  woodDark: () => mat(PALETTE.timber, { roughness: 0.9, texture: 'woodPlank', bumpScale: 0.035 }),
+  rafter: () => mat(PALETTE.rafterEnd, { roughness: 0.95 }),
+  kumiko: () => mat(PALETTE.kumiko, { roughness: 1 }),
+  shojiPaper: () => mat(PALETTE.shojiPaper, { roughness: 1 }),
 
   // Stone / ground
   stone: () => mat(0x8c887e, { roughness: 1, texture: 'stone', bumpScale: 0.05 }),
   stoneDark: () => mat(0x59554f, { roughness: 1, texture: 'stone', bumpScale: 0.05 }),
-  groundGrass: () => mat(0x6b8e3d, { roughness: 1 }),
-  dirt: () => mat(0x9e7850, { roughness: 1 }),
-  sand: () => mat(0xd9c79a, { roughness: 1 }),
+  groundGrass: () => mat(PALETTE.paddyGreen, { roughness: 1 }),
+  youngPaddy: () => mat(PALETTE.youngPaddy, { roughness: 1 }),
+  dirt: () => mat(PALETTE.wetEarth, { roughness: 1 }),
+  lateritePath: () => mat(PALETTE.lateritePath, { roughness: 1 }),
+  sand: () => mat(PALETTE.sand, { roughness: 1 }),
 
   // Plaster / walls
+  // `plaster` is the near-white used for shide paper and kolam inlay; walls use
+  // the §7 lime plaster and ochre wash instead.
   plaster: () => mat(0xf2e8d5, { roughness: 0.95, texture: 'plaster', bumpScale: 0.02 }),
-  plasterWarm: () => mat(0xe9dcc0, { roughness: 0.95, texture: 'plaster', bumpScale: 0.025 }),
+  limePlaster: () => mat(PALETTE.limePlaster, { roughness: 0.95, texture: 'plaster', bumpScale: 0.02 }),
+  ochreWash: () => mat(PALETTE.ochreWash, { roughness: 0.95, texture: 'plaster', bumpScale: 0.025 }),
 
-  // Roof tiles (spec §1.1: dark slate kawara & Kerala Mangalore terracotta).
+  // Roofs. Three materials, one grammar: terracotta tile, laterite slate, thatch.
+  roofTerracotta: () => mat(PALETTE.roofTerracotta, { roughness: 0.85, texture: 'roofTerracotta', bumpScale: 0.065 }),
+  roofTerracottaSun: () => mat(PALETTE.roofTileBleached, { roughness: 0.8, texture: 'roofTerracotta', bumpScale: 0.05 }),
+  roofLaterite: () => mat(PALETTE.roofLaterite, { roughness: 0.85, texture: 'roofDark', bumpScale: 0.06 }),
+  roofThatch: () => mat(PALETTE.roofThatch, { roughness: 1 }),
+  roofThatchDark: () => mat(PALETTE.roofThatchDark, { roughness: 1 }),
+  roofRidge: () => mat(PALETTE.roofRidge, { roughness: 0.9 }),
+  // Continuous fascia board under every eave — the signature laterite rule.
+  fascia: () => mat(PALETTE.roofLaterite, { roughness: 0.9 }),
+  // Distant kawara silhouette and its tile edge (pagoda, torii cap, bridge lamps).
   roofDark: () => mat(0x3a3d45, { roughness: 0.8, texture: 'roofDark', bumpScale: 0.06 }),
   roofTile: () => mat(0x5a606e, { roughness: 0.75, texture: 'roofDark', bumpScale: 0.05 }),
-  roofTerracotta: () => mat(0xb5643f, { roughness: 0.85, texture: 'roofTerracotta', bumpScale: 0.065 }),
 
   // Brass, rope and laterite tie the Japanese/Kerala fusion details together.
   brass: () => mat(0xd8a94a, { emissive: 0x6b4712, emissiveIntensity: 0.18 }),
+  // §7 brass for lamps: #D9A441 lit from inside at 0.2.
+  brassLamp: () => mat(PALETTE.brass, { emissive: PALETTE.brass, emissiveIntensity: 0.2 }),
+  brassWorn: () => mat(PALETTE.brassWorn, { roughness: 0.8 }),
+  iron: () => mat(PALETTE.iron, { roughness: 0.9 }),
   rope: () => mat(0xd9c49a, {}),
+  coir: () => mat(PALETTE.coir, { roughness: 1 }),
+  clayPot: () => mat(PALETTE.clayPot, { roughness: 0.95 }),
+  clothWhite: () => mat(PALETTE.clothWhite, { roughness: 1 }),
+  boatHull: () => mat(PALETTE.boatHull, { roughness: 0.95 }),
+  tarp: () => mat(PALETTE.weatheredDark, { roughness: 1 }),
   vermillion: () => mat(0xc83e2b, { roughness: 0.7 }),
-  laterite: () => mat(0x9c5f42, { roughness: 1, texture: 'laterite', bumpScale: 0.07 }),
+  laterite: () => mat(PALETTE.lateriteBlock, { roughness: 1, texture: 'laterite', bumpScale: 0.07 }),
+  lateriteDark: () => mat(PALETTE.lateriteCourse, { roughness: 1, texture: 'laterite', bumpScale: 0.07 }),
   noren: () => mat(0x344c66, { roughness: 1 }),
 
   // Cozy amber interior glow for shoji screens and stone lantern chambers.
@@ -129,8 +223,9 @@ export const MAT = {
   // instead of clipping to white (reference lanterns stay honey-coloured).
   shojiGlow: () => mat(0xffaa44, { emissive: 0xffaa44, emissiveIntensity: 0.95, flat: false, texture: 'shojiGlow' }),
 
-  // Water
-  water: () => mat(0x3a7fb5, { roughness: 0.15, flat: false }),
+  // Water — one colour, two states (§7): backwater and the deep channel.
+  water: () => mat(PALETTE.backwater, { roughness: 0.2, flat: false }),
+  deepWater: () => mat(PALETTE.deepChannel, { roughness: 0.2, flat: false }),
 
   // Fire
   flame: () => mat(0xff8a2a, { emissive: 0xff5a1a, emissiveIntensity: 1.4, flat: false }),
@@ -139,10 +234,28 @@ export const MAT = {
   flowerPink: () => mat(0xf2a0c0),
   flowerYellow: () => mat(0xf2d44a),
   flowerWhite: () => mat(0xf0f0f0),
+
+  // Baked occlusion decal (§7 fill and occlusion) — not part of the dye lot
+  // proper, so it lives at the end of the table.
+  contactPatch: (): THREE.MeshBasicMaterial => {
+    if (!contactPatch) {
+      contactPatch = new THREE.MeshBasicMaterial({
+        color: PALETTE.contactPatch,
+        transparent: true,
+        opacity: 0.06,
+        depthWrite: false,
+      });
+    }
+    return contactPatch;
+  },
 } as const;
 
 export function disposePalette(): void {
   for (const m of Object.values(palette)) m.dispose();
   for (const k of Object.keys(palette)) delete palette[k];
+  for (const m of variants.values()) m.dispose();
+  variants.clear();
+  contactPatch?.dispose();
+  contactPatch = null;
   disposeSurfaceTextures();
 }

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { Rng } from '@/utils/rng';
 import { MAT } from './materials';
-import { icoRock, blob, transform, cone, mergeColored, vertexColorMaterial } from './geometry';
+import { box, icoRock, blob, transform, cone, mergeColored, vertexColorMaterial, contactPatchMesh, footprintPatchRadius } from './geometry';
 import { mergeParts, type Part } from './buildings/mergeParts';
+import { roofKit, roofKindForBuilding } from './buildings/roofGrammar';
 
 export interface RockParams {
   radius: number;
@@ -138,18 +139,19 @@ export function createStoneLantern(p: StoneLanternParams = {}): THREE.Group {
     rotation?: readonly [number, number, number],
   ) => parts.push({ geometry, material, position: [x, y, z], rotation });
 
-  // Base
-  at(new THREE.BoxGeometry(0.6, 0.15, 0.6), stoneMat, 0, 0.075, 0);
-  at(new THREE.BoxGeometry(0.46, 0.12, 0.46), stoneMat, 0, 0.21, 0);
+  // Base (chamfered top edges, §7) — geometry.box() is bottom-anchored, so the
+  // y values below are the underside of each course.
+  at(box(0.6, 0.15, 0.6), stoneMat, 0, 0, 0);
+  at(box(0.46, 0.12, 0.46), stoneMat, 0, 0.15, 0);
 
   // Post / column
-  at(new THREE.BoxGeometry(0.24, 0.6, 0.24), stoneMat, 0, 0.57, 0);
+  at(box(0.24, 0.6, 0.24), stoneMat, 0, 0.27, 0);
 
   // Platform (chudai)
-  at(new THREE.BoxGeometry(0.55, 0.1, 0.55), stoneMat, 0, 0.92, 0);
+  at(box(0.55, 0.1, 0.55), stoneMat, 0, 0.87, 0);
 
   // Light chamber (hibukuro) - warm amber paper core (spec §4.1/§5.3).
-  at(new THREE.BoxGeometry(0.34, 0.32, 0.34), MAT.shojiGlow(), 0, 1.13, 0);
+  at(box(0.34, 0.32, 0.34), MAT.shojiGlow(), 0, 0.97, 0);
 
   // Roof (kasa) - 4-sided flared pagoda roof
   at(new THREE.ConeGeometry(0.52, 0.25, 4), stoneMat, 0, 1.41, 0, [0, Math.PI / 4, 0]);
@@ -169,6 +171,7 @@ export function createStoneLantern(p: StoneLanternParams = {}): THREE.Group {
     g.add(mesh);
   }
   for (const part of parts) part.geometry.dispose();
+  g.add(contactPatchMesh(footprintPatchRadius(0.6, 0.6, 1.2)));
   return g;
 }
 
@@ -176,6 +179,8 @@ export interface PagodaParams {
   tiers?: number;
   height?: number;
   seed?: number;
+  regionKey?: string;
+  hamletKey?: string;
 }
 
 /**
@@ -190,8 +195,11 @@ export function createPagoda(p: Partial<PagodaParams> = {}): THREE.Group {
   g.name = 'pagoda';
 
   const timber = MAT.woodDark();
-  const roof = MAT.roofDark();
-  const rim = MAT.roofTile();
+  // Even the skyline anchor wears the hamlet's roof grammar: the choice is a
+  // seeded hash, never hand-assigned.
+  const kit = roofKit(roofKindForBuilding(p.regionKey ?? 'pagoda', p.hamletKey ?? 'gitakure'));
+  const roof = kit.deck;
+  const rim = kit.ridge;
   const plinthMat = MAT.stoneDark();
   const glow = MAT.shojiGlow();
   const brass = MAT.brass();
@@ -208,7 +216,7 @@ export function createPagoda(p: Partial<PagodaParams> = {}): THREE.Group {
   ) => parts.push({ geometry, material, position: [x, y, z], rotation });
 
   // Stone plinth.
-  at(new THREE.BoxGeometry(3.2, 0.6, 3.2), plinthMat, 0, 0.3, 0);
+  at(box(3.2, 0.6, 3.2), plinthMat, 0, 0, 0);
 
   let y = 0.6;
   for (let i = 0; i < tiers; i++) {
@@ -216,22 +224,23 @@ export function createPagoda(p: Partial<PagodaParams> = {}): THREE.Group {
     const w = 3.0 * scale;
     const tierH = bodyH;
 
-    // Timber story body (BoxGeometry is centered, so raise by half its height).
-    at(new THREE.BoxGeometry(w, tierH, w), timber, 0, y + tierH / 2, 0);
+    // Timber story body. geometry.box() starts at its own base, so each course
+    // is placed at the underside it stands on.
+    at(box(w, tierH, w), timber, 0, y, 0);
 
     // Flared kawara roof: a thin slab plus an upturned rim beam.
     const roofW = w * 1.5;
-    at(new THREE.BoxGeometry(roofW, 0.24, roofW), roof, 0, y + tierH + 0.12, 0);
-    at(new THREE.BoxGeometry(roofW + 0.25, 0.12, roofW + 0.25), rim, 0, y + tierH + 0.26, 0);
+    at(box(roofW, 0.24, roofW), roof, 0, y + tierH, 0);
+    at(box(roofW + 0.25, 0.12, roofW + 0.25), rim, 0, y + tierH + 0.2, 0);
 
     // Upturned corner eaves — the shared curve of kawara and Kerala clay roofs.
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         at(
-          new THREE.BoxGeometry(0.4, 0.13, 0.4),
+          box(0.4, 0.13, 0.4),
           rim,
           sx * (roofW / 2 + 0.1),
-          y + tierH + 0.34,
+          y + tierH + 0.275,
           sz * (roofW / 2 + 0.1),
           [-sz * 0.32, 0, sx * 0.32],
         );
@@ -240,7 +249,7 @@ export function createPagoda(p: Partial<PagodaParams> = {}): THREE.Group {
 
     // Warm slit windows give the distant shrine a lived-in glow.
     for (const sx of [-1, 1]) {
-      at(new THREE.BoxGeometry(0.12, tierH * 0.34, 0.05), glow, sx * (w / 2 + 0.03), y + tierH * 0.6, 0);
+      at(box(0.12, tierH * 0.34, 0.05), glow, sx * (w / 2 + 0.03), y + tierH * 0.6 - tierH * 0.17, 0);
     }
 
     y += tierH + 0.42;
@@ -259,6 +268,7 @@ export function createPagoda(p: Partial<PagodaParams> = {}): THREE.Group {
     g.add(mesh);
   }
   for (const part of parts) part.geometry.dispose();
+  g.add(contactPatchMesh(footprintPatchRadius(3.2, 3.2, 1.05)));
   return g;
 }
 
@@ -339,9 +349,10 @@ export function createRiverBoat(p: Partial<RiverBoatParams> = {}): THREE.Group {
   const g = new THREE.Group();
   g.name = 'river-boat';
 
-  const hullMat = MAT.woodPlank();
+  const hullMat = MAT.boatHull();
   const timberMat = MAT.woodDark();
-  const sailMat = MAT.flowerWhite();
+  const sailMat = MAT.clothWhite();
+  const trimMat = MAT.fascia();
 
   const parts: Part[] = [];
   const at = (
@@ -353,8 +364,12 @@ export function createRiverBoat(p: Partial<RiverBoatParams> = {}): THREE.Group {
     rotation?: readonly [number, number, number],
   ) => parts.push({ geometry, material, position: [x, y, z], rotation });
 
-  at(new THREE.BoxGeometry(length, 0.25, width), hullMat, 0, 0.125, 0);
-  at(new THREE.BoxGeometry(length * 0.35, 0.3, width * 0.7), timberMat, -length * 0.15, 0.3, 0);
+  // §7 country boat: #4A4036 hull with a #8E3F2F trim rail, kasavu-white sail.
+  at(box(length, 0.25, width, { groundShade: true }), hullMat, 0, 0, 0);
+  for (const sz of [-1, 1]) {
+    at(box(length * 1.01, 0.06, 0.07), trimMat, 0, 0.22, sz * (width / 2));
+  }
+  at(box(length * 0.35, 0.3, width * 0.7), timberMat, -length * 0.15, 0.25, 0);
   at(new THREE.CylinderGeometry(0.03, 0.03, 1.2, 5), timberMat, 0, 0.8, 0);
   at(new THREE.PlaneGeometry(length * 0.45, 0.9), sailMat, 0, 0.95, 0, [0, Math.PI / 2, 0]);
 
@@ -365,5 +380,111 @@ export function createRiverBoat(p: Partial<RiverBoatParams> = {}): THREE.Group {
     g.add(mesh);
   }
   for (const part of parts) part.geometry.dispose();
+  return g;
+}
+
+function buildMerged(parts: Part[], label: string, shadow = true): THREE.Group {
+  const g = new THREE.Group();
+  g.name = label;
+  for (const mesh of mergeParts(parts, label)) {
+    if (!shadow) {
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+    }
+    g.add(mesh);
+  }
+  for (const part of parts) part.geometry.dispose();
+  return g;
+}
+
+/** Clay kalash: #A55B3E pot with an #EDE7D6 mouth, the threshold offering pot. */
+export function createKalash(p: { seed?: number } = {}): THREE.Group {
+  const rng = new Rng(p.seed ?? 1);
+  const parts: Part[] = [];
+  const at = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    rotation?: readonly [number, number, number],
+  ) => parts.push({ geometry, material, position: [x, y, z], rotation });
+  const h = rng.range(0.26, 0.34);
+  at(new THREE.CylinderGeometry(0.11, 0.16, h, 8), MAT.clayPot(), 0, 0, 0);
+  at(new THREE.CylinderGeometry(0.14, 0.11, 0.07, 8), MAT.clayPot(), 0, h - 0.02, 0);
+  at(new THREE.CylinderGeometry(0.1, 0.12, 0.05, 8), MAT.clothWhite(), 0, h + 0.04, 0);
+  // A sprig of tulsi tucked into the mouth.
+  at(cone(0.09, 0.26, 5), MAT.leafLight(), 0, h + 0.05, 0);
+  return buildMerged(parts, 'kalash');
+}
+
+/** Brass lamp: #D9A441 struck from inside at 0.2 emissive. */
+export function createBrassLamp(p: { seed?: number } = {}): THREE.Group {
+  const rng = new Rng(p.seed ?? 2);
+  const parts: Part[] = [];
+  const at = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    rotation?: readonly [number, number, number],
+  ) => parts.push({ geometry, material, position: [x, y, z], rotation });
+  const stemH = rng.range(0.22, 0.32);
+  at(new THREE.CylinderGeometry(0.07, 0.09, 0.04, 8), MAT.brassWorn(), 0, 0, 0);
+  at(new THREE.CylinderGeometry(0.02, 0.025, stemH, 6), MAT.brassLamp(), 0, 0.03, 0);
+  at(new THREE.CylinderGeometry(0.09, 0.045, 0.06, 8), MAT.brassLamp(), 0, 0.03 + stemH, 0);
+  at(blob(0.045, 1.2, 5), MAT.flame(), 0, 0.11 + stemH, 0);
+  return buildMerged(parts, 'brass-lamp');
+}
+
+/** Coir rope coil: #C0A574, stacked loose rings rather than one torus. */
+export function createCoirCoil(p: { seed?: number } = {}): THREE.Group {
+  const rng = new Rng(p.seed ?? 3);
+  const parts: Part[] = [];
+  const rings = 2 + (rng.chance(0.5) ? 1 : 0);
+  for (let i = 0; i < rings; i++) {
+    const r = 0.14 + rng.range(-0.012, 0.012);
+    const ring = new THREE.TorusGeometry(r, 0.035, 4, 10);
+    ring.rotateX(Math.PI / 2);
+    parts.push({
+      geometry: ring,
+      material: MAT.coir(),
+      position: [rng.range(-0.03, 0.03), 0.035 + i * 0.062, rng.range(-0.03, 0.03)],
+      rotation: [0, rng.range(0, Math.PI), 0],
+    });
+  }
+  return buildMerged(parts, 'coir-coil');
+}
+
+export interface ThresholdClusterParams {
+  seed?: number;
+}
+
+/**
+ * §7 "props, dressed not scattered": the dressing unit is a cluster of three at
+ * a threshold — a kalash, a brass lamp and a dropped coil of coir, set off
+ * each other at a hashed angle so no two thresholds repeat and none of it is
+ * spaced evenly. Position the group at the door; the props stand on y = 0.
+ */
+export function createThresholdCluster(p: ThresholdClusterParams = {}): THREE.Group {
+  const rng = new Rng(p.seed ?? 5);
+  const g = new THREE.Group();
+  g.name = 'threshold-cluster';
+
+  const start = rng.range(0, Math.PI * 2);
+  const near = rng.range(0.18, 0.3);
+  const far = rng.range(0.34, 0.52);
+
+  const kalash = createKalash({ seed: (p.seed ?? 5) + 1 });
+  kalash.position.set(Math.cos(start) * near, 0, Math.sin(start) * near);
+
+  const lamp = createBrassLamp({ seed: (p.seed ?? 5) + 2 });
+  lamp.position.set(Math.cos(start + 2.2) * far, 0, Math.sin(start + 2.2) * far);
+
+  const coil = createCoirCoil({ seed: (p.seed ?? 5) + 3 });
+  coil.position.set(Math.cos(start + 4.3) * far * 0.72, 0, Math.sin(start + 4.3) * far * 0.72);
+
+  g.add(kalash, lamp, coil);
   return g;
 }

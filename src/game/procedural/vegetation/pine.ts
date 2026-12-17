@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Rng } from '@/utils/rng';
-import { MAT } from '../materials';
-import { taperedCylinder, cone, transform } from '../geometry';
+import { MAT, variantMaterial } from '../materials';
+import { bakeGroundShade, taperedCylinder, cone, transform } from '../geometry';
 
 export interface PineParams {
   height: number;
@@ -28,8 +28,8 @@ export function createPine(p: Partial<PineParams> = {}): THREE.Group {
   const rng = new Rng(params.seed);
   const tree = new THREE.Group();
 
-  const trunk = taperedCylinder(params.trunkThickness, params.trunkThickness * 0.6, params.height, 6);
-  tree.add(new THREE.Mesh(trunk, MAT.bark()));
+  const trunk = bakeGroundShade(taperedCylinder(params.trunkThickness, params.trunkThickness * 0.6, params.height, 6));
+  tree.add(new THREE.Mesh(trunk, variantMaterial(MAT.bark())));
 
   for (let i = 0; i < params.layerCount; i++) {
     const t = i / params.layerCount;

@@ -31,8 +31,9 @@ describe('reference-signature procedural assets', () => {
     const boat = createRiverBoat({ seed: 3 });
 
     expect(boat.name).toBe('river-boat');
-    // Hull, timber (cabin + mast) and sail share three materials, so three draws.
-    expect(boat.children).toHaveLength(3);
+    // Hull, laterite trim rail, timber (cabin + mast) and sail share four
+    // materials, so four draws.
+    expect(boat.children).toHaveLength(4);
   });
 
   it('keeps merged props standing on the local origin so callers only set .position', () => {

@@ -27,7 +27,9 @@ function prepare(part: Part): THREE.BufferGeometry {
   if (flat.getAttribute('normal')) flat.deleteAttribute('normal');
   flat.computeVertexNormals();
   for (const attribute of Object.keys(flat.attributes)) {
-    if (attribute !== 'position' && attribute !== 'normal' && attribute !== 'uv') flat.deleteAttribute(attribute);
+    if (attribute !== 'position' && attribute !== 'normal' && attribute !== 'uv' && attribute !== 'color') {
+      flat.deleteAttribute(attribute);
+    }
   }
   if (!flat.getAttribute('uv')) {
     const count = flat.getAttribute('position').count;
@@ -64,6 +66,17 @@ export function mergeParts(parts: readonly Part[], label: string): THREE.Mesh[] 
   const meshes: THREE.Mesh[] = [];
   let index = 0;
   for (const bucket of buckets.values()) {
+    // mergeGeometries needs one attribute layout per bucket, so a bucket whose
+    // parts are a mix of tinted and untinted geometry gets white for the parts
+    // that carry no `color` (and a vertex-coloured material ignores nothing).
+    const tinted = bucket.geometries.some((g) => g.getAttribute('color'));
+    if (tinted) {
+      for (const g of bucket.geometries) {
+        if (g.getAttribute('color')) continue;
+        const count = g.getAttribute('position').count;
+        g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+      }
+    }
     const merged =
       bucket.geometries.length > 1
         ? BufferGeometryUtils.mergeGeometries(bucket.geometries, false)

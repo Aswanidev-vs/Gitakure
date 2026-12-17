@@ -1,12 +1,21 @@
 import * as THREE from 'three';
 import { MAT } from '../materials';
-import { box } from '../geometry';
+import { box, contactPatchMesh, footprintPatchRadius } from '../geometry';
 import { mergeParts, type Part } from './mergeParts';
+import { roofKit, roofKindForBuilding } from './roofGrammar';
+import { eaveRing } from './eave';
+import { tintParts } from '../instanceTint';
 
 export interface GhibliCottageParams {
   width?: number;
   depth?: number;
   height?: number;
+  seed?: number;
+  regionKey?: string;
+  hamletKey?: string;
+  worldSeed?: number;
+  x?: number;
+  z?: number;
 }
 
 /**
@@ -16,7 +25,7 @@ export interface GhibliCottageParams {
  * Note: geometry.box() has its pivot at bottom y=0 (height 0..h).
  */
 export function createGhibliCottage(p: Partial<GhibliCottageParams> = {}): THREE.Group {
-  const params: GhibliCottageParams = { width: 3.6, depth: 2.9, height: 2.2, ...p };
+  const params: GhibliCottageParams = { width: 3.6, depth: 2.9, height: 2.2, seed: 13, ...p };
   const g = new THREE.Group();
   g.name = 'ghibli-cottage';
 
@@ -24,6 +33,8 @@ export function createGhibliCottage(p: Partial<GhibliCottageParams> = {}): THREE
   const d = params.depth ?? 2.9;
   const h = params.height ?? 2.2;
   const plinthH = 0.28;
+  const seed = params.seed ?? 13;
+  const kit = roofKit(roofKindForBuilding(params.regionKey ?? `ghibli-cottage-${seed}`, params.hamletKey ?? 'gitakure'));
 
   const parts: Part[] = [];
   const at = (
@@ -38,8 +49,8 @@ export function createGhibliCottage(p: Partial<GhibliCottageParams> = {}): THREE
   // Laterite stone plinth (y = 0 .. 0.28)
   at(box(w + 0.35, plinthH, d + 0.35), MAT.laterite(), 0, 0, 0);
 
-  // Limewash plaster walls sitting cleanly on plinth (y = 0.28 .. 0.28 + h)
-  at(box(w, h, d), MAT.plasterWarm(), 0, plinthH, 0);
+  // Lime plaster walls sitting cleanly on plinth (y = 0.28 .. 0.28 + h)
+  at(box(w, h, d), MAT.limePlaster(), 0, plinthH, 0);
 
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
@@ -69,24 +80,23 @@ export function createGhibliCottage(p: Partial<GhibliCottageParams> = {}): THREE
     }
   }
 
-  // Two-tier flared hipped roof (lower wide eave skirt + upper pitched cap)
+  // Two-tier flared hipped roof (lower wide eave skirt + upper pitched cap).
+  // Both tiers take the hamlet's roof material and the shared eave silhouette:
+  // 0.12-0.18 m corner lift, exposed rafter tails and a laterite fascia.
   const wallTop = plinthH + h;
-  at(
-    new THREE.ConeGeometry(Math.max(w, d) * 0.88, h * 0.55, 4),
-    MAT.roofTerracotta(),
-    0,
-    wallTop + h * 0.22,
-    0,
-    [0, Math.PI / 4, 0],
-  );
-  at(
-    new THREE.ConeGeometry(Math.max(w, d) * 0.62, h * 0.68, 4),
-    MAT.roofTerracotta(),
-    0,
-    wallTop + h * 0.52,
-    0,
-    [0, Math.PI / 4, 0],
-  );
+  const lowerR = Math.max(w, d) * 0.88;
+  const lowerH = h * 0.55;
+  const lowerY = wallTop + h * 0.22;
+  at(new THREE.ConeGeometry(lowerR, lowerH, 4), kit.deck, 0, lowerY, 0, [0, Math.PI / 4, 0]);
+  at(new THREE.ConeGeometry(Math.max(w, d) * 0.62, h * 0.68, 4), kit.course, 0, wallTop + h * 0.52, 0, [0, Math.PI / 4, 0]);
+  for (const part of eaveRing({
+    halfSpan: lowerR / Math.SQRT2,
+    eaveY: lowerY - lowerH / 2,
+    overhang: 0.42,
+    seed: seed + 41,
+  })) {
+    parts.push(part);
+  }
 
   // Stone hearth chimney + terracotta pot
   at(box(0.4, 1.15, 0.4), MAT.stoneDark(), w * 0.28, wallTop + 0.2, -d * 0.18);
@@ -98,7 +108,14 @@ export function createGhibliCottage(p: Partial<GhibliCottageParams> = {}): THREE
   lanternLight.position.set(0.55, wallTop - 0.22, d / 2 + 0.35);
   g.add(lanternLight);
 
+  tintParts(parts, {
+    worldSeed: params.worldSeed ?? 0,
+    x: params.x ?? (seed % 97) - 48,
+    z: params.z ?? ((seed * 7) % 89) - 44,
+  });
+
   for (const mesh of mergeParts(parts, 'cottage')) g.add(mesh);
   for (const part of parts) part.geometry.dispose();
+  g.add(contactPatchMesh(footprintPatchRadius(w + 0.35, d + 0.35, 1.1)));
   return g;
 }
