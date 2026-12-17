@@ -174,31 +174,31 @@ function buildDeer(): AnimalMesh {
   return { group, head, legs, geometries, height: 1.5 };
 }
 
-function buildBoar(): AnimalMesh {
+function buildHare(): AnimalMesh {
   const geometries: THREE.BufferGeometry[] = [];
   const group = new THREE.Group();
-  group.name = 'wild-boar';
+  group.name = 'wild-hare';
 
-  const body = add(group, new THREE.CapsuleGeometry(0.34, 0.58, 4, 8), MAT.barkDark(), geometries, [0, 0.72, 0]);
+  const body = add(group, new THREE.CapsuleGeometry(0.13, 0.24, 4, 8), MAT.bark(), geometries, [0, 0.24, 0]);
   body.rotation.x = Math.PI / 2;
-  add(group, new THREE.BoxGeometry(0.16, 0.22, 0.3), MAT.barkDark(), geometries, [0, 0.9, -0.02]);
+  // Two long ears and a white scut are the whole silhouette in the grass.
+  add(group, new THREE.SphereGeometry(0.05, 6, 5), CREAM(), geometries, [0, 0.26, -0.24]);
 
   const head = new THREE.Object3D();
-  head.position.set(0, 0.8, 0.44);
+  head.position.set(0, 0.32, 0.18);
   group.add(head);
-  add(head, new THREE.SphereGeometry(0.22, 8, 6), MAT.barkDark(), geometries, [0, 0, 0.1]);
-  add(head, new THREE.BoxGeometry(0.15, 0.12, 0.16), CLAY(), geometries, [0, -0.06, 0.28]);
-  add(head, new THREE.ConeGeometry(0.022, 0.14, 5), CREAM(), geometries, [-0.07, -0.02, 0.3], [-0.5, 0, 0.2]);
-  add(head, new THREE.ConeGeometry(0.022, 0.14, 5), CREAM(), geometries, [0.07, -0.02, 0.3], [-0.5, 0, -0.2]);
+  add(head, new THREE.SphereGeometry(0.085, 7, 6), MAT.bark(), geometries, [0, 0.01, 0.03]);
+  add(head, new THREE.BoxGeometry(0.03, 0.17, 0.02), MAT.bark(), geometries, [-0.04, 0.12, -0.02], [0.2, 0, 0.25]);
+  add(head, new THREE.BoxGeometry(0.03, 0.17, 0.02), MAT.bark(), geometries, [0.04, 0.12, -0.02], [0.2, 0, -0.25]);
 
   const legs = legsAt(group, geometries, {
-    radius: 0.05,
-    length: 0.42,
-    spread: 0.19,
-    inset: 0.26,
-    material: MAT.woodDark(),
+    radius: 0.022,
+    length: 0.16,
+    spread: 0.08,
+    inset: 0.13,
+    material: MAT.bark(),
   });
-  return { group, head, legs, geometries, height: 1.0 };
+  return { group, head, legs, geometries, height: 0.35 };
 }
 
 function buildPheasant(): AnimalMesh {
@@ -236,7 +236,46 @@ export function buildFarmMesh(kind: FarmKind): AnimalMesh {
 }
 
 export function buildWildMesh(kind: WildKind): AnimalMesh {
-  if (kind === 'boar') return buildBoar();
+  if (kind === 'hare') return buildHare();
   if (kind === 'pheasant') return buildPheasant();
   return buildDeer();
+}
+
+export interface PenProp {
+  group: THREE.Group;
+  geometries: THREE.BufferGeometry[];
+}
+
+/** The hen coop: a raised box on four legs, open toward +z with a nesting box. */
+export function buildCoop(): PenProp {
+  const geometries: THREE.BufferGeometry[] = [];
+  const group = new THREE.Group();
+  group.name = 'hen-coop';
+
+  for (const x of [-0.32, 0.32]) {
+    for (const z of [-0.26, 0.26]) {
+      add(group, new THREE.CylinderGeometry(0.035, 0.045, 0.32, 6), MAT.woodDark(), geometries, [x, 0.16, z]);
+    }
+  }
+  add(group, new THREE.BoxGeometry(0.9, 0.46, 0.72), MAT.woodPlank(), geometries, [0, 0.55, 0]);
+  add(group, new THREE.BoxGeometry(1.02, 0.06, 0.86), MAT.roofTerracotta(), geometries, [0, 0.8, -0.02], [-0.12, 0, 0]);
+  // The nesting box sits low in the front wall, where the eggs are lifted from.
+  add(group, new THREE.BoxGeometry(0.36, 0.26, 0.08), MAT.woodDark(), geometries, [0, 0.46, 0.37]);
+  add(group, new THREE.BoxGeometry(0.3, 0.05, 0.1), MAT.rope(), geometries, [0, 0.34, 0.38], [0.3, 0, 0]);
+  return { group, geometries };
+}
+
+/** A lean-to for the goat and the cow: four posts under a sloped thatch. */
+export function buildShelter(): PenProp {
+  const geometries: THREE.BufferGeometry[] = [];
+  const group = new THREE.Group();
+  group.name = 'animal-shelter';
+
+  for (const x of [-0.95, 0.95]) {
+    add(group, new THREE.CylinderGeometry(0.055, 0.065, 1.85, 6), MAT.woodDark(), geometries, [x, 0.92, -0.6]);
+    add(group, new THREE.CylinderGeometry(0.045, 0.055, 1.3, 6), MAT.woodDark(), geometries, [x, 0.65, 0.6]);
+    add(group, new THREE.BoxGeometry(0.06, 0.07, 1.5), MAT.woodPlank(), geometries, [x, 1.32, 0], [-0.24, 0, 0]);
+  }
+  add(group, new THREE.BoxGeometry(2.3, 0.09, 1.7), MAT.rope(), geometries, [0, 1.5, -0.02], [-0.24, 0, 0]);
+  return { group, geometries };
 }
