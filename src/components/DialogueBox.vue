@@ -157,7 +157,7 @@ const portraitKind = computed<PortraitKind>(() => {
 .speaker-name {
   display: inline-block;
   margin-bottom: 6px;
-  color: #8e3f2f;
+  color: #b8452c;
   font-family: var(--font-display);
   font-size: 17px;
   font-weight: 600;

@@ -1,35 +1,37 @@
-/* Backwater Kasavu — the one dye (three steps of indigo), one weave (1px seams),
-   one metal (brass as thread or hem only). Every surface is opaque. */
+/* Golden Cedar — warm umber wood with real value steps, washi parchment,
+   lantern amber and sunset terracotta as threads. Every surface is opaque
+   except modal scrims and the main-menu vignette. */
 :root {
   color-scheme: dark;
-  --gk-bg: #0f1a20;
-  --gk-fg: #ede7d6;
-  --gk-accent: #d9a441;
+  --gk-bg: #1a1510;
+  --gk-fg: #f8f1e4;
+  --gk-accent: #ebb04d;
 
-  --n-950: #0f1a20;
-  --n-800: #1a2c35;
-  --n-600: #24404a;
-  --n-400: #8b9ea0;
-  --n-200: #b7c4c2;
-  --n-100: #d9ded4;
-  --n-50: #ede7d6;
-  --accent-primary: #d9a441;
-  --accent-secondary: #a9543c;
-  --parchment: #ede7d6;
-  --parchment-border: #4e7a86;
-  --ink: #14242c;
+  --n-950: #1a1510;
+  --n-800: #261f18;
+  --n-600: #3d3124;
+  --n-400: #a89984;
+  --n-200: #d5c7b2;
+  --n-100: #ebe0cc;
+  --n-50: #f8f1e4;
+  --accent-primary: #ebb04d;
+  --accent-secondary: #d96b43;
+  --parchment: #f3dfb8;
+  --parchment-border: #6e5840;
+  --ink: #261b10;
   --font-display: 'Shippori Mincho', 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', ui-serif, serif;
   --font-body: 'Zen Kaku Gothic New', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Noto Sans', system-ui, sans-serif;
 
-  --gk-hem: #d9a441;
-  --gk-hem-under: #a9543c;
-  --gk-shadow: 0 10px 28px rgba(4, 12, 16, 0.45);
-  --gk-focus: #d9a441;
+  --gk-hem: #ebb04d;
+  --gk-hem-under: #d96b43;
+  --gk-shadow: 0 10px 28px rgba(10, 7, 4, 0.55);
+  --gk-focus: #ebb04d;
+  --gk-scrim: rgba(20, 15, 10, 0.78);
 
-  --gk-status-success: #7fa76a;
-  --gk-status-warning: #d08a5a;
-  --gk-status-error: #e0795f;
-  --gk-status-info: #6fb0b8;
+  --gk-status-success: #82ce8c;
+  --gk-status-warning: #f2a457;
+  --gk-status-error: #f27d6a;
+  --gk-status-info: #6fc9e4;
 
   --gk-ease: cubic-bezier(0.2, 0, 0, 1);
   --gk-motion-state: 120ms;

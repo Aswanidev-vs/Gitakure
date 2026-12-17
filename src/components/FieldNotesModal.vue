@@ -47,7 +47,7 @@ const found = computed(() => props.entries.filter((entry) => entry.found));
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(15, 26, 32, 0.78);
+  background: var(--gk-scrim);
   font-family: var(--font-body);
 }
 

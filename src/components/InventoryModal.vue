@@ -127,7 +127,7 @@ function handleDrop() {
   justify-content: center;
   padding: 16px;
   z-index: 400;
-  background: rgba(15, 26, 32, 0.78);
+  background: var(--gk-scrim);
   font-family: var(--font-body);
   user-select: none;
 }

@@ -1,6 +1,6 @@
 # DIRECTION.md — Gitakure
 
-Replaces the old parchment/ink/amber system. Direction name: **Backwater Kasavu**.
+Replaces the old parchment/ink/amber system. Direction name: **Backwater Dusk** — a palette revision of the first Backwater Kasavu pass: the same indigo cloth, but saturated and stepped so surfaces separate, with warm cloth white, brighter kasavu brass and laterite vermilion as threads. The main menu is a translucent vignette that thins into the scene, not an opaque slab.
 
 ## 1. Five lines
 
@@ -28,27 +28,27 @@ Replaces the old parchment/ink/amber system. Direction name: **Backwater Kasavu*
 
 | Existing name | New value | Job |
 | --- | --- | --- |
-| `--gk-bg` | `#0F1A20` | App shell / behind canvas |
-| `--gk-fg` | `#EDE7D6` | Cloth white, default text |
-| `--gk-accent` | `#D9A441` | Kasavu brass; focus ring, hem, thread |
-| `--n-950` | `#0F1A20` | **Surface 0** — menu field, modal scrim base, silhouette fill |
-| `--n-800` | `#1A2C35` | **Surface 1** — everything opaque that sits over the scene: panels, HUD chips, toast, modal body |
-| `--n-600` | `#24404A` | **Surface 2** — selected row, readout plate, keycap field; also the decorative 1px separator inside a surface |
-| `--n-400` | `#8B9EA0` | Text 3, muted (captions, meta, disabled). **Only on surface 1** (5.15:1); on surface 2 it fails at 3.93:1 — use `--n-200` there |
-| `--n-200` | `#B7C4C2` | Text 2, secondary (8.0:1 on S1, 6.1:1 on S2) |
-| `--n-100` | `#D9DED4` | Hover text, unselected tab label |
-| `--n-50` | `#EDE7D6` | Text 1, primary cloth white (11.7:1 on S1, 8.9:1 on S2) |
-| `--accent-primary` | `#D9A441` | Brass — hem, thread, focus ring, the one live figure. Never a fill |
-| `--accent-secondary` | `#A9543C` | Laterite — the 1px underrule of a hem, the "attention" thread, selected-row thread fallback |
-| `--parchment` | `#EDE7D6` | Cloth-white **surface**: dialogue card, primary button fill. Existing `color: var(--parchment)` usages resolve to cloth-white text and stay correct |
-| `--parchment-border` | `#4E7A86` | Text 4 / the only 1px boundary token (3.06:1 on S1, 3.8:1 on cloth white) |
-| `--ink` | `#14242C` | Text on cloth white (12.9:1) |
+| `--gk-bg` | `#0E1430` | App shell / behind canvas |
+| `--gk-fg` | `#F7EEDB` | Cloth white, default text |
+| `--gk-accent` | `#F2B23C` | Kasavu brass; focus ring, hem, thread |
+| `--n-950` | `#0E1430` | **Surface 0** — menu field base, modal rail, silhouette fill |
+| `--n-800` | `#1A2450` | **Surface 1** — everything opaque that sits over the scene: panels, HUD chips, toast, modal body |
+| `--n-600` | `#283A78` | **Surface 2** — selected row, readout plate, keycap field; also the decorative 1px separator inside a surface |
+| `--n-400` | `#ADB0D8` | Text 3, muted (captions, meta, disabled). 7.07:1 on surface 1; 5.07:1 on surface 2 |
+| `--n-200` | `#D2CCBE` | Text 2, secondary (9.29:1 on S1, 6.67:1 on S2) |
+| `--n-100` | `#E6DCC5` | Hover text, unselected tab label |
+| `--n-50` | `#F7EEDB` | Text 1, primary cloth white (12.89:1 on S1, 9.26:1 on S2) |
+| `--accent-primary` | `#F2B23C` | Brass — hem, thread, focus ring, the one live figure. Never a fill |
+| `--accent-secondary` | `#E06046` | Laterite vermilion — the 1px underrule of a hem, the "attention" thread |
+| `--parchment` | `#F7EEDB` | Cloth-white **surface**: dialogue card, primary button fill |
+| `--parchment-border` | `#5C6FC0` | Text 4 / the only 1px boundary token (3.18:1 on S1) |
+| `--ink` | `#101838` | Text on cloth white (15.05:1) |
 | `--font-display` | `'Shippori Mincho', 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', ui-serif, serif` | Words |
 | `--font-body` | `'Zen Kaku Gothic New', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Noto Sans', system-ui, sans-serif` | Everything else, and all figures |
 
-Add these five; change no other name: `--gk-hem: #D9A441`, `--gk-hem-under: #A9543C`, `--gk-shadow: 0 10px 28px rgba(4, 12, 16, 0.45)`, `--gk-focus: #D9A441`, `--gk-status-*`.
+Add these: `--gk-hem: #F2B23C`, `--gk-hem-under: #E06046`, `--gk-shadow: 0 10px 28px rgba(6, 9, 28, 0.5)`, `--gk-focus: #F2B23C`, `--gk-scrim: rgba(14, 20, 48, 0.78)`, `--gk-status-*`.
 
-Status (text and thread only, always paired with a word): success `#7FA76A` (5.1:1), warning `#D08A5A` (5.1:1), error `#E0795F` (4.7:1), info `#6FB0B8` (5.8:1) — all measured on `--n-800`.
+Status (text and thread only, always paired with a word): success `#82CE8C` (7.9:1), warning `#F2A457` (7.2:1), error `#F27D6A` (5.6:1), info `#6FC9E4` (7.9:1) — all measured on `--n-800`.
 
 **Spacing** — 4 / 8 / 12 / 16 / 20 / 24 / 32 / 48. Screen gutter 16px (12px under 640px). Panel padding 16. Row height 44px when interactive, 40px when read-only. Gaps inside a group < gaps between groups.
 
@@ -128,7 +128,7 @@ One archetype for fishing, farming, animals, hunting, cooking, family. Six agent
 
 **The errand affordance (sandbox framing)** — `GameDirector`'s goal and the daily summary are rendered as a **margin note inside the almanac chip, and nowhere else**: a 2px brass thread, then `goal.title` as a plain sentence in Zen 12/400 `--n-200`, and — only after dusk — `daySummary` as a second line in `--n-400`. **The progress numbers, the `note-progress` track, the `0/2` counter, the done/now state label, the pin dot and the parchment card are all deleted.** The `A hint` disclosure stays, restyled: Zen 12/500 `--n-400`, 44px tall, 1px `--n-600` underline, and its text opens in place as a third muted line. There is no quest tracker, no waypoint, no minimap pin, no sound, no auto-open, no count of finished goals, and no place in the interface where a goal is called complete. If the player never reads it, nothing is lost.
 
-**Main menu** — No gradient scrim. A full-height **indigo field** `420px` wide (`100%` under 640px) at `--n-950`, opaque, with a 1px `--parchment-border` seam and a vertical kasavu hem down the seam — the seam between cloth and world. Wordmark in Mincho 600 cloth white, no text-shadow. The sun/mountain/cloud mark redrawn flat in three colours: `--n-50` line, `#D9A441` sun, laterite `#A9543C` ridge; drop its `drop-shadow` filter. Under the wordmark, one line in Zen 14/400 `--n-200`: `A quiet countryside. Wander, or don't.` — the old tagline is deleted, and it contains a word the brand refuses. Menu items are **rows, not pills**: 44px min-height, Zen 16/500 `--n-50`, radius 4px; the current row gets a 3px brass thread at left and a `--n-600` field; hover steps the field, never translates. Footer: version and save status in Zen 12/400 `--n-400`. **Must never become** a centred stack, a gradient over the scene, an amber pill, or a five-item button bar.
+**Main menu** — A **vignette**, not a slab (user override of the opaque field): a `460px` full-height strip (`100%` under 640px) of deep indigo cloth that is dense behind the wordmark and the rows (`rgba(10, 15, 42, 0.95)` at the left, still `0.93` across the row width) and thins to fully transparent over its last quarter, so the world runs under the cloth's edge. No seam line, no hem on the edge. Rows stay ≤ 320px wide and selected/hover use translucent indigo (`rgba(88, 112, 200, 0.42)` / `0.26`) with the 3px brass thread at left; the footer rule fades out with `border-image`. Wordmark in Mincho 600 cloth white, no text-shadow. The sun/mountain/cloud mark redrawn flat in three colours: `--n-50` line, `#D9A441` sun, laterite `#A9543C` ridge; drop its `drop-shadow` filter. Under the wordmark, one line in Zen 14/400 `--n-200`: `A quiet countryside. Wander, or don't.` — the old tagline is deleted, and it contains a word the brand refuses. Menu items are **rows, not pills**: 44px min-height, Zen 16/500 `--n-50`, radius 4px; the current row gets a 3px brass thread at left and a `--n-600` field; hover steps the field, never translates. Footer: version and save status in Zen 12/400 `--n-400`. **Must never become** a centred stack, a gradient over the scene, an amber pill, or a five-item button bar.
 
 **Pause and settings** — The Leaf at modal scale: `width: min(720px, 94vw)`, `--n-800`, radius 12px, 1px boundary, `--gk-shadow`, scrim `#0F1A20` at 78% (a scrim may be translucent; no surface may). Title in Mincho 24/600; a left rail of section rows at 44px with the brass thread on the active one; the right column holds controls, not cards. Switch is a 44×24 track (`--n-600`) with an `--n-50` knob and the word `On` / `Off` in Zen 12/400 beside it. Slider is a 4px thread track with a 14px brass knob and a 2px `--n-800` ring; its value is a tabular readout, not a tooltip. `accent-color: #D9A441`. Close is the header text button. **Must never become** a cream sheet, a pill button, a card grid, or a control without a visible focus ring.
 

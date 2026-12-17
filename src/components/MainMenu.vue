@@ -109,40 +109,26 @@ const showAbout = ref(false);
   color: var(--n-50);
 }
 
-/* 420px of opaque indigo; the seam carries the only gold on screen. */
+/* A vignette, not a slab: deep indigo behind the wordmark and the rows, thinning
+   to nothing on the right so the world runs under the cloth's edge. */
 .menu-field {
   position: relative;
   pointer-events: auto;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  width: 420px;
+  width: 460px;
   max-width: 100%;
   height: 100%;
-  padding: 40px 32px 24px;
-  background: var(--n-950);
-  border-right: 1px solid var(--parchment-border);
-}
-
-/* Vertical kasavu hem down the seam: 2px brass over 1px laterite. */
-.menu-field::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--gk-hem);
-}
-
-.menu-field::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 2px;
-  bottom: 0;
-  width: 1px;
-  background: var(--gk-hem-under);
+  padding: 40px 32px 24px 40px;
+  background: linear-gradient(
+    to right,
+    rgba(22, 17, 12, 0.92) 0%,
+    rgba(22, 17, 12, 0.88) 68%,
+    rgba(26, 20, 14, 0.68) 80%,
+    rgba(26, 20, 14, 0.32) 91%,
+    rgba(26, 20, 14, 0) 100%
+  );
 }
 
 /* Brand */
@@ -157,16 +143,16 @@ const showAbout = ref(false);
 }
 
 .mark-sun {
-  fill: #d9a441;
+  fill: var(--gk-hem);
 }
 
 .mark-ridge {
-  fill: #a9543c;
+  fill: var(--accent-secondary);
 }
 
 .mark-line {
   fill: none;
-  stroke: #ede7d6;
+  stroke: var(--n-50);
   stroke-width: 2.4;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -205,6 +191,7 @@ const showAbout = ref(false);
   display: flex;
   align-items: center;
   width: 100%;
+  max-width: 320px;
   min-height: 44px;
   padding: 10px 14px;
   border: none;
@@ -221,11 +208,18 @@ const showAbout = ref(false);
 }
 
 .menu-row:hover {
-  background: var(--n-600);
+  background: rgba(235, 176, 77, 0.14);
 }
 
 .menu-row.is-current {
-  background: var(--n-600);
+  background: linear-gradient(
+    90deg,
+    rgba(243, 223, 184, 0.22) 0%,
+    rgba(235, 176, 77, 0.12) 65%,
+    rgba(235, 176, 77, 0) 100%
+  );
+  color: var(--n-50);
+  font-weight: 600;
 }
 
 .menu-row.is-current::before {
@@ -246,7 +240,7 @@ const showAbout = ref(false);
 }
 
 .menu-row.is-current:disabled {
-  background: var(--n-600);
+  background: rgba(88, 112, 200, 0.42);
   color: var(--n-200);
 }
 
@@ -255,7 +249,9 @@ const showAbout = ref(false);
   align-items: baseline;
   gap: 12px;
   padding-top: 16px;
-  border-top: 1px solid var(--n-600);
+  /* The rule fades out with the cloth instead of ending in mid-air. */
+  border-top: 1px solid transparent;
+  border-image: linear-gradient(to right, rgba(92, 111, 192, 0.75), rgba(92, 111, 192, 0)) 1;
 }
 
 .version-label,
@@ -280,7 +276,7 @@ const showAbout = ref(false);
   padding: 16px;
   z-index: 500;
   pointer-events: auto;
-  background: rgba(15, 26, 32, 0.78);
+  background: var(--gk-scrim);
 }
 
 .about-modal {

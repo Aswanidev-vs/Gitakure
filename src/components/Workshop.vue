@@ -243,7 +243,7 @@ onBeforeUnmount(() => {
   height: 24px;
   margin: 0;
   background: transparent;
-  accent-color: #d9a441;
+  accent-color: var(--gk-accent);
   cursor: pointer;
 }
 

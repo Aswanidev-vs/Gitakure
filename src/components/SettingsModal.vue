@@ -394,7 +394,7 @@ function apply() {
   justify-content: center;
   padding: 16px;
   z-index: 450;
-  background: rgba(15, 26, 32, 0.78);
+  background: var(--gk-scrim);
   font-family: var(--font-body);
   user-select: none;
 }
@@ -471,6 +471,9 @@ function apply() {
   display: flex;
   flex-direction: column;
   padding: 8px;
+  /* One step darker than the panel: the rail reads as its own strip, not a
+     seam drawn on a flat sheet. */
+  background: var(--n-950);
   border-right: 1px solid var(--n-600);
 }
 
@@ -596,7 +599,7 @@ function apply() {
   height: 24px;
   margin: 0;
   background: transparent;
-  accent-color: #d9a441;
+  accent-color: var(--gk-accent);
   cursor: pointer;
 }
 

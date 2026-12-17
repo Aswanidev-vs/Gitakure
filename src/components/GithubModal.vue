@@ -88,7 +88,7 @@ function disconnect() {
   justify-content: center;
   padding: 16px;
   z-index: 500;
-  background: rgba(15, 26, 32, 0.78);
+  background: var(--gk-scrim);
   font-family: var(--font-body);
 }
 
