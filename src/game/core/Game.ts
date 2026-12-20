@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { GameLoop } from './GameLoop';
 import { GameBridge, gameBridge, type FieldNoteEntry, type GameCommand } from './GameBridge';
@@ -146,7 +144,6 @@ export class Game {
   private spouseRelocatedFrom: { name: string; home: THREE.Vector3; schedule: NPCScheduleEntry[] } | null = null;
   private lastKnownDay = 1;
   private composer: EffectComposer | null = null;
-  private gtao: GTAOPass | null = null;
   private lastSaveTime = 0;
   /** Adaptive resolution policy, fed by real render frame times. */
   private readonly resolution = new ResolutionScaler();
@@ -311,8 +308,10 @@ export class Game {
   /**
    * Build the post chain for the current quality preset.
    *
-   * Order: scene into a multisampled HDR target -> half-res GTAO -> bloom ->
-   * OutputPass (the single tone-map + sRGB conversion) -> FXAA on low only.
+   * Order: scene into a multisampled HDR target -> OutputPass (the single
+   * tone-map + sRGB conversion) -> FXAA on low only. DIRECTION.md §7 suspends
+   * the second post effect: the toon ramp, baked ground shading and contact
+   * patches do the grounding, and lanterns glow through their emissive alone.
    */
   private buildComposer(): void {
     if (this.composer) {
@@ -336,25 +335,6 @@ export class Game {
     composer.setSize(width, height);
 
     composer.addPass(new RenderPass(this.sceneManager.scene, this.camera.camera));
-
-    this.gtao = null;
-    if (this.settings.graphics.quality !== 'low') {
-      // GTAO grounds props that have no baked vertex AO. It re-renders the scene
-      // into a normal/depth gbuffer, so it runs at half resolution: the effect
-      // only carries low frequencies and full res would cost a second beauty
-      // pass.
-      const ao = new GTAOPass(this.sceneManager.scene, this.camera.camera, 1, 1);
-      ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.2, thickness: 1, scale: 1.1 });
-      composer.addPass(ao);
-      this.gtao = ao;
-    }
-
-    // Gentle halo only: threshold above the emissive paper/shoji range so
-    // lanterns read as warm cores with a soft edge, not blown white discs.
-    // Exposure is neutral-mapped at 1.0 now, so the same emissive lanterns sit
-    // brighter: a higher threshold and a softer radius keep the halo a glow
-    // around the flame instead of a white orb.
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), 0.11, 0.35, 1.18));
     composer.addPass(new OutputPass());
     if (samples === 0) composer.addPass(new FXAAPass());
 
@@ -362,7 +342,7 @@ export class Game {
     this.applyComposerSize();
   }
 
-  /** Keep the composer, its passes and the half-res AO in step with the canvas. */
+  /** Keep the composer in step with the canvas. */
   private applyComposerSize(): void {
     if (!this.composer) return;
     const width = Math.max(1, this.container.clientWidth);
@@ -370,11 +350,6 @@ export class Game {
     const ratio = this.renderer.instance.getPixelRatio();
     this.composer.setPixelRatio(ratio);
     this.composer.setSize(width, height);
-    // composer.setSize resizes every pass, so pull the AO back down afterwards.
-    this.gtao?.setSize(
-      Math.max(1, Math.round(width * ratio * 0.5)),
-      Math.max(1, Math.round(height * ratio * 0.5)),
-    );
     this.interactionLabel?.setSize(width, height);
   }
 
@@ -1821,7 +1796,7 @@ export class Game {
         this.renderer.setRenderScale(1);
         this.lighting.setShadows(preset.shadows);
         this.lighting.setShadowMapSize(this.shadowMapSize());
-        // Samples, AO and FXAA all live on the composer, so the preset change
+        // MSAA samples and FXAA live on the composer, so the preset change
         // needs a fresh chain rather than just a renderer flag.
         this.buildComposer();
         break;
