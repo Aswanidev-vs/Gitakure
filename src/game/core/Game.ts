@@ -515,6 +515,18 @@ export class Game {
     this.applyTimeOfDay(MORNING_TIME, true);
     this.bridge.send({ type: 'inventory', items: this.inventory.list() });
     this.emitNotes();
+    // A fresh journey opens with one quiet line naming the controls; the
+    // world prompt already teaches F, this covers moving before the first
+    // villager is within reach.
+    const coarse = typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(pointer: coarse)').matches;
+    this.playRuntime.toast(
+      coarse
+        ? 'Drag the stick to walk · Use talks to the world'
+        : 'WASD to walk · Shift to run · Space to jump · F to interact',
+      'info',
+    );
     this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
     this.saveNow();
   }

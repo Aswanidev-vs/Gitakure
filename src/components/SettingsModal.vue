@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { ref, reactive, watch } from 'vue';
 import { gameBridge } from '@/game/core/GameBridge';
+import { useDialogFocus } from '@/composables/useDialogFocus';
 import { plainSettings, type GameSettings, type GraphicsQuality } from '@/types';
 
 const props = defineProps<{ settings: GameSettings; open: boolean }>();
 const emit = defineEmits<{ close: []; change: [settings: GameSettings]; characterModel: [model: 'female' | 'male']; returnToMenu: [] }>();
+
+const dialogRef = ref<HTMLElement | null>(null);
+useDialogFocus(dialogRef, () => props.open);
 
 const activeTab = ref<'graphics' | 'audio' | 'controls' | 'accessibility' | 'github'>('graphics');
 
@@ -63,7 +67,7 @@ function apply() {
 
 <template>
   <div v-if="open" class="settings-backdrop" @click.self="emit('close')">
-    <div class="settings-leaf" role="dialog" aria-modal="true" aria-label="Settings">
+    <div ref="dialogRef" class="settings-leaf" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1">
       <header class="settings-header">
         <h2 class="settings-title">Settings</h2>
         <button class="text-close" type="button" @click="emit('close')">Close</button>

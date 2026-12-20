@@ -49,9 +49,12 @@ export class InteractionLabel {
       }
       return;
     }
-    if (text !== this.text) {
-      this.text = text;
-      this.element.textContent = text;
+    // The system emits "[F] Verb"; the ticket draws its own F keycap in CSS
+    // (`.world-prompt::before`), so the DOM text is the verb alone.
+    const verb = text.replace(/^\[[A-Za-z]\]\s*/, '');
+    if (verb !== this.text) {
+      this.text = verb;
+      this.element.textContent = verb;
       this.element.style.display = '';
       this.object.visible = true;
     }

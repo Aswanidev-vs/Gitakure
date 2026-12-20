@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
+import { useDialogFocus } from '@/composables/useDialogFocus';
 import type { FieldNoteEntry } from '@/game/core/GameBridge';
 
 const props = defineProps<{
@@ -8,13 +9,15 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ close: [] }>();
+const dialogRef = ref<HTMLElement | null>(null);
+useDialogFocus(dialogRef, () => props.open);
 
 const found = computed(() => props.entries.filter((entry) => entry.found));
 </script>
 
 <template>
   <div v-if="open" class="notes-backdrop" @click.self="emit('close')">
-    <section class="notes-leaf" role="dialog" aria-modal="true" aria-label="Field notes">
+    <section ref="dialogRef" class="notes-leaf" role="dialog" aria-modal="true" aria-label="Field notes" tabindex="-1">
       <header class="notes-header">
         <h2 class="notes-title">Field notes</h2>
         <button class="text-close" type="button" @click="emit('close')">Close</button>

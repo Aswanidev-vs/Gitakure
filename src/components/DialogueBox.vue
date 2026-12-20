@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import CharacterPortrait from './CharacterPortrait.vue'
+import { useDialogFocus } from '@/composables/useDialogFocus'
 
 type PortraitKind = 'traveler' | 'mika' | 'elder' | 'elderWoman' | 'child' | 'maiden' | 'farmer'
 
@@ -11,6 +12,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ close: [] }>()
+const dialogRef = ref<HTMLElement | null>(null)
+useDialogFocus(dialogRef, () => props.open)
 
 const portraitKind = computed<PortraitKind>(() => {
   const name = props.speaker.trim().toLowerCase()
@@ -26,7 +29,7 @@ const portraitKind = computed<PortraitKind>(() => {
 
 <template>
   <div v-if="open" class="dialogue-overlay" @click="emit('close')">
-    <div class="dialogue-stage" role="dialog" aria-label="Conversation">
+    <div ref="dialogRef" class="dialogue-stage" role="dialog" aria-label="Conversation" tabindex="-1">
       <div class="dialogue-frame">
         <!-- Speaker bust, sitting on the card's left behind a 1px seam -->
         <div class="speaker-portrait" aria-hidden="true">

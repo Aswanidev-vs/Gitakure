@@ -77,6 +77,12 @@ textarea {
   outline-offset: 2px;
 }
 
+/* Dialogs receive programmatic focus as a landmark; the outline belongs on
+   the controls inside, not on the panel frame. */
+[role='dialog']:focus {
+  outline: none;
+}
+
 /* Every figure on screen is Zen, tabular. */
 .gk-figure {
   font-family: var(--font-body);
@@ -104,6 +110,13 @@ textarea {
   white-space: nowrap;
   pointer-events: auto;
   user-select: none;
+}
+
+/* Panels, dialogue and modals own the screen: the world prompt stands down
+   until the surface closes. */
+.gitakure-root.is-ui-open .world-prompt,
+.gitakure-root.is-dialogue .world-prompt {
+  display: none;
 }
 
 /* The label's own text is the verb; the keycap is drawn by CSS so the prompt

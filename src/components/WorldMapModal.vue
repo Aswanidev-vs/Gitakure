@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { MAP_ROUTES, type MapMarker, type MapRoute, worldToMap } from '@/game/map/mapData';
+import { useDialogFocus } from '@/composables/useDialogFocus';
 
 const props = defineProps<{
   open: boolean;
@@ -9,7 +10,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>();
 
+const mapCard = ref<HTMLElement | null>(null);
 const mapSurface = ref<SVGSVGElement | null>(null);
+useDialogFocus(mapCard, () => props.open, () => mapSurface.value);
 const zoomLevel = ref(1);
 const pan = ref({ x: 0, y: 0 });
 const followPlayer = ref(true);
@@ -144,13 +147,12 @@ watch(() => props.open, (open) => {
   zoomLevel.value = 1;
   pan.value = { x: 0, y: 0 };
   followPlayer.value = true;
-  void nextTick(() => mapSurface.value?.focus());
 });
 </script>
 
 <template>
   <div v-if="open" class="map-backdrop" @click.self="emit('close')">
-    <section class="map-card" role="dialog" aria-modal="true" aria-labelledby="map-title">
+    <section ref="mapCard" class="map-card" role="dialog" aria-modal="true" aria-labelledby="map-title" tabindex="-1">
       <header class="map-header">
         <div class="map-heading">
           <p class="map-kicker">Field atlas</p>

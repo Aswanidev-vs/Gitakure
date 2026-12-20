@@ -215,4 +215,11 @@ const routes = computed(() => ({
     height: 132px;
   }
 }
+
+/* No keyboard on a touch screen: the keycap is noise. */
+@media (pointer: coarse) {
+  .minimap-key {
+    display: none;
+  }
+}
 </style>
