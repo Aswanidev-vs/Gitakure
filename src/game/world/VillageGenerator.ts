@@ -4,12 +4,20 @@ import { createHouse } from '@/game/procedural/buildings/house';
 import { createTorii } from '@/game/procedural/buildings/torii';
 import { createBridge } from '@/game/procedural/buildings/bridge';
 import { createShrineSanctuary } from '@/game/procedural/buildings/shrine';
-import { createRock, createStoneLantern, createPaddyPlot, createRiverBoat, createPagoda } from '@/game/procedural/props';
+import {
+  createRock, createStoneLantern, createPaddyPlot, createRiverBoat, createPagoda, createThresholdCluster,
+} from '@/game/procedural/props';
+import { createChayaKada, createStoneWell, createRiverGhat, createChappals } from '@/game/procedural/dressing';
 import { createGhibliTree } from '@/game/procedural/vegetation/ghibliTree';
 import { createGhibliCottage } from '@/game/procedural/buildings/ghibliCottage';
 import { MAT } from '@/game/procedural/materials';
 import { box } from '@/game/procedural/geometry';
 import type { WalkableArch } from '@/game/systems/MovementSystem';
+
+// house.ts: verandaDepth = 1.38 * rng.range(0.92, 1.14) on the door (+Z) side.
+// Threshold dressing clears this reach so no prop lands under the deck or in
+// the step lane (the house steps span local x -1.35..0.55).
+const VERANDA_REACH = 1.38 * 1.14;
 
 // Places a small handcrafted-feeling village on the plateau: a few houses,
 // a shrine gate, a bridge over the river, stone paths, and a campfire spot.
@@ -56,22 +64,55 @@ export class VillageGenerator {
     this.addBoxCollider(x, y, z, cos * hx + sin * hz, hy, sin * hx + cos * hz);
   }
 
+  /** Map a house-local (lx, lz) offset to world XZ using the house yaw. */
+  private houseOffset(x: number, z: number, rot: number, lx: number, lz: number): { x: number; z: number } {
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    return { x: x + lx * cos + lz * sin, z: z - lx * sin + lz * cos };
+  }
+
+  /**
+   * §7.7 "props, dressed not scattered": the hashed kalash / brass lamp / coir
+   * coil cluster at a house door, offset along local +Z (the veranda side in
+   * house.ts), seated on the terrain and rotated with the house.
+   */
+  private placeDoorDressing(x: number, z: number, rot: number, lx: number, lz: number, seed: number): void {
+    const at = this.houseOffset(x, z, rot, lx, lz);
+    const cluster = createThresholdCluster({ seed });
+    cluster.position.set(at.x, this.terrain.heightAt(at.x, at.z), at.z);
+    cluster.rotation.y = rot;
+    this.group.add(cluster);
+  }
+
+  /** Chappals on a coir mat beside a door's top step, rotated with the house. */
+  private placeChappals(x: number, z: number, rot: number, lx: number, lz: number): void {
+    const at = this.houseOffset(x, z, rot, lx, lz);
+    const chappals = createChappals();
+    chappals.position.set(at.x, this.terrain.heightAt(at.x, at.z), at.z);
+    chappals.rotation.y = rot;
+    this.group.add(chappals);
+  }
+
   build(): VillageResult {
     // Kept for the campfire/bench vista and secondary props; the landmark
     // footprints themselves now follow the exact §7.3 coordinate map.
     const cx = 18;
     const cz = -10;
 
-    // Four minka at the documented footprints (spec §7.3).
+    // Four minka at the documented footprints (spec §7.3). `clusterX` nudges
+    // the threshold cluster along the frontage to stay beside the steps and on
+    // the higher ground where the yard slopes; negative puts it left of the steps.
     const houseSpots: Array<{
       x: number; z: number; w: number; d: number;
       style: 'japanese' | 'kerala'; rot: number; secondFloor?: boolean;
+      clusterX?: number; chappals?: boolean;
     }> = [
       { x: -11, z: 8, w: 9, d: 7, style: 'japanese', rot: 0.25 },
-      { x: 10, z: 16, w: 8, d: 6.5, style: 'kerala', rot: -0.35 },
-      { x: -13, z: -14, w: 10, d: 7.5, style: 'japanese', rot: 0.15, secondFloor: true },
-      { x: 11, z: -18, w: 8.5, d: 6.5, style: 'kerala', rot: -0.2 },
+      { x: 10, z: 16, w: 8, d: 6.5, style: 'kerala', rot: -0.35, clusterX: 3.0 },
+      { x: -13, z: -14, w: 10, d: 7.5, style: 'japanese', rot: 0.15, secondFloor: true, clusterX: -2.0, chappals: true },
+      { x: 11, z: -18, w: 8.5, d: 6.5, style: 'kerala', rot: -0.2, chappals: true },
     ];
+    const worldSeed = this.terrain.opts.seed;
     for (const spot of houseSpots) {
       // Seat the pad on the rendered terrain: a fixed pad height floats a
       // house wherever the ground happens to be lower.
@@ -90,6 +131,15 @@ export class VillageGenerator {
 
       // Mossy river-stone pad supporting the raised yard (spec §2.2).
       this.buildFoundationWall(spot.x, y, spot.z, spot.w, spot.d);
+
+      // §7.7 threshold dressing: kalash + brass lamp + coir coil cluster just
+      // outside the veranda, rotated with the house, plus chappals at two doors.
+      const doorSeed = (worldSeed * 131 + (spot.x * 31 + spot.z) * 7 + 5) | 0;
+      const clusterZ = spot.d / 2 + VERANDA_REACH + 0.72;
+      this.placeDoorDressing(spot.x, spot.z, spot.rot, spot.clusterX ?? 2.1, clusterZ, doorSeed);
+      if (spot.chappals) {
+        this.placeChappals(spot.x, spot.z, spot.rot, 0.86, spot.d / 2 + VERANDA_REACH + 0.36);
+      }
     }
 
     // Vermilion torii straddling the main road at the shrine approach.
@@ -168,6 +218,37 @@ export class VillageGenerator {
     benchLantern.scale.setScalar(0.86);
     this.group.add(benchLantern);
 
+    // Chaya kada (tea stall) on the dry grass shoulder east of the main road,
+    // tucked against the campfire square and facing the road. The hollows at
+    // (4, 2) and (2, 12) are wet, so the stall stands here at (4.9, 0.1) where
+    // both terrain resolutions stay above the waterline and off the road beds.
+    const chayaX = 4.9;
+    const chayaZ = 0.1;
+    const chayaRot = -Math.PI / 2; // local +Z (counter side) faces the main road
+    const chayaY = this.terrain.heightAt(chayaX, chayaZ);
+    const chaya = createChayaKada({ seed: worldSeed * 53 + 7 });
+    chaya.position.set(chayaX, chayaY, chayaZ);
+    chaya.rotation.y = chayaRot;
+    this.group.add(chaya);
+    // Two rotated AABBs: the stall body and the open sitting bench beside it.
+    // With rot = -PI/2 local X maps to world Z and local Z to world -X; both
+    // footprints stay clear of the main and branch road beds.
+    const chayaBody = this.houseOffset(chayaX, chayaZ, chayaRot, -0.01, 0.05);
+    this.addRotatedBoxCollider(chayaBody.x, chayaY, chayaBody.z, 1.31, 2.3, 0.9, chayaRot);
+    const chayaBench = this.houseOffset(chayaX, chayaZ, chayaRot, 1.54, 0.18);
+    this.addRotatedBoxCollider(chayaBench.x, chayaY, chayaBench.z, 0.24, 0.55, 0.74, chayaRot);
+
+    // Stone well on the level grass at the south edge of the village square,
+    // between the campfire clearing and the lower Kerala house.
+    const wellX = 7.6;
+    const wellZ = -8.5;
+    const wellY = this.terrain.heightAt(wellX, wellZ);
+    const well = createStoneWell();
+    well.position.set(wellX, wellY, wellZ);
+    well.rotation.y = (worldSeed % 7) * 0.22;
+    this.group.add(well);
+    this.addBoxCollider(wellX, wellY, wellZ, 0.95, 1.05, 0.95);
+
     // Riverside props sit on the main river: the dock on the east bank, the
     // boat on the water surface (y = -0.55).
     const dockZ = 6;
@@ -183,6 +264,14 @@ export class VillageGenerator {
     this.walkableArches.push({
       x: dockX, z: dockZ, halfLen: 1.6, halfWidth: 0.9, rotY: 0, baseY: dockY + 0.42, arch: 0,
     });
+
+    // River ghat: five laterite steps beside (south of) the dock, descending
+    // from the bank at x ≈ 8.55 west to the waterline near x ≈ 5.1. Purely
+    // decorative (no collider) and clear of the dock's walkable deck.
+    const ghatZ = dockZ + 2.35;
+    const ghat = createRiverGhat({ steps: 5 });
+    ghat.position.set(dockX - 0.95, this.terrain.heightAt(dockX - 0.95, ghatZ) + 0.05, ghatZ);
+    this.group.add(ghat);
 
     // Paddy plot near the village.
     const paddy = createPaddyPlot({ columns: 2, rows: 2, seed: 7 });
@@ -213,6 +302,9 @@ export class VillageGenerator {
     cottage.rotation.y = -0.6;
     this.group.add(cottage);
     this.addRotatedBoxCollider(cottageX, cottageY, cottageZ, 2.4, 3.2, 2.2, -0.6);
+    // Threshold cluster beside the cottage stoop (door on local +Z; the stoop
+    // spans local x ±0.58, z 1.52..2.07, and the cluster stands at (1.45, 2.55)).
+    this.placeDoorDressing(cottageX, cottageZ, -0.6, 1.45, 2.55, (worldSeed * 131 + 1313) | 0);
 
     for (let i = 0; i < 3; i++) {
       const h = 2.8 + i * 0.4;
@@ -238,6 +330,10 @@ export class VillageGenerator {
     farmHouse.rotation.y = 0.8;
     this.group.add(farmHouse);
     this.addRotatedBoxCollider(farmX, farmY, farmZ, 2.8, 3.5, 2.4, 0.8);
+    // Threshold cluster at the farmhouse door (createHouse defaults: depth 4.4).
+    this.placeDoorDressing(
+      farmX, farmZ, 0.8, 2.1, 4.4 / 2 + VERANDA_REACH + 0.72, (worldSeed * 131 + 201 * 7 + 5) | 0,
+    );
 
     const westPaddy = createPaddyPlot({ columns: 3, rows: 2, width: 5, depth: 3.5, seed: 19 });
     westPaddy.position.set(farmX + 6, this.terrain.heightAt(farmX + 6, farmZ - 2), farmZ - 2);
