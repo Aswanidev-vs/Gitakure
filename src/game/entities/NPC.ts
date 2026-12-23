@@ -77,6 +77,7 @@ export class NPC {
   private rng: Rng;
   private isTalking = false;
   private greetCooldown = 0;
+  private waveTimer = 0;
   /** Live face redraw from the canvas texture; null until the rig is built. */
   private faceUpdate: ((expr: CharacterExpression) => void) | null = null;
   private baseExpression: CharacterExpression = 'smile';
@@ -167,6 +168,10 @@ export class NPC {
       part(head, blob(0.15, 0.9, 8), white, 0, -0.16, 0.16);
       // Three swept beard tufts fanning out from the beard.
       for (const a of [-0.3, 0, 0.3]) part(head, blob(0.06, 0.7, 6), white, a, 0.2, 0.2, 0, 0, -a);
+      // Hiroshi's wide kasa hat.
+      const hatStraw = toon(0xc9b07a);
+      part(head, cone(0.34, 0.1, 12), hatStraw, 0, 0.3, 0);
+      part(head, taperedCylinder(0.3, 0.26, 0.04, 12), toon(0x8a6a3a), 0, 0.3, 0);
       for (const a of [armL, armR]) {
         part(a, taperedCylinder(0.15, 0.1, 0.4, 8), kimono, 0, -0.4);
         part(a, blob(0.055, 1, 6), skinMat, 0, -0.46);
@@ -185,6 +190,8 @@ export class NPC {
       part(torso, taperedCylinder(0.22, 0.26, 0.48, 10), plum, 0, -0.16);
       part(torso, taperedCylinder(0.37, 0.22, 0.62, 10), lavender, 0, -0.78);
       part(torso, taperedCylinder(0.375, 0.375, 0.05, 10), plum, 0, -0.78);
+      // Yuki's shawl.
+      part(torso, box(0.5, 0.1, 0.32), toon(0x9b6b8a), 0, 0.26, -0.05, 0, 0, 0.05);
       part(torso, box(0.09, 0.25, 0.035), toon(0xe8d9cc), -0.07, 0.12, 0.235, 0, 0, -0.5);
       part(torso, box(0.09, 0.25, 0.035), toon(0xe8d9cc), 0.07, 0.12, 0.245, 0, 0, 0.5);
       part(head, blob(0.27, 0.72, 10), silver, 0, 0.1, -0.04);
@@ -196,6 +203,9 @@ export class NPC {
         part(a, taperedCylinder(0.15, 0.1, 0.4, 8), plum, 0, -0.4);
         part(a, blob(0.055, 1, 6), skinMat, 0, -0.46);
       }
+      // Tea tray in hand.
+      part(armR, box(0.18, 0.02, 0.14), toon(0x6b4a2f), 0, -0.48, 0.08);
+      part(armR, taperedCylinder(0.03, 0.03, 0.06, 6), toon(0xf0e6d8), 0.02, -0.44, 0.08);
       for (const l of [legL, legR]) part(l, taperedCylinder(0.08, 0.06, 0.5, 6), skinMat, 0, -0.5);
       feet(legL, legR, -0.52);
     } else if (role === 'child') {
@@ -204,6 +214,8 @@ export class NPC {
       const shorts = toon(0x6a513c);
       part(torso, taperedCylinder(0.21, 0.24, 0.44, 9), teal, 0, -0.15);
       part(torso, taperedCylinder(0.23, 0.23, 0.1, 9), shorts, 0, -0.2);
+      // Haru's little satchel on the back.
+      part(torso, box(0.14, 0.12, 0.08), toon(0x8b6a3f), 0, -0.05, -0.2);
       part(head, blob(0.27, 0.74, 10), hairDark, 0, 0.11, -0.04);
       part(head, blob(0.16, 0.85, 9), hairDark, 0, -0.05, -0.11);
       const tufts = [
@@ -215,6 +227,7 @@ export class NPC {
         part(a, taperedCylinder(0.12, 0.09, 0.38, 7), teal, 0, -0.38);
         part(a, blob(0.05, 1, 6), skinMat, 0, -0.44);
       }
+      part(armR, blob(0.05, 1, 6), toon(0xf2a2b8), 0, -0.48, 0.05);
       for (const l of [legL, legR]) part(l, taperedCylinder(0.1, 0.075, 0.6, 7), shorts, 0, -0.6);
       feet(legL, legR, -0.62);
     } else if (role === 'maiden') {
@@ -240,6 +253,10 @@ export class NPC {
         part(a, taperedCylinder(0.13, 0.1, 0.38, 8), white, 0, -0.38);
         part(a, blob(0.055, 1, 6), skinMat, 0, -0.44);
       }
+      // Aoi's flower basket.
+      part(armR, box(0.16, 0.12, 0.14), toon(0x6b4a2f), 0, -0.46, 0.08);
+      part(armR, blob(0.04, 0.8, 6), toon(0xf2a2b8), 0.04, -0.42, 0.12);
+      part(armR, blob(0.035, 0.8, 6), toon(0xf2d44a), -0.03, -0.4, 0.1);
       for (const l of [legL, legR]) part(l, taperedCylinder(0.08, 0.06, 0.5, 6), skinMat, 0, -0.5);
       feet(legL, legR, -0.52);
     } else {
@@ -251,6 +268,8 @@ export class NPC {
       // Tan wrap top showing at the neckline beneath the work vest.
       part(torso, taperedCylinder(0.22, 0.25, 0.12, 10), toon(0xc2a06f), 0, 0.22);
       part(torso, taperedCylinder(0.24, 0.27, 0.5, 10), vest, 0, -0.18);
+      // Devan's neck towel.
+      part(torso, box(0.46, 0.06, 0.06), toon(0xf0e6d8), 0, 0.28, 0.18);
       part(torso, taperedCylinder(0.255, 0.255, 0.08, 10), wood, 0, -0.22);
       part(head, blob(0.27, 0.74, 10), hairDark, 0, 0.08, -0.04);
       part(head, cone(0.46, 0.22, 10), straw, 0, 0.24);
@@ -407,6 +426,7 @@ export class NPC {
     this.isTalking = true;
     this.walking = false;
     this.waitTimer = 8; // pause for 8 seconds after talking
+    this.waveTimer = 1.2;
 
     // Turn smoothly toward the player over subsequent update() ticks.
     const dir = new THREE.Vector3().subVectors(playerPos, this.group.position);
@@ -422,6 +442,7 @@ export class NPC {
     playerPos?: THREE.Vector3,
   ): void {
     if (this.greetCooldown > 0) this.greetCooldown -= dt;
+    if (this.waveTimer > 0) this.waveTimer = Math.max(0, this.waveTimer - dt);
     if (this.expressionLeft > 0) {
       this.expressionLeft -= dt;
       if (this.expressionLeft <= 0) this.faceUpdate?.(this.baseExpression);
@@ -446,6 +467,7 @@ export class NPC {
         if (this.greetCooldown <= 0) {
           this.greetCooldown = 14;
           this.setExpression('smile', 2.0);
+          this.waveTimer = 0.9;
         }
       }
     }
@@ -540,12 +562,23 @@ export class NPC {
 
   private animateIdle(): void {
     const time = performance.now() * 0.0016;
-    this.parts.legL.rotation.x = 0;
-    this.parts.legR.rotation.x = 0;
-    this.parts.armL.rotation.x = Math.sin(time * 0.8) * 0.02;
-    this.parts.armR.rotation.x = -Math.sin(time * 0.8) * 0.02;
-    this.parts.torso.position.y = 1.0 + Math.sin(time) * 0.01;
-    this.parts.head.position.y = 1.55 + Math.sin(time) * 0.008;
+    const breathe = Math.sin(time) * 0.012;
+    const weight = Math.sin(time * 0.5) * 0.015;
+    this.parts.legL.rotation.x = weight * 0.4;
+    this.parts.legR.rotation.x = -weight * 0.4;
+    this.parts.armL.rotation.x = Math.sin(time * 0.8) * 0.025 + weight;
+    if (this.waveTimer > 0) {
+      const w = this.waveTimer;
+      this.parts.armR.rotation.x = -0.9 + Math.sin(time * 6) * 0.35 * w;
+      this.parts.armR.rotation.z = Math.sin(time * 6) * 0.25 * w;
+    } else {
+      this.parts.armR.rotation.x = -Math.sin(time * 0.8) * 0.025 - weight;
+      this.parts.armR.rotation.z = 0;
+    }
+    this.parts.torso.position.y = 1.0 + breathe;
+    this.parts.torso.position.x = weight * 0.6;
+    this.parts.head.position.y = 1.55 + breathe * 0.6 + Math.sin(time * 0.7) * 0.006;
+    this.parts.head.rotation.y = Math.sin(time * 0.35) * 0.08;
   }
 
   dispose(): void {
