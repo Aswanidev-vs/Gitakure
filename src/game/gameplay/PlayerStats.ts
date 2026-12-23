@@ -37,6 +37,10 @@ export class PlayerStats {
   maxStamina = MAX_STAMINA;
   health = MAX_HEALTH;
   maxHealth = MAX_HEALTH;
+  /** Gentle daily-blessing modifiers (1 = default, zero harsh gating). */
+  drainMultiplier = 1;
+  restoreMultiplier = 1;
+  regenMultiplier = 1;
 
   get exhausted(): boolean {
     return this.stamina <= 1;
@@ -51,7 +55,8 @@ export class PlayerStats {
   }
 
   restore(amount: number): void {
-    this.stamina = Math.min(this.maxStamina, this.stamina + Math.max(0, amount));
+    const scaled = Math.max(0, amount) * this.restoreMultiplier;
+    this.stamina = Math.min(this.maxStamina, this.stamina + scaled);
   }
 
   heal(amount: number): void {
@@ -79,10 +84,10 @@ export class PlayerStats {
     // the slow recovery.
     const exhausted = this.stamina <= 1;
 
-    if (feed.swimming) this.stamina -= SWIM_DRAIN * dt;
-    else if (feed.running) this.stamina -= RUN_DRAIN * dt;
-    else if (feed.sitting) this.stamina += REST_REGEN * dt;
-    else this.stamina += WALK_REGEN * dt;
+    if (feed.swimming) this.stamina -= SWIM_DRAIN * this.drainMultiplier * dt;
+    else if (feed.running) this.stamina -= RUN_DRAIN * this.drainMultiplier * dt;
+    else if (feed.sitting) this.stamina += REST_REGEN * this.regenMultiplier * dt;
+    else this.stamina += WALK_REGEN * this.regenMultiplier * dt;
 
     this.stamina = Math.max(0, Math.min(this.maxStamina, this.stamina));
     if (exhausted && !feed.sitting) this.health = Math.max(0, this.health - EXHAUSTION_DAMAGE * dt);

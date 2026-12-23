@@ -363,7 +363,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="gitakure-root">
+  <div class="gitakure-root" :class="{ 'is-ui-open': uiOwnsInput, 'is-dialogue': dialogueOpen }">
     <div ref="container" class="game-canvas"></div>
 
     <div v-if="gameError" class="game-error" role="alert">
@@ -472,6 +472,15 @@ onBeforeUnmount(() => {
   background: var(--gk-bg);
   font-family: var(--font-body);
   color: var(--n-50);
+}
+
+/* A conversation owns the bottom edge: the dialogue card and the player
+   silhouette step over where the utility dock normally sits, so the dock
+   yields until the conversation ends. */
+.gitakure-root.is-dialogue :deep(.hud-dock) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 .game-canvas {
   position: absolute;

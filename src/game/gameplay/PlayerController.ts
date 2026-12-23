@@ -38,6 +38,7 @@ export interface ControllerResult {
 export class PlayerController {
   private readonly deps: PlayerControllerDeps;
   private lastState: AnimState = 'idle';
+  private wasAirborne = false;
 
   constructor(deps: PlayerControllerDeps) {
     this.deps = deps;
@@ -72,6 +73,8 @@ export class PlayerController {
     animations.update(dt);
 
     movement.update(dt, player.group.position, camera.lookYaw, frame.blockers);
+    if (!this.wasAirborne && movement.isAirborne) player.triggerJump();
+    this.wasAirborne = movement.isAirborne;
     if (movement.justLanded) player.triggerLand();
 
     const speed = movement.speed;

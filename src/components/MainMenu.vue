@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import GithubModal from './GithubModal.vue';
+import { useDialogFocus } from '@/composables/useDialogFocus';
 
 const props = defineProps<{ hasSave: boolean; busy?: boolean }>();
 const emit = defineEmits<{ continue: []; newJourney: []; settings: []; github: [] }>();
@@ -11,6 +12,8 @@ const saveStatus = computed(() =>
 
 const showGithub = ref(false);
 const showAbout = ref(false);
+const aboutDialog = ref<HTMLElement | null>(null);
+useDialogFocus(aboutDialog, () => showAbout.value);
 </script>
 
 <template>
@@ -80,7 +83,7 @@ const showAbout = ref(false);
     <GithubModal :open="showGithub" @close="showGithub = false" @connected="emit('github')" />
 
     <div v-if="showAbout" class="about-backdrop" @click.self="showAbout = false">
-      <div class="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
+      <div ref="aboutDialog" class="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title" tabindex="-1">
         <header class="modal-header">
           <h2 id="about-title" class="modal-title">About Gitakure</h2>
           <button class="modal-close" type="button" @click="showAbout = false">Close</button>

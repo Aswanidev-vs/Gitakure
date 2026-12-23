@@ -292,6 +292,7 @@ export class MovementSystem implements CollisionResolver {
   private gridDirty = true;
   private enabled = false;
   private sitting = false;
+  private allowKeysWhileSitting = false;
   private facing = 0;
   private speedMultiplier = 1;
   private readonly jump = createJumpState();
@@ -453,6 +454,23 @@ export class MovementSystem implements CollisionResolver {
     return this.jump.airborne;
   }
 
+  /** Raw steering/throttle intent across keyboard, touch stick, and gamepad.
+   *  `x` is +1 right / -1 left; `z` is -1 forward (W) / +1 back (S). */
+  getRawInput(): { x: number; z: number; run: boolean } {
+    if (!this.enabled || this.inputSuppressed) return { x: 0, z: 0, run: false };
+    const pad = this.readGamepad();
+    let x = this.virtualX + pad.x;
+    let z = this.virtualZ + pad.z;
+    if (this.isDown('KeyD', 'ArrowRight')) x += 1;
+    if (this.isDown('KeyA', 'ArrowLeft')) x -= 1;
+    if (this.isDown('KeyW', 'ArrowUp')) z -= 1;
+    if (this.isDown('KeyS', 'ArrowDown')) z += 1;
+    const len = Math.hypot(x, z);
+    if (len > 1) { x /= len; z /= len; }
+    const run = this.virtualRun || pad.run || this.isDown('ShiftLeft', 'ShiftRight');
+    return { x, z, run };
+  }
+
   /** True for a short window after touchdown (drives the landing squash). */
   get isLanding(): boolean {
     return this.jump.landTimer > 0;
@@ -481,6 +499,12 @@ export class MovementSystem implements CollisionResolver {
     this.speedMultiplier = Math.max(0.25, Math.min(1, value));
   }
 
+  /** Keep keyboard axes live while seated in a vehicle (e.g. paddling the canoe). */
+  setSteeringWhileSitting(active: boolean): void {
+    this.allowKeysWhileSitting = active;
+    if (!active) this.keys.clear();
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
     if (!this.enabled) return;
     if (e.code === 'Space') {
@@ -493,7 +517,7 @@ export class MovementSystem implements CollisionResolver {
       if (!e.repeat && !this.sitting) this.requestJump();
       return;
     }
-    if (this.sitting) return;
+    if (this.sitting && !this.allowKeysWhileSitting) return;
     this.keys.add(e.code);
   };
   private onKeyUp = (e: KeyboardEvent): void => {

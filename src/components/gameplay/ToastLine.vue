@@ -94,4 +94,17 @@ const toneClass = computed(() => {
 .toast-leave-to {
   opacity: 0;
 }
+
+/* Keep the toast clear of the virtual stick and action pad on touch layouts. */
+@media (pointer: coarse) and (orientation: portrait) {
+  .toast {
+    bottom: 360px;
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) {
+  .toast {
+    bottom: 72px;
+  }
+}
 </style>

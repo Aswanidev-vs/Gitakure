@@ -2,9 +2,13 @@
 import { ref } from 'vue';
 import { gameBridge } from '@/game/core/GameBridge';
 import { useGithubStore } from '@/stores/githubStore';
+import { useDialogFocus } from '@/composables/useDialogFocus';
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: []; connected: [] }>();
+
+const dialogRef = ref<HTMLElement | null>(null);
+useDialogFocus(dialogRef, () => props.open);
 
 const github = useGithubStore();
 const username = ref('');
@@ -35,7 +39,7 @@ function disconnect() {
 
 <template>
   <div v-if="open" class="modal-backdrop" @click.self="emit('close')">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="github-title">
+    <div ref="dialogRef" class="modal" role="dialog" aria-modal="true" aria-labelledby="github-title" tabindex="-1">
       <header class="modal-header">
         <h2 id="github-title" class="modal-title">GitHub connection</h2>
         <button class="text-close" type="button" @click="emit('close')">Close</button>

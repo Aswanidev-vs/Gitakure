@@ -78,6 +78,9 @@ export class Player {
   private facing = 0;
   private actionTimer = 0;
   private landTimer = 0;
+  private stretchTimer = 0;
+  private idleSeconds = 0;
+  private squashY = 1;
   private leanRoll = 0;
   private prevFacing = 0;
   private torsoBaseY = 1.05;
@@ -201,6 +204,13 @@ export class Player {
   /** Begin the touchdown squash; called on the frame the player lands. */
   triggerLand(): void {
     this.landTimer = LAND_DURATION;
+    this.squashY = 0.88;
+  }
+
+  /** Subtle upward stretch when launching into a jump. */
+  triggerJump(): void {
+    this.stretchTimer = 0.16;
+    this.squashY = 1.12;
   }
 
   /** Promote walk to run from speed alone, so the caller keeps calling `walk`. */
@@ -253,6 +263,22 @@ export class Player {
       r.armL.rotation.x -= 0.5 * k;
       r.armR.rotation.x -= 0.5 * k;
       r.torso.position.y -= 0.1 * k;
+    }
+
+    if (this.stretchTimer > 0) this.stretchTimer = Math.max(0, this.stretchTimer - dt);
+    const scaleTargetY = this.stretchTimer > 0 ? 1.1 : this.landTimer > 0 ? 0.9 : 1;
+    this.squashY = damp(this.squashY, scaleTargetY, 16, dt);
+    const invXZ = 1 / Math.sqrt(Math.max(0.75, this.squashY));
+    r.root.scale.set(invXZ, this.squashY, invXZ);
+
+    // Subtle idle curiosity look-around after standing quiet for a few seconds.
+    if (anim === 'idle' && speed < 0.15) {
+      this.idleSeconds += dt;
+      const lookTarget = this.idleSeconds > 2.6 ? Math.sin(this.idleSeconds * 0.65) * 0.18 : 0;
+      r.head.rotation.y = damp(r.head.rotation.y, lookTarget, 4, dt);
+    } else {
+      this.idleSeconds = 0;
+      r.head.rotation.y = damp(r.head.rotation.y, 0, 10, dt);
     }
 
     let dYaw = this.facing - this.prevFacing;

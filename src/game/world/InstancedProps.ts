@@ -46,10 +46,10 @@ const SPECS: readonly PropSpec[] = [
   { url: '/glb/Rock%20Path%20Square%20Smal.glb', height: 0.18, maxSpan: 0.8, count: 25, zone: 'edge' },
   { url: '/glb/Pebble%20Round.glb', height: 0.12, maxSpan: 0.28, count: 70, zone: 'margin' },
   { url: '/glb/Pebble%20Square.glb', height: 0.12, maxSpan: 0.26, count: 30, zone: 'margin' },
-  { url: '/glb/Fern.glb', height: 0.5, maxSpan: 1.6, count: 60, zone: 'border', sway: true },
-  { url: '/glb/Plant.glb', height: 0.45, maxSpan: 0.7, count: 45, zone: 'border', sway: true },
-  { url: '/glb/Clover.glb', height: 0.18, maxSpan: 0.35, count: 50, zone: 'border', sway: true },
-  { url: '/glb/Tall%20Grass.glb', height: 0.6, maxSpan: 0.55, count: 55, zone: 'border', sway: true },
+  { url: '/glb/Fern.glb', height: 0.55, maxSpan: 1.6, count: 110, zone: 'border', sway: true },
+  { url: '/glb/Plant.glb', height: 0.45, maxSpan: 0.7, count: 80, zone: 'border', sway: true },
+  { url: '/glb/Clover.glb', height: 0.18, maxSpan: 0.35, count: 110, zone: 'border', sway: true },
+  { url: '/glb/Tall%20Grass.glb', height: 0.68, maxSpan: 0.6, count: 120, zone: 'border', sway: true },
   { url: '/glb/Bush.glb', height: 0.7, maxSpan: 1.0, count: 22, zone: 'pad', sway: true },
   { url: '/glb/Tree.glb', height: 5.5, maxSpan: 7, count: 9, zone: 'ring', minRadius: 28, maxRadius: 55 },
   { url: '/glb/Twisted%20Tree.glb', height: 5.0, maxSpan: 6, count: 7, zone: 'ring', minRadius: 28, maxRadius: 55 },
@@ -71,7 +71,8 @@ const CLEARINGS: ReadonlyArray<{ x: number; z: number }> = [
   { x: 6, z: -2 },
 ];
 const CLEARING_RADIUS = 4;
-const WATER_LINE = -0.1;
+/** Floor below the deepest dry basin; anything lower is river bed. */
+const DRY_FLOOR = -2.8;
 const MAX_PER_SPEC = 600;
 
 // The splat's road-edge band is only a few decimetres wide, so uniform disc
@@ -218,12 +219,24 @@ export class InstancedProps {
     this.result = null;
   }
 
+  /**
+   * Dry land is everything outside the carved channels. The old check was an
+   * absolute height floor (-0.1 m), which silently excluded ~40% of the outer
+   * ring — low dry meadows sit down to about -2.4 m — from all ground cover.
+   */
+  private isDry(x: number, z: number, y: number): boolean {
+    if (y <= DRY_FLOOR) return false;
+    if (Math.abs(x - this.terrain.riverCenterAt(z)) < this.terrain.opts.riverHalfWidth + 0.6) return false;
+    if (z > -26 && z < 22 && Math.abs(x - this.terrain.creekCenterAt(z)) < 4.3) return false;
+    return true;
+  }
+
   private buildBands(rng: Rng): Bands {
     const half = this.terrain.opts.size / 2;
     const near: Array<{ x: number; z: number }> = [];
     for (let x = -half; x <= half; x += COARSE_STEP) {
       for (let z = -half; z <= half; z += COARSE_STEP) {
-        if (this.terrain.heightAt(x, z) <= WATER_LINE) continue;
+        if (!this.isDry(x, z, this.terrain.heightAt(x, z))) continue;
         if (this.terrain.roadWeightAt(x, z) < 0.995) near.push({ x, z });
       }
     }
@@ -244,7 +257,7 @@ export class InstancedProps {
           const x = bx + rng.range(-FINE_JITTER, FINE_JITTER);
           const z = bz + rng.range(-FINE_JITTER, FINE_JITTER);
           const y = this.terrain.heightAt(x, z);
-          if (y <= WATER_LINE) continue;
+          if (!this.isDry(x, z, y)) continue;
 
           // roadWeightAt() is 0 on compacted dirt and 1 in grass, so the
           // paving band sits mid-transition and pebbles stay on the dirt.
@@ -259,7 +272,16 @@ export class InstancedProps {
 
     const meadow: Candidate[] = [];
     for (const p of this.terrain.scatter(rng, 1600, 3, 54, true)) {
-      if (p.y <= WATER_LINE) continue;
+      if (!this.isDry(p.x, p.z, p.y)) continue;
+      if (this.terrain.roadWeightAt(p.x, p.z) <= 0.65) continue;
+      meadow.push({ x: p.x, y: p.y, z: p.z });
+    }
+    // The home terrain runs to ±128 m while the inner scatter stops at 54 m:
+    // seed the outer ring too so the ground cover (ferns, clover, tall grass)
+    // continues past the village edge instead of ending at an invisible circle.
+    for (const p of this.terrain.scatter(rng, 3400, 60, 124, true)) {
+      if (!this.isDry(p.x, p.z, p.y)) continue;
+      if (Math.abs(p.x) > 124 || Math.abs(p.z) > 124) continue;
       if (this.terrain.roadWeightAt(p.x, p.z) <= 0.65) continue;
       meadow.push({ x: p.x, y: p.y, z: p.z });
     }
@@ -299,7 +321,7 @@ export class InstancedProps {
       const x = pad.x + Math.cos(angle) * pad.rx * spread;
       const z = pad.z + Math.sin(angle) * pad.rz * spread;
       const y = this.terrain.heightAt(x, z);
-      if (y <= WATER_LINE) continue;
+      if (!this.isDry(x, z, y)) continue;
       if (this.terrain.roadWeightAt(x, z) < 0.35) continue;
       out.push({ x, y, z });
     }
@@ -310,7 +332,7 @@ export class InstancedProps {
     const out: Candidate[] = [];
     for (const p of this.terrain.scatter(rng, want * 4, minRadius, maxRadius, true)) {
       if (out.length >= want) break;
-      if (p.y <= WATER_LINE) continue;
+      if (!this.isDry(p.x, p.z, p.y)) continue;
       if (CLEARINGS.some((c) => Math.hypot(p.x - c.x, p.z - c.z) < CLEARING_RADIUS)) continue;
       if (this.terrain.roadWeightAt(p.x, p.z) < 0.6) continue;
       out.push({ x: p.x, y: p.y, z: p.z });

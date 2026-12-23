@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 
-// Stylized Ghibli water shared by the Kerala backwater river and the Japanese
-// village creek: multi-layered cellular caustics, a jade-to-emerald depth
-// gradient, flowing current streaks, sunlit specular sparkles, organic bank
-// foam, and live ripple rings from bobbers, boats and rain.
+// Stylized backwater water ("Backwater Dusk") shared by the Kerala backwater
+// river and the Japanese village creek: muted teal #3E6E74 at the banks
+// stepping down to the deep channel #2A5158 (shifting deeper under dim /
+// monsoon light), a slow #6FA0A0 sheen strip, quiet flowing current layers,
+// faint teal caustics, a thin soft bank foam line, and live ripple rings from
+// bobbers, boats and rain. No planar reflection and no orbiting specular.
 //
-// The palette is driven by the same sky keyframes as the dome, so the water
-// never disagrees with the horizon behind it.
+// The sky-facing uniforms follow the same clock as the dome, so the water
+// never disagrees with the horizon behind it. All colour uniforms are
+// THREE.Color values, i.e. linear working space, matching the linear output
+// the renderer tone-maps and converts to sRGB in OutputPass.
 
 const MAX_RIPPLES = 24;
 
@@ -36,6 +40,9 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uHorizonColor;
   uniform vec3 uSunColor;
   uniform vec3 uSunDir;
+  uniform vec3 uShallowColor;
+  uniform vec3 uDeepColor;
+  uniform vec3 uSheenColor;
   uniform float uOpacity;
 
   float hash(vec2 p) {
@@ -72,31 +79,43 @@ const fragmentShader = /* glsl */ `
       (n2 - 0.5) * 0.42 - (n1 - 0.5) * 0.24
     ));
 
-    // Jade shallows transitioning into deep emerald-cerulean channel.
-    vec3 shallowCol = vec3(0.22, 0.58, 0.52);
-    vec3 deepCol = vec3(0.04, 0.24, 0.34);
+    // Backwater shallows (#3E6E74) stepping into the deep channel (#2A5158).
+    // Under dim or monsoon light the shallow state pulls toward the deep
+    // channel so the body reads as one colour in two states.
+    float horizonLum = dot(uHorizonColor, vec3(0.2126, 0.7152, 0.0722));
+    float sunLum = dot(uSunColor, vec3(0.2126, 0.7152, 0.0722));
+    float daylight = smoothstep(0.05, 0.52, horizonLum) * smoothstep(0.30, 0.85, sunLum);
+    vec3 bankCol = mix(uDeepColor, uShallowColor, daylight);
     float depthFactor = 1.0 - smoothstep(0.15, 0.92, edgeDist);
-    vec3 waterBase = mix(shallowCol, deepCol, depthFactor * 0.8 + n1 * 0.15);
+    vec3 waterBase = mix(bankCol, uDeepColor, clamp(depthFactor * 0.8 + n1 * 0.15, 0.0, 1.0));
 
-    // Underwater sunlight caustics stronger in clear shallows.
+    // Underwater caustics calmed to a faint lighter-teal shimmer, a touch
+    // stronger in the shallows.
     float caust = caustic(vWorldPos.xz * 0.55, uTime);
-    waterBase += vec3(0.14, 0.24, 0.22) * caust * (1.1 - depthFactor * 0.5);
+    waterBase += uSheenColor * caust * 0.065 * (1.0 - depthFactor * 0.45);
 
-    // Grazing Fresnel reflection of the actual sky behind the water.
+    // Grazing Fresnel reflection of the live sky, kept low so the water stays
+    // backwater-teal at midday instead of flipping to sky-aqua.
     vec3 viewDir = normalize(cameraPosition - vWorldPos);
     float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), 2.8);
-    vec3 col = mix(waterBase, uHorizonColor * 0.82, fresnel * 0.58);
+    vec3 col = mix(waterBase, uHorizonColor * 0.72, fresnel * 0.24);
 
-    // Sunlit wave crest sparkles, aimed at the live sun.
-    float spec = pow(max(dot(reflect(-uSunDir, normal), viewDir), 0.0), 48.0);
-    col += uSunColor * spec * 0.55;
+    // Slow sheen strip: one broad, soft band drifting along the channel,
+    // tinted by the sheen colour and the live sun hue. No sharp specular.
+    float stripWave = vWorldPos.x * 0.24 + sin(vWorldPos.z * 0.09 + uTime * 0.10) * 0.9 - uTime * 0.12;
+    float strip = smoothstep(0.62, 1.0, sin(stripWave) * 0.5 + 0.5);
+    float sheen = strip * (0.55 + 0.45 * smoothstep(0.35, 0.8, n2));
+    float sunUp = clamp(uSunDir.y * 1.6 + 0.35, 0.15, 1.0);
+    vec3 sheenTint = mix(uSheenColor, uSunColor, 0.2);
+    col += sheenTint * sheen * 0.22 * sunUp;
 
-    // Animated organic shoreline foam hugging banks.
+    // Thin soft shoreline foam hugging the banks, teal-white rather than pure white.
     float foamNoise = noise(vWorldPos.xz * 1.4 + vec2(0.0, -uTime * 0.5));
-    float foam = smoothstep(0.84, 0.98, edgeDist + (foamNoise - 0.5) * 0.12);
-    col = mix(col, vec3(0.94, 0.98, 1.0), foam * 0.58);
+    float foam = smoothstep(0.86, 0.99, edgeDist + (foamNoise - 0.5) * 0.12);
+    vec3 foamCol = mix(uSheenColor, vec3(1.0), 0.6);
+    col = mix(col, foamCol, foam * 0.25);
 
-    float alpha = clamp(uOpacity + fresnel * 0.10 + foam * 0.16 - (1.0 - depthFactor) * 0.10, 0.66, 0.96);
+    float alpha = clamp(uOpacity + fresnel * 0.08 + foam * 0.08 - (1.0 - depthFactor) * 0.06, 0.78, 0.96);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -123,6 +142,12 @@ export class WaterSystem {
         uHorizonColor: { value: new THREE.Color(0xffd7a8) },
         uSunColor: { value: new THREE.Color(0xfff3d6) },
         uSunDir: { value: new THREE.Vector3(0.5, 0.65, 0.4).normalize() },
+        // Backwater Dusk palette. THREE.Color hex setters convert sRGB hex to
+        // the renderer's linear working colour space, so the shader receives
+        // linear values and OutputPass tone-maps / encodes them once.
+        uShallowColor: { value: new THREE.Color(0x3e6e74) }, // backwater
+        uDeepColor: { value: new THREE.Color(0x2a5158) }, // deep channel
+        uSheenColor: { value: new THREE.Color(0x6fa0a0) }, // slow sheen strip
         uOpacity: { value: 0.9 },
       },
     });

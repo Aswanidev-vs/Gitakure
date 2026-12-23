@@ -76,6 +76,7 @@ export class NPC {
   };
   private rng: Rng;
   private isTalking = false;
+  private greetCooldown = 0;
   /** Live face redraw from the canvas texture; null until the rig is built. */
   private faceUpdate: ((expr: CharacterExpression) => void) | null = null;
   private baseExpression: CharacterExpression = 'smile';
@@ -418,7 +419,9 @@ export class NPC {
     dt: number,
     collision?: CollisionResolver,
     dynamicCylinders: readonly CylinderCollider[] = [],
+    playerPos?: THREE.Vector3,
   ): void {
+    if (this.greetCooldown > 0) this.greetCooldown -= dt;
     if (this.expressionLeft > 0) {
       this.expressionLeft -= dt;
       if (this.expressionLeft <= 0) this.faceUpdate?.(this.baseExpression);
@@ -428,6 +431,23 @@ export class NPC {
       this.group.position.y = collision.surfaceHeightAt(
         this.group.position.x, this.group.position.z, this.group.position.y,
       );
+    }
+    // Subtle living-village awareness: glance warmly at a passing player.
+    if (!this.isTalking && !this.walking && playerPos) {
+      const pdx = playerPos.x - this.group.position.x;
+      const pdz = playerPos.z - this.group.position.z;
+      const pdistSq = pdx * pdx + pdz * pdz;
+      if (pdistSq < 4.2 * 4.2 && pdistSq > 0.25) {
+        const yaw = Math.atan2(pdx, pdz);
+        let diff = yaw - this.group.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.group.rotation.y += THREE.MathUtils.clamp(diff, -2.8 * dt, 2.8 * dt);
+        if (this.greetCooldown <= 0) {
+          this.greetCooldown = 14;
+          this.setExpression('smile', 2.0);
+        }
+      }
     }
     if (this.isTalking) {
       this.waitTimer -= dt;

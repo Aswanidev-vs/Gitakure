@@ -1,13 +1,14 @@
 import type { AudioSettings } from '@/types';
-import type { TimeOfDay } from '@/types';
+import type { Season, TimeOfDay } from '@/types';
 import type { Weather } from '@/types';
 
 // Procedural layered environmental audio via Web Audio (no audio files).
 // Layers: wind (filtered noise), water (filtered noise + LFO), birds (daytime
 // chirps), crickets (night chirps), rain (high-passed noise). Responds to
-// time-of-day and weather. Separate master/ambience/sfx volume controls.
-// Music is a quiet generative pad (two detuned sines through a slow-breathing
-// lowpass), off unless the player enables it in settings.
+// time-of-day, season and weather. Separate master/ambience/sfx volume controls.
+// Music is a sparse meditative pentatonic motif (season-tuned scale, generous
+// Ma rests, softer dusk/night voice) over a very quiet breathing pad; off
+// unless the player enables it in settings.
 
 const WIND_BASE_GAIN = 0.18;
 const WATER_BASE_GAIN = 0.12;
@@ -19,6 +20,60 @@ const VILLAGE_HUSH_RANGE = 18;
 const DEFAULT_VILLAGE_X = 18;
 const DEFAULT_VILLAGE_Z = -10;
 
+/** Season-tuned pentatonic note frequencies (Hz) for the sparse music-box motif. */
+export const SEASON_SCALES: Readonly<Record<Season, readonly number[]>> = {
+  // Hirajoshi: C D Eb G Ab — bright, slightly wistful spring blossoms.
+  spring: [261.63, 293.66, 311.13, 392.0, 415.3],
+  // Yo pentatonic: D E G A B — long golden summer afternoons.
+  summer: [293.66, 329.63, 392.0, 440.0, 493.88],
+  // Soft minor pentatonic: A C D E G — rain-soft, sheltered monsoon evenings.
+  monsoon: [220.0, 261.63, 293.66, 329.63, 392.0],
+  // Golden Dorian pentatonic: G A B D E — warm amber autumn light.
+  autumn: [392.0, 440.0, 493.88, 587.33, 659.25],
+  // Crystal high fifths: A C D E A — cool, clear winter air.
+  winter: [440.0, 523.25, 587.33, 659.25, 880.0],
+};
+
+/** Scale for a season string; unknown/undefined falls back to spring. */
+export function scaleForSeason(season?: string): readonly number[] {
+  const key = season?.trim().toLowerCase() as Season | undefined;
+  return (key && SEASON_SCALES[key]) || SEASON_SCALES.spring;
+}
+
+/** Daytime bird activity (0..1) — birds hush softly during rain and mist. */
+export function birdActivity(weather: Weather): number {
+  switch (weather) {
+    case 'clear':
+      return 1;
+    case 'cloudy':
+      return 0.55;
+    case 'mist':
+      return 0.42;
+    case 'lightRain':
+      return 0.2;
+    case 'heavyRain':
+      return 0;
+    default:
+      return 1;
+  }
+}
+
+/** Night cricket activity (0..1) — crickets quiet slightly in heavy downpour. */
+export function cricketActivity(weather: Weather): number {
+  switch (weather) {
+    case 'heavyRain':
+      return 0.35;
+    case 'lightRain':
+      return 0.7;
+    case 'mist':
+      return 0.82;
+    case 'cloudy':
+      return 0.9;
+    default:
+      return 1;
+  }
+}
+
 export class AudioSystem {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -29,6 +84,10 @@ export class AudioSystem {
   private layers: Record<string, { gain: GainNode; nodes: AudioNode[] }> = {};
   private birdTimer = 0;
   private cricketTimer = 0;
+  /** Sparse pentatonic music motif: time to the next note and Ma rest counter. */
+  private musicNoteTimer = 1.4;
+  private musicPhraseStep = 0;
+  private season: Season = 'spring';
   /** 0..1 proximity of the campfire to the player; drives crackle pops. */
   private campfireLevel = 0;
   private crackleTimer = 0;
@@ -140,15 +199,21 @@ export class AudioSystem {
     this.layers.rain = { gain, nodes: [src, filter, gain] };
   }
 
-  /** Quiet generative pad: G3 + D4 sines breathing through a lowpass. */
+  /** Seasonal music bus: quiet breathing pad + sparse pentatonic motif. */
   private buildMusic(): void {
     if (!this.ctx || !this.sfx) return;
+    const bus = this.ctx.createGain();
+    bus.gain.value = this.settings.music ? 1 : 0;
+    bus.connect(this.sfx);
+
+    // A very quiet breathing pad remains underneath the notes, so silence
+    // between phrases is intentional (Ma) rather than empty.
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 520;
     filter.Q.value = 0.4;
-    const gain = this.ctx.createGain();
-    gain.gain.value = this.settings.music ? 0.055 : 0;
+    const padGain = this.ctx.createGain();
+    padGain.gain.value = 0.16;
     const lfo = this.ctx.createOscillator();
     lfo.frequency.value = 0.07;
     const lfoGain = this.ctx.createGain();
@@ -156,7 +221,7 @@ export class AudioSystem {
     lfo.connect(lfoGain);
     lfoGain.connect(filter.frequency);
     lfo.start();
-    const nodes: AudioNode[] = [filter, gain, lfo, lfoGain];
+    const nodes: AudioNode[] = [filter, padGain, bus, lfo, lfoGain];
     for (const freq of [196, 293.66, 392]) {
       const osc = this.ctx.createOscillator();
       osc.type = 'sine';
@@ -166,9 +231,53 @@ export class AudioSystem {
       osc.start();
       nodes.push(osc);
     }
-    filter.connect(gain);
-    gain.connect(this.sfx);
-    this.layers.music = { gain, nodes };
+    filter.connect(padGain);
+    padGain.connect(bus);
+    this.layers.music = { gain: bus, nodes };
+    this.musicNoteTimer = 0.8;
+  }
+
+  /** Play one sparse koto/music-box note through the music bus. */
+  private playMotifNote(freq: number, when: number, level: number): void {
+    if (!this.ctx) return;
+    const bus = this.layers.music?.gain;
+    if (!bus) return;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, when);
+    osc.detune.setValueAtTime((Math.random() - 0.5) * 6, when);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.exponentialRampToValueAtTime(0.16 * level, when + 0.035);
+    gain.gain.exponentialRampToValueAtTime(0.0008, when + 2.6);
+    osc.connect(gain);
+    gain.connect(bus);
+    osc.start(when);
+    osc.stop(when + 2.7);
+  }
+
+  /** Schedule the next motif note (or a deliberate Ma rest). */
+  private scheduleMotif(timeOfDay: TimeOfDay): void {
+    if (!this.ctx || !this.settings.music) return;
+    const scale = scaleForSeason(this.season);
+    const softNight = timeOfDay === 'evening' || timeOfDay === 'night' || timeOfDay === 'sunset';
+    const level = softNight ? 0.68 : 1;
+    const t = this.ctx.currentTime + 0.05;
+    // Every fourth step is a generous rest — Ma, the space between notes.
+    if (this.musicPhraseStep % 4 === 3) {
+      this.musicPhraseStep++;
+      this.musicNoteTimer = softNight ? 5.2 + Math.random() * 3.2 : 3.8 + Math.random() * 3.0;
+      return;
+    }
+    this.musicPhraseStep++;
+    const pick = Math.floor(Math.random() * scale.length);
+    this.playMotifNote(scale[pick]!, t, level);
+    // Occasional gentle echo an octave/fifth above for a music-box shimmer.
+    if (Math.random() < 0.22) {
+      const octave = scale[Math.max(0, pick - 1)]! * 2;
+      this.playMotifNote(octave, t + 0.24, level * 0.45);
+    }
+    this.musicNoteTimer = (softNight ? 2.4 : 1.7) + Math.random() * (softNight ? 2.0 : 1.7);
   }
 
   private chirp(freq: number, duration: number, gainValue: number): void {
@@ -189,8 +298,9 @@ export class AudioSystem {
     osc.stop(t + duration);
   }
 
-  update(dt: number, timeOfDay: TimeOfDay, weather: Weather): void {
+  update(dt: number, timeOfDay: TimeOfDay, weather: Weather, season?: Season): void {
     if (!this.started || !this.ctx) return;
+    if (season) this.season = season;
 
     // Rain layer gain follows weather.
     const rainTarget = weather === 'heavyRain' ? 0.4 : weather === 'lightRain' ? 0.2 : 0;
@@ -206,23 +316,33 @@ export class AudioSystem {
     const waterGain = this.layers.water?.gain;
     if (waterGain) waterGain.gain.value += (this.waterGainTarget - waterGain.gain.value) * ease;
 
-    // Birds by day, crickets by night.
+    // Birds by day, crickets by night — weather-aware hushing.
     const isDay = timeOfDay === 'morning' || timeOfDay === 'afternoon' || timeOfDay === 'sunrise';
     const isNight = timeOfDay === 'night' || timeOfDay === 'evening';
-    if (isDay && weather === 'clear') {
-      this.birdTimer -= dt;
+    const birds = birdActivity(weather);
+    if (isDay && birds > 0) {
+      this.birdTimer -= dt * birds;
       if (this.birdTimer <= 0) {
         // Village birdsong: chirps come more often near the village centre.
         this.birdTimer = (2 + Math.random() * 4) * (1 - 0.55 * this.villageProximity);
-        this.chirp(1800 + Math.random() * 800, 0.15, 0.15);
+        this.chirp(1800 + Math.random() * 800, 0.15, 0.15 * birds);
       }
     }
     if (isNight) {
-      this.cricketTimer -= dt;
+      const crickets = cricketActivity(weather);
+      this.cricketTimer -= dt * crickets;
       if (this.cricketTimer <= 0) {
         this.cricketTimer = 0.5 + Math.random();
-        this.chirp(4200 + Math.random() * 400, 0.05, 0.08);
+        this.chirp(4200 + Math.random() * 400, 0.05, 0.08 * crickets);
       }
+    }
+
+    // Seasonal pentatonic motif with generous Ma rests (only when music is on).
+    if (this.settings.music) {
+      this.musicNoteTimer -= dt;
+      if (this.musicNoteTimer <= 0) this.scheduleMotif(timeOfDay);
+    } else {
+      this.musicNoteTimer = Math.max(this.musicNoteTimer, 0.6);
     }
 
     // Campfire crackle: irregular pops that fade with distance.
@@ -334,7 +454,8 @@ export class AudioSystem {
     if (this.sfx) this.sfx.gain.value = settings.sfx;
     const musicGain = this.layers.music?.gain;
     if (musicGain && this.ctx) {
-      musicGain.gain.setTargetAtTime(settings.music ? 0.055 : 0, this.ctx.currentTime, 0.8);
+      musicGain.gain.setTargetAtTime(settings.music ? 1 : 0, this.ctx.currentTime, 0.5);
+      if (settings.music) this.musicNoteTimer = Math.min(this.musicNoteTimer, 0.6);
     }
   }
 
@@ -479,6 +600,138 @@ export class AudioSystem {
     gain.connect(this.sfx);
     osc.start(t);
     osc.stop(t + 0.22);
+  }
+
+  /** Soft warm modulated purr when the companion cat is petted or fed. */
+  playPurr(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const dur = 0.8;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    src.loop = true;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 230;
+    filter.Q.value = 0.7;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.1, t + 0.09);
+    gain.gain.setValueAtTime(0.1, t + dur - 0.22);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    // 26 Hz amplitude flutter gives the purr its warm throb.
+    const lfo = this.ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 26;
+    const lfoGain = this.ctx.createGain();
+    lfoGain.gain.value = 0.06;
+    lfo.connect(lfoGain);
+    lfoGain.connect(gain.gain);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfx);
+    src.start(t);
+    lfo.start(t);
+    src.stop(t + dur);
+    lfo.stop(t + dur);
+  }
+
+  /** Gentle wooden oar sweep + small splash for canoe paddling. */
+  playPaddle(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    // Wooden shaft knock.
+    const knock = this.ctx.createOscillator();
+    knock.type = 'sine';
+    knock.frequency.setValueAtTime(190, t);
+    knock.frequency.exponentialRampToValueAtTime(92, t + 0.09);
+    const knockGain = this.ctx.createGain();
+    knockGain.gain.setValueAtTime(0.001, t);
+    knockGain.gain.linearRampToValueAtTime(0.08, t + 0.012);
+    knockGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.16);
+    knock.connect(knockGain);
+    knockGain.connect(this.sfx);
+    knock.start(t);
+    knock.stop(t + 0.18);
+    // Water sweep.
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(420, t + 0.04);
+    filter.frequency.exponentialRampToValueAtTime(900, t + 0.16);
+    filter.frequency.exponentialRampToValueAtTime(360, t + 0.34);
+    filter.Q.value = 0.8;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t + 0.03);
+    gain.gain.linearRampToValueAtTime(0.075, t + 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.38);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfx);
+    src.start(t + 0.02, Math.random() * 1.4);
+    src.stop(t + 0.4);
+  }
+
+  /** Light breathy lift on jump launch. */
+  playJump(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(620, t);
+    filter.frequency.exponentialRampToValueAtTime(1500, t + 0.14);
+    filter.Q.value = 0.9;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.075, t + 0.035);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.17);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfx);
+    src.start(t, Math.random() * 1.6);
+    src.stop(t + 0.19);
+  }
+
+  /** Delicate paper flutter + harmonic belllet when a river lantern is released. */
+  playLantern(): void {
+    if (!this.started || !this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime;
+    // Paper flutter.
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1700, t);
+    filter.frequency.exponentialRampToValueAtTime(1150, t + 0.22);
+    filter.Q.value = 0.7;
+    const flutterGain = this.ctx.createGain();
+    flutterGain.gain.setValueAtTime(0.001, t);
+    flutterGain.gain.linearRampToValueAtTime(0.05, t + 0.05);
+    flutterGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.24);
+    src.connect(filter);
+    filter.connect(flutterGain);
+    flutterGain.connect(this.sfx);
+    src.start(t, Math.random() * 1.2);
+    src.stop(t + 0.26);
+    // Harmonic belllet.
+    [880, 1318.51].forEach((freq, idx) => {
+      if (!this.ctx || !this.sfx) return;
+      const at = t + 0.05 + idx * 0.06;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, at);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, at);
+      gain.gain.linearRampToValueAtTime(0.065, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, at + 0.6);
+      osc.connect(gain);
+      gain.connect(this.sfx);
+      osc.start(at);
+      osc.stop(at + 0.62);
+    });
   }
 
   /** Resume the AudioContext after a user gesture. */

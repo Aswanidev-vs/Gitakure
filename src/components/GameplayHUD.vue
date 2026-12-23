@@ -578,9 +578,48 @@ const showSummary = computed(() => !!props.daySummary && props.timeOfDay >= 0.7)
   }
 }
 
-@media (pointer: coarse) {
+/* Touch layouts: the bottom corners belong to the virtual stick (left) and the
+   action pad (right). The vitals and the tool dock move out of their way, and
+   stay clear of each other on the shortest phones. */
+@media (pointer: coarse) and (orientation: portrait) {
+  .vitals {
+    left: 12px;
+    bottom: 184px;
+    top: auto;
+  }
   .hud-dock {
-    bottom: 160px;
+    right: 12px;
+    bottom: 300px;
+  }
+}
+
+/* No keyboard on touch: drop the shortcut keycaps from the dock. */
+@media (pointer: coarse) {
+  .dock-btn .keycap {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) {
+  .vitals {
+    left: 50%;
+    top: 12px;
+    bottom: auto;
+    transform: translateX(-50%);
+  }
+  .hud-dock {
+    left: 50%;
+    right: auto;
+    bottom: 12px;
+    transform: translateX(-50%);
+  }
+}
+
+/* A phone in landscape loses its top-right corner to the action pad; the map
+   stays one tap away on the Map button. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  .minimap-anchor {
+    display: none;
   }
 }
 </style>

@@ -54,6 +54,24 @@ function countDrawCalls(group: THREE.Object3D) {
   return meshes;
 }
 
+function grassInstances(detail: THREE.Object3D) {
+  let count = 0;
+  detail.traverse((o) => {
+    if (o instanceof THREE.InstancedMesh && o.name === 'wilderness-grass') count = o.count;
+  });
+  return count;
+}
+
+/** Total drawn detail: grass blades plus every merged prop/plant vertex. */
+function detailWeight(detail: THREE.Object3D) {
+  let weight = 0;
+  detail.traverse((o) => {
+    if (o instanceof THREE.InstancedMesh) weight += o.count;
+    else if (o instanceof THREE.Mesh) weight += o.geometry.getAttribute('position')?.count ?? 0;
+  });
+  return weight;
+}
+
 function worldRadius(mesh: THREE.Mesh) {
   if (mesh instanceof THREE.InstancedMesh) {
     mesh.computeBoundingSphere();
@@ -192,9 +210,14 @@ describe('streaming hysteresis', () => {
     const key = `${outerCx}:${cz}`;
     const chunk = bag.chunks.get(key);
     expect(chunk).toBeDefined();
-    // Outer rings carry no undergrowth, flowers or grass, so the layer is empty.
+    // Outer rings are thinner, not empty: the detail layer still carries
+    // undergrowth, flowers, elephant-ear clumps and a lighter grass carpet.
     expect(chunk!.detailRing).toBe(WILDERNESS_STREAM_RADIUS);
-    expect(countDrawCalls(chunk!.detail)).toBe(0);
+    const outerDetailMeshes = countDrawCalls(chunk!.detail);
+    const outerGrass = grassInstances(chunk!.detail);
+    const outerWeight = detailWeight(chunk!.detail);
+    expect(outerDetailMeshes).toBeGreaterThan(0);
+    expect(outerGrass).toBeGreaterThan(0);
     const ground = chunk!.group.children.find((child) => child.name === 'wilderness-ground');
     expect(ground).toBeDefined();
 
@@ -210,7 +233,11 @@ describe('streaming hysteresis', () => {
 
     const live = bag.chunks.get(key)!;
     expect(live.detailRing).toBe(0);
-    expect(countDrawCalls(live.detail)).toBeGreaterThan(0);
+    // Ring 0 is denser than the outer ring: strictly more grass instances and
+    // detail geometry, and never fewer merged material buckets.
+    expect(countDrawCalls(live.detail)).toBeGreaterThanOrEqual(outerDetailMeshes);
+    expect(grassInstances(live.detail)).toBeGreaterThan(outerGrass);
+    expect(detailWeight(live.detail)).toBeGreaterThan(outerWeight);
     expect(live.group.children.find((child) => child.name === 'wilderness-ground')).toBe(ground);
 
     wild.dispose();

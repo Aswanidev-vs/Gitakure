@@ -4,13 +4,33 @@ import { Rng } from '@/utils/rng';
 /**
  * Ambient drifting fireflies / golden pollen motes across the valley.
  * Uses a single THREE.Points draw call with additive blending for Ghibli atmosphere.
+ *
+ * Atmosphere-driven: at bright noon they read as whisper-quiet warm pollen motes
+ * (low opacity, slower drift); at dusk and night they become a luminous swarm;
+ * rain gently shelters and dims them. Reduced-motion keeps the motes nearly still.
  */
+
+export const FIREFLY_DAY_OPACITY = 0.16;
+export const FIREFLY_NIGHT_OPACITY = 0.95;
+export const FIREFLY_RAIN_DIM = 0.45;
+
+/** Opacity curve from sun strength (0 night .. 1 noon) and rain. */
+export function fireflyOpacity(sunStrength: number, raining: boolean): number {
+  const s = Math.max(0, Math.min(1, sunStrength));
+  const smooth = s * s * (3 - 2 * s);
+  const base = FIREFLY_NIGHT_OPACITY + (FIREFLY_DAY_OPACITY - FIREFLY_NIGHT_OPACITY) * smooth;
+  return raining ? base * FIREFLY_RAIN_DIM : base;
+}
+
 export class FireflySystem {
   readonly points: THREE.Points;
   private readonly basePositions: Float32Array;
   private readonly phases: Float32Array;
   private readonly count: number;
-  private readonly texture: THREE.CanvasTexture;
+  private readonly texture: THREE.Texture;
+  private readonly material: THREE.PointsMaterial;
+  private currentOpacity = FIREFLY_NIGHT_OPACITY;
+  private reducedMotion = false;
 
   constructor(count = 140, radius = 62, seed = 404) {
     this.count = count;
@@ -47,10 +67,11 @@ export class FireflySystem {
       map: this.texture,
       color: 0xffe484,
       transparent: true,
-      opacity: 0.85,
+      opacity: FIREFLY_NIGHT_OPACITY,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
+    this.material = mat;
 
     this.points = new THREE.Points(geo, mat);
     this.points.name = 'fireflies';
@@ -60,23 +81,75 @@ export class FireflySystem {
     this.points.frustumCulled = false;
   }
 
-  private createGlowTexture(): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 32;
-    canvas.height = 32;
-    const ctx = canvas.getContext('2d')!;
-    const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
-    grad.addColorStop(0, 'rgba(255, 250, 210, 1)');
-    grad.addColorStop(0.35, 'rgba(255, 215, 110, 0.7)');
-    grad.addColorStop(1, 'rgba(255, 180, 60, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 32, 32);
-    const tex = new THREE.CanvasTexture(canvas);
+  /** Current material opacity (exposed for tests / debug). */
+  get opacity(): number {
+    return this.currentOpacity;
+  }
+
+  setReducedMotion(value: boolean): void {
+    this.reducedMotion = value;
+  }
+
+  private createGlowTexture(): THREE.Texture {
+    if (typeof document !== 'undefined') {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 32;
+        canvas.height = 32;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+          grad.addColorStop(0, 'rgba(255, 250, 210, 1)');
+          grad.addColorStop(0.35, 'rgba(255, 215, 110, 0.7)');
+          grad.addColorStop(1, 'rgba(255, 180, 60, 0)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 32, 32);
+          const tex = new THREE.CanvasTexture(canvas);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          return tex;
+        }
+      } catch {
+        // Fall through to the data texture used in headless environments.
+      }
+    }
+    // Headless-safe radial falloff sprite.
+    const size = 16;
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = (x + 0.5) / size - 0.5;
+        const dy = (y + 0.5) / size - 0.5;
+        const d = Math.sqrt(dx * dx + dy * dy) * 2;
+        const a = Math.max(0, 1 - d);
+        const i = (y * size + x) * 4;
+        data[i] = 255;
+        data[i + 1] = 220;
+        data[i + 2] = 130;
+        data[i + 3] = Math.round(255 * a * a);
+      }
+    }
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
     return tex;
   }
 
-  update(elapsed: number): void {
+  /**
+   * Advance the swarm. `sunStrength` is 0 at night and 1 at noon; `raining`
+   * gently shelters and dims the motes.
+   */
+  update(elapsed: number, sunStrength = 1, raining = false): void {
+    const s = Math.max(0, Math.min(1, sunStrength));
+    this.currentOpacity = fireflyOpacity(s, raining);
+    this.material.opacity = this.currentOpacity;
+    this.points.visible = this.currentOpacity > 0.01;
+
+    // Pollen motes drift slower by day; rain calms them; reduced-motion nearly stills them.
+    const daySlow = 0.55 + 0.45 * (1 - s);
+    const drift = this.reducedMotion ? 0.12 : daySlow * (raining ? 0.55 : 1);
+    const amplitude = this.reducedMotion ? 0.16 : 1;
+    const t = elapsed * drift;
+
     const pos = this.points.geometry.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < this.count; i++) {
       const p = this.phases[i]!;
@@ -86,9 +159,9 @@ export class FireflySystem {
 
       pos.setXYZ(
         i,
-        bx + Math.sin(elapsed * 0.6 + p) * 0.8,
-        by + Math.sin(elapsed * 0.9 + p * 1.3) * 0.45,
-        bz + Math.cos(elapsed * 0.5 + p * 0.7) * 0.8,
+        bx + Math.sin(t * 0.6 + p) * 0.8 * amplitude,
+        by + Math.sin(t * 0.9 + p * 1.3) * 0.45 * amplitude,
+        bz + Math.cos(t * 0.5 + p * 0.7) * 0.8 * amplitude,
       );
     }
     pos.needsUpdate = true;

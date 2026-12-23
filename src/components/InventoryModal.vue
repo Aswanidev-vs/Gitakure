@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import ItemGlyph from './ItemGlyph.vue';
+import { useDialogFocus } from '@/composables/useDialogFocus';
 import type { InventoryItem } from '@/types';
 
 const props = defineProps<{ open: boolean; items: InventoryItem[] }>();
 const emit = defineEmits<{ close: []; useItem: [id: string]; dropItem: [id: string] }>();
+
+const dialogRef = ref<HTMLElement | null>(null);
+useDialogFocus(dialogRef, () => props.open);
 
 const activeCategory = ref<'all' | 'food' | 'tools' | 'materials'>('all');
 
@@ -37,7 +41,7 @@ function handleDrop() {
 
 <template>
   <div v-if="open" class="inventory-backdrop" @click.self="emit('close')">
-    <div class="inventory-card" role="dialog" aria-modal="true" aria-label="Inventory">
+    <div ref="dialogRef" class="inventory-card" role="dialog" aria-modal="true" aria-label="Inventory" tabindex="-1">
       <header class="inventory-header">
         <h2 class="inventory-title">Inventory</h2>
         <button class="text-close" type="button" @click="emit('close')">Close</button>

@@ -52,3 +52,24 @@ export function reactionFor(villager: string, itemId: string): GiftReaction {
 export function friendshipPoints(villager: string, itemId: string): number {
   return POINTS[reactionFor(villager, itemId)];
 }
+
+const RANK: Record<GiftReaction, number> = { loved: 3, liked: 2, neutral: 1, disliked: 0 };
+
+/**
+ * Pick the item in `itemIds` this villager would most appreciate, preserving
+ * bag order on ties. Returns `null` when the list is empty.
+ */
+export function pickBestGiftFor(villager: string, itemIds: readonly string[]): string | null {
+  if (itemIds.length === 0) return null;
+  let best: string = itemIds[0]!;
+  let bestRank = RANK[reactionFor(villager, best)];
+  for (let i = 1; i < itemIds.length; i++) {
+    const id = itemIds[i]!;
+    const rank = RANK[reactionFor(villager, id)];
+    if (rank > bestRank) {
+      bestRank = rank;
+      best = id;
+    }
+  }
+  return best;
+}

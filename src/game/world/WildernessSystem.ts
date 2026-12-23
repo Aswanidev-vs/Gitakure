@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '@/utils/rng';
-import { createBamboo } from '@/game/procedural/vegetation/bamboo';
-import { createCoconutPalm } from '@/game/procedural/vegetation/palm';
+import { createBamboo, BAMBOO_HEIGHT } from '@/game/procedural/vegetation/bamboo';
+import { createCoconutPalm, PALM_HEIGHT_BAND } from '@/game/procedural/vegetation/palm';
 import { createPine } from '@/game/procedural/vegetation/pine';
 import { createGhibliTree } from '@/game/procedural/vegetation/ghibliTree';
+import { createSakura } from '@/game/procedural/vegetation/sakura';
+import { createMaple } from '@/game/procedural/vegetation/maple';
+import { createAreca, ARECA_HEIGHT_BAND } from '@/game/procedural/vegetation/areca';
+import { createBanana } from '@/game/procedural/vegetation/banana';
+import { createElephantEar } from '@/game/procedural/vegetation/elephantEar';
 import { createBush, createFlowerCluster, createRock } from '@/game/procedural/props';
 import { cone, mergeColored, transform } from '@/game/procedural/geometry';
 import { TerrainSystem } from './TerrainSystem';
@@ -24,7 +29,98 @@ export const WILDERNESS_RETIRED_CACHE_SIZE = 64;
 export const WILDERNESS_BUILD_BUDGET_MS = 6;
 const DETAIL_SALT = 5171;
 const CHUNK_SEGMENTS = 10;
-const WATER_LINE = -0.35;
+/** Deepest carved river bed (~-2.8 m). Streamed low basins sit below sea
+ * level but are dry, so only ground beneath the deepest channel is excluded
+ * by height; the river/creek bands are rejected explicitly instead. */
+const RIVER_BED_FLOOR = -2.8;
+const RIVER_BANK_BUFFER = 2.2;
+const CREEK_BANK_BUFFER = 4.3;
+const TREE_SPACING = 2.8;
+
+type TreeSpecies = 'ghibli' | 'sakura' | 'maple' | 'pine' | 'bamboo' | 'palm' | 'areca' | 'banana';
+
+/** A seeded species mix for one chunk. Every template stays at or below 12
+ * tree material buckets (after merging), so a chunk with the detail layer's
+ * worst-case 8 merged buckets + grass + ground never reaches 24 draw calls. */
+interface SpeciesTemplate {
+  species: readonly TreeSpecies[];
+  weights: readonly number[];
+}
+
+const MEADOW_RIVER_TEMPLATES: readonly SpeciesTemplate[] = [
+  { species: ['palm', 'areca', 'banana'], weights: [0.35, 0.3, 0.35] },
+  { species: ['ghibli', 'sakura', 'palm', 'areca'], weights: [0.35, 0.2, 0.25, 0.2] },
+  { species: ['ghibli', 'banana', 'palm'], weights: [0.35, 0.3, 0.35] },
+  { species: ['ghibli', 'maple', 'palm', 'bamboo'], weights: [0.35, 0.25, 0.25, 0.15] },
+];
+const MEADOW_INLAND_TEMPLATES: readonly SpeciesTemplate[] = [
+  { species: ['ghibli', 'sakura', 'areca'], weights: [0.4, 0.25, 0.35] },
+  { species: ['ghibli', 'maple', 'pine', 'areca'], weights: [0.35, 0.25, 0.2, 0.2] },
+  { species: ['ghibli', 'banana', 'areca'], weights: [0.35, 0.3, 0.35] },
+  { species: ['ghibli', 'bamboo', 'maple'], weights: [0.4, 0.25, 0.35] },
+  { species: ['ghibli', 'sakura', 'maple'], weights: [0.4, 0.3, 0.3] },
+  { species: ['ghibli', 'palm', 'areca'], weights: [0.35, 0.3, 0.35] },
+];
+const GROVE_TEMPLATES: readonly SpeciesTemplate[] = [
+  { species: ['ghibli', 'pine', 'maple', 'bamboo'], weights: [0.3, 0.3, 0.25, 0.15] },
+  { species: ['ghibli', 'pine', 'sakura', 'areca'], weights: [0.3, 0.3, 0.2, 0.2] },
+  { species: ['ghibli', 'pine', 'bamboo', 'sakura'], weights: [0.3, 0.3, 0.2, 0.2] },
+  { species: ['ghibli', 'pine', 'banana'], weights: [0.35, 0.35, 0.3] },
+  { species: ['ghibli', 'pine', 'sakura', 'maple'], weights: [0.25, 0.3, 0.25, 0.2] },
+];
+const GROVE_RIVER_TEMPLATES: readonly SpeciesTemplate[] = [
+  ...GROVE_TEMPLATES,
+  { species: ['ghibli', 'pine', 'palm', 'bamboo'], weights: [0.3, 0.3, 0.25, 0.15] },
+  { species: ['ghibli', 'pine', 'palm', 'areca'], weights: [0.3, 0.3, 0.2, 0.2] },
+];
+const TERRACE_TEMPLATES: readonly SpeciesTemplate[] = [
+  { species: ['ghibli', 'bamboo', 'areca', 'pine'], weights: [0.3, 0.25, 0.25, 0.2] },
+  { species: ['ghibli', 'bamboo', 'banana'], weights: [0.35, 0.3, 0.35] },
+  { species: ['ghibli', 'bamboo', 'maple'], weights: [0.4, 0.25, 0.35] },
+  { species: ['ghibli', 'bamboo', 'sakura', 'pine'], weights: [0.3, 0.25, 0.25, 0.2] },
+];
+
+/** Ring-scaled detail density. Every ring keeps undergrowth, flowers, grass,
+ * boulders and elephant-ear clumps; density thins with distance instead of
+ * vanishing, so the far wilderness never collapses to empty ground. */
+interface DetailTier {
+  undergrowth: number;
+  flowers: number;
+  grass: number;
+  boulders: number;
+  elephantEars: number;
+}
+
+const DETAIL_TIERS: readonly DetailTier[] = [
+  { undergrowth: 12, flowers: 8, grass: 50, boulders: 2, elephantEars: 2 },
+  { undergrowth: 8, flowers: 5, grass: 42, boulders: 1, elephantEars: 1 },
+  { undergrowth: 5, flowers: 3, grass: 24, boulders: 1, elephantEars: 1 },
+];
+
+function buildSpeciesPlan(template: SpeciesTemplate, count: number, rng: Rng): TreeSpecies[] {
+  const plan = template.species.slice(0, count);
+  const totalWeight = template.weights.reduce((sum, weight) => sum + weight, 0);
+  while (plan.length < count) {
+    let roll = rng.next() * totalWeight;
+    let chosen = template.species[template.species.length - 1]!;
+    for (let i = 0; i < template.species.length; i++) {
+      roll -= template.weights[i]!;
+      if (roll <= 0) {
+        chosen = template.species[i]!;
+        break;
+      }
+    }
+    plan.push(chosen);
+  }
+  // Interleave the species across the chunk's random placement order.
+  for (let i = plan.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    const swap = plan[i]!;
+    plan[i] = plan[j]!;
+    plan[j] = swap;
+  }
+  return plan;
+}
 
 interface StreamedChunk {
   key: string;
@@ -217,12 +313,16 @@ export class WildernessSystem {
     for (const [key, chunk] of this.chunks) {
       if (wanted.has(key)) {
         chunk.group.visible = true;
+        if (chunk.group.parent !== this.group) this.group.add(chunk.group);
         continue;
       }
       if (this.ringOf(chunk) <= WILDERNESS_UNLOAD_RADIUS) {
         // Keep the hysteresis cache warm, but draw only the 5×5 streamed set:
-        // rings 3-4 stay hidden until the player walks back toward them.
+        // rings 3-4 stay hidden until the player walks back toward them, and
+        // are detached so the live scene graph (and mesh total) only holds
+        // the visible ring.
         chunk.group.visible = false;
+        if (chunk.group.parent === this.group) this.group.remove(chunk.group);
         continue;
       }
       this.retire(chunk);
@@ -363,41 +463,165 @@ export class WildernessSystem {
     // Coherent macro forest density factor so trees form natural groves and glades
     const groveNoise = Math.sin(cx * 0.55) * Math.cos(cz * 0.55) * 0.5 + 0.5;
     const trunks: WildernessTrunk[] = [];
-    const baseTrees = biome === 'grove' ? 7 : biome === 'terrace' ? 5 : 4;
-    const treeCount = Math.min(baseTrees + 1, Math.max(3, Math.round(baseTrees * (0.75 + groveNoise * 0.65))));
+    const baseTrees = biome === 'grove' ? 10 : biome === 'terrace' ? 7 : 8;
+    const treeCount = THREE.MathUtils.clamp(Math.round(baseTrees * (0.68 + groveNoise * 0.62)), 5, 11);
+    // The river nudges the species mix toward Kerala palms and banana mats.
+    const riverNear =
+      Math.abs(centerX - this.terrain.riverCenterAt(centerZ)) < WILDERNESS_CHUNK_SIZE * 0.82;
+    const templates =
+      biome === 'terrace'
+        ? TERRACE_TEMPLATES
+        : biome === 'grove'
+          ? riverNear
+            ? GROVE_RIVER_TEMPLATES
+            : GROVE_TEMPLATES
+          : riverNear
+            ? MEADOW_RIVER_TEMPLATES
+            : MEADOW_INLAND_TEMPLATES;
+    const speciesPlan = buildSpeciesPlan(rng.pick(templates), treeCount, rng);
     const trees = new THREE.Group();
     trees.name = 'wilderness-trees';
 
-    for (let i = 0; i < treeCount; i++) {
-      const point = this.pickPoint(rng, cx, cz, occupied, 2.8);
+    for (const species of speciesPlan) {
+      const point = this.pickPoint(rng, cx, cz, occupied, TREE_SPACING);
       if (!point) continue;
-      occupied.push({ ...point, radius: 2.8 });
+      occupied.push({ ...point, radius: TREE_SPACING });
 
-      const roll = rng.next();
+      const seed = rng.int(1, 100000);
+      const rotation = rng.range(0, Math.PI * 2);
+      const scale = rng.range(0.9, 1.12);
       let tree: THREE.Group;
       let trunkHeight: number;
-      let trunkRadius = 0.24;
-      if (biome === 'terrace' && roll < 0.46) {
-        trunkHeight = rng.range(4.8, 6.7);
-        trunkRadius = 0.48;
-        tree = createBamboo({ stalkHeight: trunkHeight, seed: rng.int(1, 100000) });
-      } else if (biome === 'grove' && roll < 0.52) {
-        trunkHeight = rng.range(4.8, 6.8);
-        trunkRadius = 0.28;
-        tree = createPine({ height: trunkHeight, layerRadius: rng.range(1.3, 1.9), seed: rng.int(1, 100000) });
-      } else if (biome === 'meadow' && roll < 0.14) {
-        trunkHeight = rng.range(5.2, 7.4);
-        trunkRadius = 0.28;
-        tree = createCoconutPalm({ height: trunkHeight, seed: rng.int(1, 100000) });
-      } else {
-        trunkHeight = rng.range(3.2, 5.6);
-        trunkRadius = 0.28;
-        tree = createGhibliTree({ height: trunkHeight, canopy: rng.range(1.35, 2.1), seed: rng.int(1, 100000) });
+      let trunkRadius: number;
+
+      switch (species) {
+        case 'sakura': {
+          const height = rng.range(4.4, 6.2);
+          const trunkThickness = rng.range(0.22, 0.34);
+          const canopyRadius = rng.range(1.05, 1.45);
+          tree = createSakura({
+            height,
+            trunkThickness,
+            canopyClusters: rng.int(8, 12),
+            canopyRadius,
+            seed,
+          });
+          trunkHeight = height * 0.9 + 0.5 + canopyRadius;
+          trunkRadius = trunkThickness;
+          break;
+        }
+        case 'maple': {
+          const height = rng.range(3.6, 5.2);
+          const trunkThickness = rng.range(0.2, 0.3);
+          const canopyRadius = rng.range(0.95, 1.3);
+          tree = createMaple({
+            height,
+            trunkThickness,
+            canopyClusters: rng.int(10, 13),
+            canopyRadius,
+            seed,
+          });
+          trunkHeight = height * 0.88 + 0.6 + canopyRadius * 0.7;
+          trunkRadius = trunkThickness;
+          break;
+        }
+        case 'pine': {
+          const height = rng.range(5.4, 7.8);
+          const trunkThickness = rng.range(0.26, 0.36);
+          tree = createPine({
+            height,
+            trunkThickness,
+            layerCount: rng.int(4, 5),
+            layerRadius: rng.range(1.35, 1.9),
+            seed,
+          });
+          trunkHeight = height * 1.04;
+          trunkRadius = trunkThickness;
+          break;
+        }
+        case 'palm': {
+          const requestedHeight = rng.range(7.2, 9.2);
+          const trunkThickness = rng.range(0.27, 0.35);
+          tree = createCoconutPalm({
+            height: requestedHeight,
+            trunkThickness,
+            curvature: rng.range(0.15, 0.85),
+            frondCount: rng.int(8, 10),
+            seed,
+          });
+          // createCoconutPalm clamps the trunk into the 7-11 m silhouette band;
+          // the collider reads the same clamped height, plus the crown rise.
+          const actualHeight = THREE.MathUtils.clamp(
+            requestedHeight,
+            PALM_HEIGHT_BAND.min,
+            PALM_HEIGHT_BAND.max - 1.7,
+          );
+          trunkHeight = actualHeight + 1.4;
+          trunkRadius = trunkThickness;
+          break;
+        }
+        case 'areca': {
+          const requestedHeight = rng.range(5.2, 6.6);
+          tree = createAreca({
+            height: requestedHeight,
+            frondCount: rng.int(7, 9),
+            seed,
+          });
+          const actualHeight = THREE.MathUtils.clamp(
+            requestedHeight,
+            ARECA_HEIGHT_BAND.min,
+            ARECA_HEIGHT_BAND.max - 1.3,
+          );
+          trunkHeight = actualHeight + 0.7;
+          trunkRadius = 0.12;
+          break;
+        }
+        case 'bamboo': {
+          const stalkHeight = THREE.MathUtils.clamp(
+            rng.range(8.2, 11.4),
+            BAMBOO_HEIGHT.min,
+            BAMBOO_HEIGHT.max,
+          );
+          const spread = rng.range(0.75, 1.25);
+          const stalkRadius = rng.range(0.1, 0.14);
+          tree = createBamboo({
+            stalkHeight,
+            stalkCount: rng.int(5, 7),
+            spread,
+            stalkRadius,
+            seed,
+          });
+          trunkHeight = stalkHeight;
+          // One collider covers the whole run's culm footprint.
+          trunkRadius = spread + stalkRadius;
+          break;
+        }
+        case 'banana': {
+          const height = rng.range(2.6, 4.0);
+          tree = createBanana({
+            height,
+            leafCount: rng.int(7, 9),
+            suckers: rng.int(1, 3),
+            seed,
+          });
+          trunkHeight = height;
+          // Mother pseudostem plus the pup ring of the mat.
+          trunkRadius = 0.23 * (height / 3) + 0.25;
+          break;
+        }
+        case 'ghibli':
+        default: {
+          const height = rng.range(3.6, 5.6);
+          const canopy = rng.range(1.35, 2.1);
+          tree = createGhibliTree({ height, canopy, seed });
+          trunkHeight = height * 0.45 + canopy * 1.35;
+          trunkRadius = 0.28;
+          break;
+        }
       }
 
       tree.position.set(point.x, this.terrain.heightAt(point.x, point.z), point.z);
-      tree.rotation.y = rng.range(0, Math.PI * 2);
-      const scale = rng.range(0.9, 1.12);
+      tree.rotation.y = rotation;
       tree.scale.setScalar(scale);
       trunks.push({
         x: point.x,
@@ -429,42 +653,101 @@ export class WildernessSystem {
     // many random values the tree pass happened to consume.
     const rng = new Rng(this.terrain.opts.seed + cx * 92821 + cz * 68917 + DETAIL_SALT);
     const occupied: Array<Point & { radius: number }> = treeOccupied.map((point) => ({ ...point }));
-    const biome = this.terrain.biomeAt(
-      cx * WILDERNESS_CHUNK_SIZE + WILDERNESS_CHUNK_SIZE / 2,
-      cz * WILDERNESS_CHUNK_SIZE + WILDERNESS_CHUNK_SIZE / 2,
-    );
+    const centerX = cx * WILDERNESS_CHUNK_SIZE + WILDERNESS_CHUNK_SIZE / 2;
+    const centerZ = cz * WILDERNESS_CHUNK_SIZE + WILDERNESS_CHUNK_SIZE / 2;
+    const biome = this.terrain.biomeAt(centerX, centerZ);
+    const meadow = biome === 'meadow';
+    const tier = DETAIL_TIERS[Math.min(Math.max(ring, 0), DETAIL_TIERS.length - 1)]!;
+    const undergrowthCount = tier.undergrowth + (meadow && ring <= 0 ? 1 : 0);
+    const flowerCount = tier.flowers + (meadow && ring <= 0 ? 1 : 0);
+    // Ring 0 grass keeps the home valley's meadow lushness; outer rings thin
+    // to a lighter carpet rather than disappearing.
+    const grassCount =
+      ring <= 0 ? (meadow ? 64 : biome === 'terrace' ? 54 : 50) : tier.grass;
 
-    const undergrowthCount = ring >= 2 ? 0 : ring >= 1 ? 4 : biome === 'meadow' ? 8 : 6;
     const undergrowth = new THREE.Group();
     undergrowth.name = 'wilderness-undergrowth';
+    // One bush accent and one rock tint per chunk: every chunk varies from its
+    // neighbours, while its props still collapse into a few material buckets.
+    const bushSecondary = rng.chance(0.5) ? 'leafDark' : 'leafLight';
+    const rockColor = rng.chance(0.35) ? 'stoneDark' : 'stone';
+    let bushIndex = 0;
     for (let i = 0; i < undergrowthCount; i++) {
       const point = this.pickPoint(rng, cx, cz, occupied, 1.25);
       if (!point) continue;
       occupied.push({ ...point, radius: 1.25 });
-      const prop = rng.chance(0.62)
-        ? createBush({ radius: rng.range(0.45, 0.85), seed: rng.int(1, 100000) })
-        : createRock({ radius: rng.range(0.28, 0.58), color: rng.chance(0.35) ? 'stoneDark' : 'stone', seed: rng.int(1, 100000) });
+      const isBush = i === 0 || rng.chance(0.64);
+      let prop: THREE.Object3D;
+      if (isBush) {
+        const color = bushIndex % 2 === 0 ? 'leafMid' : bushSecondary;
+        bushIndex += 1;
+        prop = createBush({
+          radius: rng.range(0.45, 0.9),
+          color,
+          seed: rng.int(1, 100000),
+        });
+      } else {
+        prop = createRock({
+          radius: rng.range(0.28, 0.58),
+          color: rockColor,
+          seed: rng.int(1, 100000),
+        });
+      }
       prop.position.set(point.x, this.terrain.heightAt(point.x, point.z), point.z);
       prop.rotation.y = rng.range(0, Math.PI * 2);
       undergrowth.add(prop);
     }
 
-    const flowerCount = ring >= 2 ? 0 : ring >= 1 ? 2 : biome === 'meadow' ? 4 : 2;
+    // Kerala understory: broad-leaf elephant-ear clumps, no trunk collider.
+    for (let i = 0; i < tier.elephantEars; i++) {
+      const point = this.pickPoint(rng, cx, cz, occupied, 1.2);
+      if (!point) continue;
+      occupied.push({ ...point, radius: 1.2 });
+      const ear = createElephantEar({
+        leafLength: rng.range(1.6, 1.9),
+        leafCount: rng.int(4, 6),
+        seed: rng.int(1, 100000),
+      });
+      ear.position.set(point.x, this.terrain.heightAt(point.x, point.z), point.z);
+      ear.rotation.y = rng.range(0, Math.PI * 2);
+      const s = rng.range(0.85, 1.12);
+      ear.scale.setScalar(s);
+      undergrowth.add(ear);
+    }
+
+    // Two seeded flower colours per chunk; meadow patches get extra clusters.
+    const flowerPalette = ['flowerPink', 'flowerYellow', 'flowerWhite'] as const;
+    const firstFlower = rng.int(0, flowerPalette.length - 1);
+    const secondFlower = (firstFlower + rng.int(1, flowerPalette.length - 1)) % flowerPalette.length;
     for (let i = 0; i < flowerCount; i++) {
       const point = this.pickPoint(rng, cx, cz, occupied, 0.8);
       if (!point) continue;
       const flowers = createFlowerCluster({
         count: rng.int(4, 7),
-        color: rng.pick(['flowerPink', 'flowerYellow', 'flowerWhite'] as const),
+        color: flowerPalette[i % 2 === 0 ? firstFlower : secondFlower]!,
         seed: rng.int(1, 100000),
       });
       flowers.position.set(point.x, this.terrain.heightAt(point.x, point.z), point.z);
       undergrowth.add(flowers);
     }
+
+    // Boulders only sit on slopes (the point picker rejects flat ground here).
+    for (let i = 0; i < tier.boulders; i++) {
+      const point = this.pickPoint(rng, cx, cz, occupied, 1.2, 0.18);
+      if (!point) continue;
+      occupied.push({ ...point, radius: 1.2 });
+      const rock = createRock({
+        radius: rng.range(0.55, 1.05),
+        color: rockColor,
+        seed: rng.int(1, 100000),
+      });
+      rock.position.set(point.x, this.terrain.heightAt(point.x, point.z), point.z);
+      rock.rotation.y = rng.range(0, Math.PI * 2);
+      undergrowth.add(rock);
+    }
     detail.add(undergrowth);
 
     // Keep outer wilderness lush and consistent with the home valley's meadow density
-    const grassCount = ring >= 2 ? 0 : ring >= 1 ? 18 : biome === 'meadow' ? 36 : biome === 'terrace' ? 28 : 24;
     const grassPoints: Point[] = [];
     for (let i = 0; i < grassCount; i++) {
       const point = this.pickPoint(rng, cx, cz, occupied, 0.45);
@@ -563,6 +846,7 @@ export class WildernessSystem {
     cz: number,
     occupied: ReadonlyArray<Point & { radius: number }>,
     radius: number,
+    minSlope = 0,
   ): Point | null {
     const minX = cx * WILDERNESS_CHUNK_SIZE + 2.5;
     const minZ = cz * WILDERNESS_CHUNK_SIZE + 2.5;
@@ -577,10 +861,12 @@ export class WildernessSystem {
       // while leaving enough nearby detail for the landscape to feel alive.
       if (radius >= 2.5 && Number.isFinite(this.playerX) && Math.hypot(x - this.playerX, z - this.playerZ) < 9) continue;
       const y = this.terrain.heightAt(x, z);
-      if (y <= WATER_LINE) continue;
-      if (this.terrain.slopeAt(x, z) > 0.7) continue;
+      if (y <= RIVER_BED_FLOOR) continue;
+      const slope = this.terrain.slopeAt(x, z);
+      if (slope > 0.7 || slope < minSlope) continue;
       if (this.terrain.roadWeightAt(x, z) < 0.78) continue;
-      if (Math.abs(x - this.terrain.riverCenterAt(z)) < this.terrain.opts.riverHalfWidth + 2.2) continue;
+      if (Math.abs(x - this.terrain.riverCenterAt(z)) < this.terrain.opts.riverHalfWidth + RIVER_BANK_BUFFER) continue;
+      if (z > -26 && z < 22 && Math.abs(x - this.terrain.creekCenterAt(z)) < CREEK_BANK_BUFFER) continue;
       if (occupied.some((other) => Math.hypot(x - other.x, z - other.z) < radius + other.radius)) continue;
       return { x, z };
     }
