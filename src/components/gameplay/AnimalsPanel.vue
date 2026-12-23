@@ -15,7 +15,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>();
 
-const KIND_LABEL: Record<FarmKind, string> = { chicken: 'Hen', goat: 'Goat', cow: 'Cow' };
+const KIND_LABEL: Record<FarmKind, string> = { chicken: 'Hen', goat: 'Goat', cow: 'Cow', sheep: 'Sheep', duck: 'Duck' };
 const PRODUCT_LABEL: Record<string, string> = { egg: 'egg in the nest', milk: 'a pail of milk', wool: 'a tuft of wool' };
 const WORD_TONE: Record<string, string> = { Hungry: 'word-attention', 'In milk': 'word-live', Content: 'word-steady' };
 

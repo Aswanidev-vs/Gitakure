@@ -221,7 +221,7 @@ describe('produce cadence', () => {
   });
 
   it('gives a hen eggs, a cow milk and a goat both by the day', () => {
-    expect(PRODUCE_ITEM).toEqual({ chicken: 'egg', goat: 'milk', cow: 'milk' });
+    expect(PRODUCE_ITEM).toEqual({ chicken: 'egg', goat: 'milk', cow: 'milk', sheep: 'wool', duck: 'egg' });
     expect(productForDay('chicken', 2)).toBe('egg');
     expect(productForDay('cow', 3)).toBe('milk');
     expect(productForDay('goat', 2)).toBe('wool');
@@ -481,7 +481,7 @@ describe('what a catch gives', () => {
 
 describe('the soft cap and the season', () => {
   it('keeps three species with a ceiling on each', () => {
-    expect([...WILD_KINDS]).toEqual(['hare', 'pheasant', 'deer']);
+    expect([...WILD_KINDS]).toEqual(['hare', 'pheasant', 'deer', 'fox', 'boar']);
     expect(WILD_SOFT_CAP.hare).toBeGreaterThan(WILD_SOFT_CAP.deer);
     expect(Object.values(WILD_SOFT_CAP).every((cap) => cap >= 2)).toBe(true);
   });
