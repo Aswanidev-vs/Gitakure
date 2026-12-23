@@ -11,9 +11,11 @@ export class SceneManager {
 
   constructor() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xd8e8e4);
-    // Gentle atmospheric haze so distant valleys, hills, and mountains render clearly
-    this.fog = new THREE.FogExp2(0xdce8e4, 0.0038);
+    // Warm golden-hour fallback; SkySystem re-tints background and fog from
+    // the shared AtmosphereClock every time the time of day changes.
+    this.scene.background = new THREE.Color(0xf2c9a0);
+    // Gentle atmospheric haze so distant valleys, hills, and mountains sit back
+    this.fog = new THREE.FogExp2(0xf0c49a, 0.0038);
     this.scene.fog = this.fog;
   }
 

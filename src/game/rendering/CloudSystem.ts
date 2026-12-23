@@ -7,7 +7,7 @@ import type { AtmosphereSample } from './AtmosphereClock'
 // while giving the sunset something to sit in — matching the streaky pink
 // clouds in the reference menu art.
 
-/** A soft cumulus blob: shaded base first, then bright overlapping crowns. */
+/** A soft painterly cumulus: lavender-pink shaded base, warm body, sunlit crowns. */
 function createCloudTexture(seed: number): THREE.CanvasTexture {
   const w = 512
   const h = 256
@@ -26,23 +26,29 @@ function createCloudTexture(seed: number): THREE.CanvasTexture {
     ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2)
   }
 
-  // Cool underside.
-  for (let i = 0; i < 9; i++) {
-    const cx = 90 + rng.next() * (w - 180)
-    const cy = 132 + rng.next() * 46
-    puff(cx, cy, 34 + rng.next() * 46, 'rgba(150,158,184,0.45)')
+  // Lavender-pink underside: the part the low sun leaves in cool shadow.
+  for (let i = 0; i < 12; i++) {
+    const cx = 78 + rng.next() * (w - 156)
+    const cy = 134 + rng.next() * 50
+    puff(cx, cy, 40 + rng.next() * 54, 'rgba(158,148,192,0.5)')
   }
-  // Sunlit crowns.
-  for (let i = 0; i < 13; i++) {
+  // Soft rose body volumes building the cumulus mass.
+  for (let i = 0; i < 12; i++) {
     const cx = 70 + rng.next() * (w - 140)
-    const cy = 78 + rng.next() * 56
-    puff(cx, cy, 30 + rng.next() * 52, 'rgba(255,252,244,0.86)')
+    const cy = 104 + rng.next() * 48
+    puff(cx, cy, 36 + rng.next() * 48, 'rgba(244,214,208,0.55)')
+  }
+  // Sunlit golden-cream crowns on top.
+  for (let i = 0; i < 16; i++) {
+    const cx = 60 + rng.next() * (w - 120)
+    const cy = 68 + rng.next() * 52
+    puff(cx, cy, 30 + rng.next() * 50, 'rgba(255,246,226,0.88)')
   }
   // A few high wisps for a hand-painted silhouette.
-  for (let i = 0; i < 4; i++) {
-    const cx = 40 + rng.next() * (w - 80)
-    const cy = 46 + rng.next() * 26
-    puff(cx, cy, 20 + rng.next() * 26, 'rgba(255,250,244,0.55)')
+  for (let i = 0; i < 5; i++) {
+    const cx = 36 + rng.next() * (w - 72)
+    const cy = 40 + rng.next() * 26
+    puff(cx, cy, 20 + rng.next() * 28, 'rgba(255,236,216,0.55)')
   }
 
   const tex = new THREE.CanvasTexture(canvas)
@@ -53,13 +59,20 @@ function createCloudTexture(seed: number): THREE.CanvasTexture {
 type CloudDef = { x: number; y: number; z: number; w: number; h: number; tex: number }
 
 const CLOUDS: CloudDef[] = [
-  { x: -100, y: 70, z: -215, w: 190, h: 62, tex: 0 },
-  { x: 55, y: 78, z: -232, w: 225, h: 72, tex: 1 },
-  { x: 152, y: 54, z: -150, w: 150, h: 54, tex: 2 },
-  { x: -182, y: 62, z: -62, w: 135, h: 52, tex: 1 },
-  { x: -18, y: 88, z: -262, w: 255, h: 82, tex: 2 },
-  { x: 126, y: 64, z: 84, w: 155, h: 58, tex: 0 },
-  { x: -138, y: 70, z: 138, w: 165, h: 60, tex: 2 },
+  // High layered cumulus bank across the far ridge.
+  { x: -100, y: 74, z: -215, w: 205, h: 68, tex: 0 },
+  { x: 55, y: 84, z: -232, w: 245, h: 80, tex: 1 },
+  { x: -18, y: 94, z: -262, w: 275, h: 90, tex: 2 },
+  { x: 152, y: 58, z: -160, w: 160, h: 58, tex: 2 },
+  // Low horizon band near the sun: sits behind the ridgeline at golden hour.
+  { x: -96, y: 46, z: -250, w: 250, h: 62, tex: 0 },
+  { x: 44, y: 50, z: -255, w: 220, h: 56, tex: 1 },
+  // Nearer side clouds for parallax as the player walks the lane.
+  { x: -182, y: 64, z: -62, w: 150, h: 56, tex: 1 },
+  { x: -226, y: 40, z: -36, w: 178, h: 54, tex: 0 },
+  { x: 126, y: 66, z: 84, w: 165, h: 60, tex: 0 },
+  { x: 206, y: 42, z: -42, w: 168, h: 52, tex: 2 },
+  { x: -138, y: 72, z: 138, w: 175, h: 62, tex: 2 },
 ]
 
 export class CloudSystem {

@@ -22,6 +22,8 @@ export interface GraphicsSettings {
   shadows: boolean;
   antialias: boolean;
   maxPixelCount: number;
+  /** Sun shadow-map resolution in texels per side (preset-owned). */
+  shadowMapSize: number;
 }
 
 export interface AudioSettings {
@@ -84,15 +86,20 @@ export interface Vec3 {
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
+  // Medium opens with soft shadows, MSAA, subtle bloom and a painterly grade;
+  // the low preset stays available for weak devices.
   graphics: {
     quality: 'low',
     pixelRatioCap: 1.5,
-    shadows: false,
+    shadows: true,
     antialias: true,
-    maxPixelCount: 1920 * 1080,
+    maxPixelCount: 2560 * 1440,
+    shadowMapSize: 2048,
   },
   audio: { master: 0.8, ambience: 0.7, sfx: 0.8, music: false },
-  camera: { mode: 'thirdPerson', followDistance: 5, fov: 50 },
+  // Over-the-shoulder follow: far enough that the traveller sits low in frame
+  // (~22–25% of screen height) with the lane, village and horizon ahead.
+  camera: { mode: 'thirdPerson', followDistance: 6.8, fov: 50 },
   characterModel: 'female',
   reducedMotion: false,
   showTime: true,

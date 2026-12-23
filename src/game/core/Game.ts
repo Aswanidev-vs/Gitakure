@@ -3,6 +3,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GameLoop } from './GameLoop';
 import { GameBridge, gameBridge, type FieldNoteEntry, type GameCommand } from './GameBridge';
 import { resolveGraphics } from './GameConfig';
@@ -55,8 +57,80 @@ import { recipeById } from '@/game/gameplay/cooking/recipes';
 import { FamilySystem } from '@/game/gameplay/family/FamilySystem';
 import { STATIC_MAP_MARKERS, type MapMarker } from '@/game/map/mapData';
 
-/** A new journey begins, and a rest wakes, at 6 a.m. */
+/** Resting at the campfire wakes at 6 a.m. */
 const MORNING_TIME = 0.25;
+/** A fresh journey opens in the golden hour (~16:48), not the pale dawn. */
+const JOURNEY_START_TIME = 0.72;
+/** The menu vista keeps the richest golden-hour sample (~17:24). */
+const MENU_TIME = 0.74;
+
+// Fresh-journey postcard composition, relative to the riverside bench: the
+// traveller stands on the branch lane south of the bench, turned toward the
+// lane between the riverside manor and the creek bridge, with the village,
+// sakura and the low golden sun ahead.
+const SPAWN_OFFSET_X = -0.9;
+const SPAWN_OFFSET_Z = 4.4;
+const SPAWN_LOOK_OFFSET_X = 2.6;
+const SPAWN_LOOK_OFFSET_Z = -12.5;
+
+// Medium/high bloom: subtle painterly glow on lanterns, shoji, the sun disc and
+// sky halo; the threshold sits above sunlit daytime whites so they stay crisp.
+const BLOOM_STRENGTH = 0.28;
+const BLOOM_RADIUS = 0.55;
+const BLOOM_THRESHOLD = 0.86;
+
+// Painterly grade applied in linear HDR before OutputPass (tone-map + sRGB):
+// warm highlights, cool/teal shadows, a gentle lift and saturation/contrast
+// bumps, plus a soft vignette. One texture fetch; cheap enough for low.
+const PainterlyGradeShader = {
+  name: 'PainterlyGradeShader',
+  uniforms: {
+    tDiffuse: { value: null },
+    uSaturation: { value: 1.12 },
+    uContrast: { value: 1.07 },
+    uLift: { value: 0.012 },
+    uVignette: { value: 0.24 },
+    uShadowTint: { value: new THREE.Vector3(-0.018, 0.004, 0.032) },
+    uHighlightTint: { value: new THREE.Vector3(0.045, 0.02, -0.022) },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uSaturation;
+    uniform float uContrast;
+    uniform float uLift;
+    uniform float uVignette;
+    uniform vec3 uShadowTint;
+    uniform vec3 uHighlightTint;
+    varying vec2 vUv;
+
+    void main() {
+      vec4 tex = texture2D(tDiffuse, vUv);
+      vec3 c = max(tex.rgb, vec3(0.0));
+      // Grade in display-like gamma so saturation/contrast pivots behave like
+      // a photo grade, then return to linear HDR for OutputPass to tone-map.
+      vec3 g = pow(c, vec3(1.0 / 2.2));
+      float luma = dot(g, vec3(0.2126, 0.7152, 0.0722));
+      g = mix(vec3(luma), g, uSaturation);
+      g = (g - 0.5) * uContrast + 0.5;
+      g = g * (1.0 - uLift) + uLift;
+      float shadowW = 1.0 - smoothstep(0.04, 0.52, luma);
+      float highlightW = smoothstep(0.48, 0.98, luma);
+      g += uShadowTint * shadowW;
+      g += uHighlightTint * highlightW;
+      vec2 q = vUv - 0.5;
+      float vig = 1.0 - smoothstep(0.34, 0.9, length(q * vec2(1.06, 1.0))) * uVignette;
+      g *= vig;
+      gl_FragColor = vec4(pow(max(g, vec3(0.0)), vec3(2.2)), tex.a);
+    }
+  `,
+};
 
 /** Stamina/health restored by eating raw foods and legacy dishes. Cooked
  * recipes route through cooking.eat instead and restore much more. */
@@ -130,7 +204,7 @@ export class Game {
   /** Set by dispose(); an in-flight start()/build must not touch a dead game. */
   private disposed = false;
   private starting = false;
-  private resumeTime = 0.25;
+  private resumeTime = JOURNEY_START_TIME;
   private resumeDay = 1;
   /** Tracks the second F press at the campfire, which ends the day. */
   private campfireSat = false;
@@ -152,6 +226,8 @@ export class Game {
   private spouseRelocatedFrom: { name: string; home: THREE.Vector3; schedule: NPCScheduleEntry[] } | null = null;
   private lastKnownDay = 1;
   private composer: EffectComposer | null = null;
+  /** Quality/antialias signature the current composer chain was built for. */
+  private composerKey = '';
   private lastSaveTime = 0;
   /** Adaptive resolution policy, fed by real render frame times. */
   private readonly resolution = new ResolutionScaler();
@@ -254,10 +330,11 @@ export class Game {
     this.worldManager.attachSeasons(this.seasonSystem);
     this.weatherSystem.setReducedMotion(settings.reducedMotion);
     this.worldManager.setReducedMotion(settings.reducedMotion);
+    this.worldManager.setWaterReflection(settings.graphics.quality === 'high');
     this.camera.setReducedMotion(settings.reducedMotion);
 
     this.playerState = { position: [0, 0, 0], rotation: 0 };
-    this.world = { time: 0.25, day: 1, season: 'spring', weather: 'clear' };
+    this.world = { time: JOURNEY_START_TIME, day: 1, season: 'spring', weather: 'clear' };
 
     this.loop.onRender(() => this.render(this.dtSeconds()));
     this.loop.onTick((dt) => this.update(dt));
@@ -286,6 +363,8 @@ export class Game {
       moveEnabled: () => this.movement?.isEnabled ?? false,
       menuMode: () => this.isMenuMode,
       loopRunning: () => this.loop.isRunning,
+      scene: this.sceneManager.scene,
+      countMeshes: () => { let m=0,i=0,t=0; this.sceneManager.scene.traverse((o:any)=>{ if(o instanceof THREE.Mesh){ m++; if(o instanceof THREE.InstancedMesh) i++; const g=o.geometry; const idx=g.index; t += idx ? idx.count/3 : (g.attributes.position?.count??0)/3; } }); return { meshes:m, instanced:i, tris:Math.round(t) }; },
       boating: () => this.boating,
       playState: () => this.playRuntime.state(),
       teleport: (x: number, z: number) => this.handleCommand({ type: 'teleport', x, y: 0, z }),
@@ -313,22 +392,29 @@ export class Game {
   }
 
   private shadowMapSize(): number {
-    return this.settings.graphics.quality === 'low' ? 1024 : 2048;
+    return (
+      this.settings.graphics.shadowMapSize ??
+      resolveGraphics(this.settings.graphics.quality).shadowMapSize
+    );
   }
 
   /**
    * Build the post chain for the current quality preset.
    *
-   * Order: scene into a multisampled HDR target -> OutputPass (the single
-   * tone-map + sRGB conversion) -> FXAA on low only. DIRECTION.md §7 suspends
-   * the second post effect: the toon ramp, baked ground shading and contact
-   * patches do the grounding, and lanterns glow through their emissive alone.
+   * Order: scene into a multisampled HDR target -> UnrealBloomPass (medium /
+   * high only) -> painterly grade + vignette (all presets, in linear HDR) ->
+   * OutputPass (the single tone-map + sRGB conversion) -> FXAA only when the
+   * target is not multisampled (samples === 0). DIRECTION.md's no-bloom /
+   * no-grade rule is explicitly overridden for the golden-hour painterly look.
    */
   private buildComposer(): void {
     if (this.composer) {
       for (const pass of this.composer.passes) pass.dispose();
       this.composer.dispose();
+      this.composer = null;
     }
+    const quality = this.settings.graphics.quality;
+    const antialias = this.settings.graphics.antialias;
     const renderer = this.renderer.instance;
     const size = renderer.getSize(new THREE.Vector2());
     const width = Math.max(1, size.x);
@@ -346,10 +432,24 @@ export class Game {
     composer.setSize(width, height);
 
     composer.addPass(new RenderPass(this.sceneManager.scene, this.camera.camera));
+    if (quality !== 'low') {
+      // Subtle HDR bloom: lanterns, shoji and the low sun glow without blowing
+      // out daytime whites. Low skips this pass to stay cheap on weak devices.
+      const bloom = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
+        BLOOM_STRENGTH,
+        BLOOM_RADIUS,
+        BLOOM_THRESHOLD,
+      );
+      bloom.nMips = 3;
+      composer.addPass(bloom);
+    }
+    composer.addPass(new ShaderPass(PainterlyGradeShader));
     composer.addPass(new OutputPass());
     if (samples === 0) composer.addPass(new FXAAPass());
 
     this.composer = composer;
+    this.composerKey = `${quality}:${antialias ? 'aa' : 'noaa'}`;
     this.applyComposerSize();
   }
 
@@ -379,6 +479,7 @@ export class Game {
     this.renderer.applySettings(graphics);
     this.lighting.setShadows(graphics.shadows);
     this.lighting.setShadowMapSize(this.shadowMapSize());
+    this.worldManager.setWaterReflection(graphics.quality === 'high');
     this.audioSystem.setSettings(this.settings.audio);
     this.weatherSystem.setReducedMotion(this.settings.reducedMotion);
     this.worldManager.setReducedMotion(this.settings.reducedMotion);
@@ -386,7 +487,12 @@ export class Game {
     this.camera.setFollowDistance(this.settings.camera.followDistance);
     this.camera.setFov(this.settings.camera.fov);
     this.camera.setMode(this.settings.camera.mode);
-    this.applyComposerSize();
+    // MSAA samples and bloom/FXAA are baked into the composer chain, so a
+    // saved quality (or antialias) that differs from the constructor's must
+    // rebuild the chain rather than just resize it.
+    const key = `${graphics.quality}:${graphics.antialias ? 'aa' : 'noaa'}`;
+    if (key !== this.composerKey) this.buildComposer();
+    else this.applyComposerSize();
   }
 
   async start(): Promise<void> {
@@ -494,21 +600,21 @@ export class Game {
     this.interactions?.setEnabled('market', true);
     this.interactions?.setEnabled('quarry', true);
 
-    // Clock and seasons back to the first morning.
-    this.world = { time: MORNING_TIME, day: 1, season: 'spring', weather: 'clear', seasonElapsed: 0 };
+    // Clock and seasons back to the first golden hour.
+    this.world = { time: JOURNEY_START_TIME, day: 1, season: 'spring', weather: 'clear', seasonElapsed: 0 };
     this.timeSystem.day = 1;
-    this.timeSystem.setTime(MORNING_TIME);
-    this.resumeTime = MORNING_TIME;
+    this.timeSystem.setTime(JOURNEY_START_TIME);
+    this.resumeTime = JOURNEY_START_TIME;
     this.resumeDay = 1;
     this.lastKnownDay = 1;
     this.seasonSystem.restore('spring', 0);
     this.weatherSystem.setWeather('clear');
 
-    // The traveller stands at the overlook again, on foot.
-    const start = this.worldManager.benchPosition;
+    // The traveller stands on the lane beside the overlook again, facing the village.
+    const spawn = this.spawnPoint();
     this.playerState = {
-      position: [start.x + 2, this.worldManager.heightAt(start.x + 2, start.z + 2), start.z + 2],
-      rotation: 0,
+      position: [spawn.x, spawn.y, spawn.z],
+      rotation: spawn.facing,
     };
     if (this.boating && this.boat) {
       this.boating = false;
@@ -520,12 +626,15 @@ export class Game {
       this.player.group.position.set(...this.playerState.position);
       this.player.stand();
       this.player.setAnim('idle');
-      this.player.setFacing(0);
+      this.player.setFacing(spawn.facing);
     }
+    // MovementSystem owns frame.rotation; seed its facing too, or the first
+    // tick would overwrite the postcard pose with yaw 0 (facing the camera).
+    this.movement?.faceToward(spawn.x, spawn.z, spawn.x + Math.sin(spawn.facing), spawn.z + Math.cos(spawn.facing));
 
     this.registerGameplay();
     this.setMenuMode(false);
-    this.applyTimeOfDay(MORNING_TIME, true);
+    this.applyTimeOfDay(JOURNEY_START_TIME, true);
     this.bridge.send({ type: 'inventory', items: this.inventory.list() });
     this.emitNotes();
     // A fresh journey opens with one quiet line naming the controls; the
@@ -581,6 +690,23 @@ export class Game {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
 
+  /**
+   * Postcard spawn: on the branch lane a few metres south of the riverside
+   * bench, turned toward the lane between the riverside manor and the creek
+   * bridge (the golden sun sits ahead-left). Shared by buildWorld and
+   * resetJourney so fresh starts always agree.
+   */
+  private spawnPoint(): { x: number; y: number; z: number; facing: number } {
+    const bench = this.worldManager.benchPosition;
+    const x = bench.x + SPAWN_OFFSET_X;
+    const z = bench.z + SPAWN_OFFSET_Z;
+    const facing = Math.atan2(
+      bench.x + SPAWN_LOOK_OFFSET_X - x,
+      bench.z + SPAWN_LOOK_OFFSET_Z - z,
+    );
+    return { x, y: this.worldManager.heightAt(x, z), z, facing };
+  }
+
   private async buildWorld(): Promise<void> {
     const scene = this.sceneManager.scene;
 
@@ -595,19 +721,31 @@ export class Game {
     this.player = new Player();
     scene.add(this.player.group);
 
-    // New games begin at the village overlook. Saved journeys retain their
-    // exact position so returning to the game feels like continuing a walk.
-    const start = this.worldManager.benchPosition;
-    if (!this.loadedSavedState || Math.hypot(this.playerState.position[0], this.playerState.position[2]) < 0.01) {
-      this.playerState.position = [
-        start.x + 2,
-        this.worldManager.heightAt(start.x + 2, start.z + 2),
-        start.z + 2,
-      ];
+    // New journeys begin in the golden hour on the lane by the overlook.
+    // Saved journeys retain their exact position and time so returning to the
+    // game feels like continuing a walk.
+    const freshJourney =
+      !this.loadedSavedState ||
+      Math.hypot(this.playerState.position[0], this.playerState.position[2]) < 0.01;
+    if (freshJourney) {
+      const spawn = this.spawnPoint();
+      this.playerState = {
+        position: [spawn.x, spawn.y, spawn.z],
+        rotation: spawn.facing,
+      };
+      // App.vue seeds a brand-new save row with the old 6 a.m. stub; the first
+      // journey always opens at golden hour regardless of that seed value.
+      this.world.time = JOURNEY_START_TIME;
+      this.world.day = 1;
+      this.timeSystem.day = 1;
+      this.timeSystem.setTime(JOURNEY_START_TIME);
+      this.resumeTime = JOURNEY_START_TIME;
+      this.resumeDay = 1;
     } else {
       this.playerState.position[1] = this.worldManager.heightAt(this.playerState.position[0], this.playerState.position[2]);
     }
     this.player.group.position.set(...this.playerState.position);
+    this.player.setFacing(this.playerState.rotation);
     this.syncPlayerVisibility();
     this.worldManager.update(0, 0, this.playerState.position[0], this.playerState.position[2]);
     await this.buildPhase('Waking the traveller', 0.55);
@@ -616,6 +754,14 @@ export class Game {
     // Movement system (WASD + collision + terrain/bridge-aware).
     this.movement = new MovementSystem(this.worldManager.terrain);
     this.movement.enable();
+    // Seed the controller's facing with the spawn/saved pose so the first tick
+    // keeps the traveller turned toward the village instead of snapping to +Z.
+    this.movement.faceToward(
+      this.playerState.position[0],
+      this.playerState.position[2],
+      this.playerState.position[0] + Math.sin(this.playerState.rotation),
+      this.playerState.position[2] + Math.cos(this.playerState.rotation),
+    );
     this.movement.setDynamicCylinders(this.worldManager.wilderness.trunks);
     for (const c of this.worldManager.colliders) {
       this.movement.addCollider(c.min, c.max);
@@ -1439,8 +1585,8 @@ export class Game {
       }
       // Golden hour: the sun sits just above the horizon behind the village.
       this.timeSystem.day = this.resumeDay;
-      this.timeSystem.setTime(0.74);
-      this.applyTimeOfDay(0.74, true);
+      this.timeSystem.setTime(MENU_TIME);
+      this.applyTimeOfDay(MENU_TIME, true);
       this.camera.setMode('menu');
       this.camera.snap(benchPos);
     } else {
@@ -2006,6 +2152,7 @@ export class Game {
         // MSAA samples and FXAA live on the composer, so the preset change
         // needs a fresh chain rather than just a renderer flag.
         this.buildComposer();
+        this.worldManager.setWaterReflection(preset.quality === 'high');
         break;
       }
       case 'setAudio':

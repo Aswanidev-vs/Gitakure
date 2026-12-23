@@ -61,10 +61,12 @@ export class Lighting {
     this.sun.shadow.camera.right = SHADOW_HALF_EXTENT;
     this.sun.shadow.camera.top = SHADOW_HALF_EXTENT;
     this.sun.shadow.camera.bottom = -SHADOW_HALF_EXTENT;
-    // Only enough bias to kill acne on the flat-shaded low-poly surfaces; the
-    // previous normalBias of 2 cm lifted contact shadows off their objects.
-    this.sun.shadow.bias = -0.0002;
-    this.sun.shadow.normalBias = 0.008;
+    // Soft long shadows: bias/normalBias tuned for the flat-shaded low-poly
+    // surfaces, radius 3 for feathered PCF edges (see Renderer.ts for why
+    // PCFShadowMap is the soft path in current Three).
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.02;
+    this.sun.shadow.radius = 3;
     this.setShadowMapSize(shadowMapSize);
     scene.add(this.sun);
   }
@@ -107,7 +109,9 @@ export class Lighting {
     this.hemi.color.copy(at.hemiColor);
     this.hemi.groundColor.copy(at.hemiGround);
     this.hemi.intensity = at.hemiIntensity;
-    this.fill.color.copy(at.fillColor);
+    // Camera-side fill borrows a little of the key light's hue so facades and
+    // the character's back pick up a warm golden rim without a second sun.
+    this.fill.color.copy(at.fillColor).lerp(at.sunColor, 0.16);
     this.fill.intensity = at.fillIntensity;
   }
 

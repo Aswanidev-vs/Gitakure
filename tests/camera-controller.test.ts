@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { CameraController } from '@/game/rendering/CameraController';
+import { CameraController, thirdPersonLift } from '@/game/rendering/CameraController';
 
 const FOLLOW = 6;
 const FOCUS = 1.3; // CameraController's default focusHeight
@@ -16,8 +16,9 @@ describe('CameraController third-person', () => {
     const p = cam.camera.position;
     expect(p.x).toBeCloseTo(0, 5);
     expect(p.z).toBeGreaterThan(0); // camera sits on the +Z side (behind)
-    // Low third-person framing: focus height plus a modest camera-side lift.
-    expect(p.y).toBeCloseTo(FOCUS + FOLLOW * 0.18 + 0.9, 5);
+    // Low over-the-shoulder framing: focus at shoulder height plus a gentle
+    // downward pitch (11°), so the lane and horizon fill the upper frame.
+    expect(p.y).toBeCloseTo(FOCUS + thirdPersonLift(FOLLOW), 5);
   });
 
   it('orbits the camera off the default axis when dragged', () => {
