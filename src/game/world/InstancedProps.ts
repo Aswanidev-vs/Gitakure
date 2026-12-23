@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TerrainSystem } from '@/game/world/TerrainSystem';
 import { loadModel } from '@/game/assets/AssetManager';
 import type { LoadedModel } from '@/game/assets/AssetManager';
 import { Rng } from '@/utils/rng';
+import { MAT } from '@/game/procedural/materials';
 
 // §9: the shipped CC0 Quaternius nature GLBs, scattered across the world and
 // drawn as one InstancedMesh per GLB sub-mesh (shared cached geometry, one
@@ -199,12 +201,114 @@ export class InstancedProps {
       instanceCount += matrices.length;
     }
 
+    const dressing = this.buildVillageDressing(seed);
+    instanceCount += dressing.instanceCount;
+    drawCalls += dressing.drawCalls;
+
     this.result = { group: this.group, instanceCount, drawCalls };
     return this.result;
   }
 
   update(elapsed: number): void {
     this.swayTime.value = elapsed;
+  }
+
+  private buildVillageDressing(seed: number): { instanceCount: number; drawCalls: number } {
+    const rng = new Rng(seed + 7777);
+    // Candidate points around the village, paths and riverbanks.
+    const points: Candidate[] = [];
+    for (let x = -32; x <= 32; x += 0.9) {
+      for (let z = -32; z <= 32; z += 0.9) {
+        const px = x + rng.range(-0.35, 0.35);
+        const pz = z + rng.range(-0.35, 0.35);
+        const py = this.terrain.heightAt(px, pz);
+        if (!this.isDry(px, pz, py)) continue;
+        if (HOUSE_PADS.some((pad) => Math.hypot((px - pad.x) / pad.rx, (pz - pad.z) / pad.rz) < 1.15)) continue;
+        if (CLEARINGS.some((c) => Math.hypot(px - c.x, pz - c.z) < CLEARING_RADIUS)) continue;
+        const roadW = this.terrain.roadWeightAt(px, pz);
+        const nearPath = roadW > 0.2 && roadW < 0.92;
+        const riverDist = Math.abs(px - this.terrain.riverCenterAt(pz));
+        const nearRiverBank = riverDist > this.terrain.opts.riverHalfWidth && riverDist < this.terrain.opts.riverHalfWidth + 4.0;
+        const nearVillage = Math.hypot(px, pz) < 34;
+        if (!(nearPath || nearRiverBank || nearVillage)) continue;
+        points.push({ x: px, y: py, z: pz });
+      }
+    }
+    // Sort by distance to origin so densest near village.
+    points.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+
+    const take = (n: number, offset = 0) => points.slice(offset, offset + n);
+
+    // Geometry builders.
+    const pebbleGeo = new THREE.IcosahedronGeometry(0.09, 0);
+    const rockGeo = new THREE.IcosahedronGeometry(0.18, 0);
+    const flowerGeo = (() => {
+      const stem = new THREE.ConeGeometry(0.015, 0.22, 4);
+      stem.translate(0, 0.11, 0);
+      const head = new THREE.SphereGeometry(0.05, 5, 5);
+      head.translate(0, 0.24, 0);
+      return BufferGeometryUtils.mergeGeometries([stem, head], false) ?? stem;
+    })();
+    const grassGeo = (() => {
+      const geos: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < 5; i++) {
+        const c = new THREE.ConeGeometry(0.025, 0.35 + (i % 3) * 0.08, 3);
+        c.translate((i - 2) * 0.04, (0.35 + (i % 3) * 0.08) / 2, (i % 2 === 0 ? 0.03 : -0.03));
+        geos.push(c);
+      }
+      return BufferGeometryUtils.mergeGeometries(geos, false) ?? geos[0]!;
+    })();
+
+    const swayMatFlower = this.swayClone(MAT.flowerPink());
+    const swayMatGrass = this.swayClone(MAT.leafMid());
+
+    const specs: Array<{
+      geo: THREE.BufferGeometry;
+      mat: THREE.Material | THREE.Material[];
+      count: number;
+      sway: boolean;
+      scale: number;
+    }> = [
+      { geo: pebbleGeo, mat: MAT.stone(), count: Math.min(420, points.length), sway: false, scale: 1 },
+      { geo: rockGeo, mat: MAT.stoneDark(), count: Math.min(70, Math.floor(points.length / 6)), sway: false, scale: 1 },
+      { geo: flowerGeo, mat: swayMatFlower, count: Math.min(260, Math.floor(points.length / 2)), sway: true, scale: 1 },
+      { geo: grassGeo, mat: swayMatGrass, count: Math.min(520, points.length), sway: true, scale: 1 },
+    ];
+
+    let instanceCount = 0;
+    let drawCalls = 0;
+    let offset = 0;
+    for (const spec of specs) {
+      const pts = take(spec.count, offset);
+      offset += spec.count;
+      if (pts.length === 0) continue;
+      const dummy = new THREE.Object3D();
+      const matrices: THREE.Matrix4[] = [];
+      const prng = new Rng(seed + spec.count);
+      for (const pt of pts) {
+        dummy.position.set(pt.x, pt.y, pt.z);
+        dummy.rotation.set(0, prng.range(0, Math.PI * 2), 0);
+        const j = 0.85 + prng.next() * 0.3;
+        dummy.scale.setScalar(spec.scale * j);
+        dummy.updateMatrix();
+        matrices.push(dummy.matrix.clone());
+      }
+      const material = spec.sway ? spec.mat : spec.mat;
+      const instanced = new THREE.InstancedMesh(spec.geo, material, matrices.length);
+      instanced.name = `village-dressing:${spec.sway ? 'sway' : 'static'}`;
+      instanced.matrixAutoUpdate = false;
+      for (let k = 0; k < matrices.length; k++) instanced.setMatrixAt(k, matrices[k]!);
+      instanced.instanceMatrix.needsUpdate = true;
+      instanced.receiveShadow = true;
+      instanced.frustumCulled = true;
+      instanced.computeBoundingSphere();
+      this.instancedMeshes.push(instanced);
+      this.group.add(instanced);
+      drawCalls++;
+      instanceCount += matrices.length;
+    }
+
+    return { instanceCount, drawCalls };
   }
 
   dispose(): void {

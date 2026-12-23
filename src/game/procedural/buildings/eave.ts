@@ -76,6 +76,35 @@ export function eaveAssembly(p: EaveParams): Part[] {
   return parts;
 }
 
+/**
+ * A rectangular beam spanning from point a to point b. Handy for hip ridges,
+ * bargeboards, brackets and rope-pole frames where the Euler angles would be
+ * awkward to derive by hand. The beam is centred on the segment.
+ */
+export function orientedBoxPart(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  width: number,
+  thickness: number,
+  material: THREE.Material,
+): Part {
+  const start = new THREE.Vector3(a[0], a[1], a[2]);
+  const end = new THREE.Vector3(b[0], b[1], b[2]);
+  const dir = end.clone().sub(start);
+  const length = Math.max(0.001, dir.length());
+  dir.normalize();
+  const geometry = box(width, thickness, length).translate(0, -thickness / 2, 0);
+  const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+  const euler = new THREE.Euler().setFromQuaternion(quat, 'XYZ');
+  const mid = start.add(end).multiplyScalar(0.5);
+  return {
+    geometry,
+    material,
+    position: [mid.x, mid.y, mid.z],
+    rotation: [euler.x, euler.y, euler.z],
+  };
+}
+
 export interface EaveRingParams {
   /** Half the eave span on both axes — the roof's reach from its centre. */
   halfSpan: number;
