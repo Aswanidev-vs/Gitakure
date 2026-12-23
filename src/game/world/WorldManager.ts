@@ -6,6 +6,8 @@ import { VillageGenerator } from './VillageGenerator';
 import { InstancedProps } from './InstancedProps';
 import { SeasonalParticles } from './SeasonalParticles';
 import { FireflySystem } from '@/game/rendering/FireflySystem';
+import { WorldFxSystem, type FxKind } from './WorldFxSystem';
+import { WildlifeFx, type WildlifeCenter } from './WildlifeFx';
 import { SeasonalFoliage } from '@/game/systems/SeasonalFoliage';
 import type { SeasonSystem } from '@/game/systems/SeasonSystem';
 import type { WalkableArch } from '@/game/systems/MovementSystem';
@@ -39,6 +41,8 @@ export class WorldManager {
   private seasonal: SeasonalFoliage | null = null;
   private particles: SeasonalParticles | null = null;
   private fireflies: FireflySystem;
+  private readonly worldFx = new WorldFxSystem();
+  private readonly wildlife: WildlifeFx;
   private riverLanterns: Array<{ group: THREE.Group; phase: number; age: number }> = [];
   /** Durable quest consequences: planted beds, keyed so they never duplicate. */
   private readonly plantedBeds = new Map<string, THREE.Group>();
@@ -77,6 +81,34 @@ export class WorldManager {
 
     this.fireflies = new FireflySystem(220, 96, seed + 404);
     this.group.add(this.fireflies.points);
+    this.group.add(this.worldFx.points);
+
+    // Daylight butterflies in the flower beds / shrine garden and dragonflies
+    // along the riverbank; one instanced draw call, hidden at night and in rain.
+    const halfWidth = this.terrain.opts.riverHalfWidth;
+    const wildlifeCenters: WildlifeCenter[] = [
+      { x: 8, z: 4, kind: 'butterfly' },
+      { x: -2, z: -41, kind: 'butterfly' },
+      { x: 3, z: 2, kind: 'butterfly' },
+      { x: 14, z: -12, kind: 'butterfly' },
+      ...[-34, -20, -6, 8, 22, 38, 54].map((z) => ({
+        x: this.terrain.riverCenterAt(z) + halfWidth + 2.5,
+        z,
+        kind: 'dragonfly' as const,
+      })),
+    ];
+    this.wildlife = new WildlifeFx(this.terrain, wildlifeCenters, seed + 707);
+    this.group.add(this.wildlife.mesh);
+  }
+
+  emitFx(kind: FxKind, x: number, y: number, z: number, scale = 1): void {
+    this.worldFx.emit(kind, x, y, z, scale);
+  }
+
+  setReducedMotion(value: boolean): void {
+    this.worldFx.setReducedMotion(value);
+    this.fireflies.setReducedMotion(value);
+    this.wildlife.setReducedMotion(value);
   }
 
   /** Build the async vegetation + instanced prop layers (they load GLB prototypes).
@@ -204,13 +236,22 @@ export class WorldManager {
     }
   }
 
-  update(elapsed: number, dt: number, playerX = 0, playerZ = 0): void {
+  update(
+    elapsed: number,
+    dt: number,
+    playerX = 0,
+    playerZ = 0,
+    sunStrength = 1,
+    raining = false,
+  ): void {
     this.wilderness.update(playerX, playerZ, elapsed);
     this.water.update(elapsed, dt);
     this.creekWater.update(elapsed, dt);
     this.vegetation.update(elapsed); // grass sway
     this.props.update(elapsed); // instanced plant sway
-    this.fireflies.update(elapsed); // ambient golden fireflies
+    this.fireflies.update(elapsed, sunStrength, raining); // pollen motes by day, fireflies at dusk/night
+    this.wildlife.update(elapsed, dt, sunStrength, raining); // daylight butterflies & dragonflies
+    this.worldFx.update(dt);
     for (let i = this.riverLanterns.length - 1; i >= 0; i--) {
       const l = this.riverLanterns[i]!;
       l.age += dt;
@@ -253,6 +294,8 @@ export class WorldManager {
     }
     this.plantedBeds.clear();
     this.fireflies.dispose();
+    this.wildlife.dispose();
+    this.worldFx.dispose();
     this.terrain.dispose();
     this.water.dispose();
     this.creekWater.dispose();

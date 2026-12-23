@@ -4,12 +4,97 @@ import type { ActionResult, GoalState, WorldChange } from '@/types/gameplay';
 // it. Deliberately free of Three.js and DOM: the engine applies the world
 // changes it returns, and the bridge publishes the snapshot it returns.
 
+export type DailyActivity =
+  | 'talked'
+  | 'gifted'
+  | 'fished'
+  | 'harvested'
+  | 'cooked'
+  | 'shared'
+  | 'lanterns'
+  | 'bellRung'
+  | 'paddled';
+
+export type DayJournal = Record<DailyActivity, number>;
+
+export type ShrineBlessingId = 'calm-waters' | 'light-step' | 'sunlit-earth' | 'artisan-hands';
+
+export interface ShrineBlessing {
+  id: ShrineBlessingId;
+  title: string;
+  description: string;
+  day: number;
+}
+
+export const SHRINE_BLESSINGS: Readonly<Record<ShrineBlessingId, Omit<ShrineBlessing, 'day'>>> = {
+  'light-step': {
+    id: 'light-step',
+    title: 'Monsoon Breeze',
+    description: 'Your stride feels light — running and swimming tire you more slowly today.',
+  },
+  'calm-waters': {
+    id: 'calm-waters',
+    title: "River's Favor",
+    description: 'Quiet poise settles in — your stamina returns faster whenever you pause or walk.',
+  },
+  'sunlit-earth': {
+    id: 'sunlit-earth',
+    title: 'Sunlit Harvest',
+    description: 'Every warm meal, cup of tea, and snack restores a little more strength today.',
+  },
+  'artisan-hands': {
+    id: 'artisan-hands',
+    title: "Artisan's Spark",
+    description: 'Villagers feel the warmth of your company — gifts land with extra heart today.',
+  },
+};
+
+export function emptyDayJournal(): DayJournal {
+  return {
+    talked: 0,
+    gifted: 0,
+    fished: 0,
+    harvested: 0,
+    cooked: 0,
+    shared: 0,
+    lanterns: 0,
+    bellRung: 0,
+    paddled: 0,
+  };
+}
+
+/** Compose a warm, grounded closing sentence from the real verbs done today. */
+export function composeDaySummary(day: number, log: DayJournal, season?: string): string {
+  const parts: string[] = [];
+  if (log.talked > 0) parts.push(`spoke with ${log.talked === 1 ? 'a neighbor' : `${log.talked} neighbors`}`);
+  if (log.gifted > 0) parts.push(`offered ${log.gifted === 1 ? 'a gift' : `${log.gifted} gifts`}`);
+  if (log.fished > 0) parts.push(`spent time fishing`);
+  if (log.harvested > 0) parts.push(`tended the terraces`);
+  if (log.cooked > 0) parts.push(`cooked by the fire`);
+  if (log.shared > 0) parts.push(`shared a warm meal`);
+  if (log.lanterns > 0) parts.push(`set ${log.lanterns === 1 ? 'a lantern' : `${log.lanterns} lanterns`} on the water`);
+  if (log.paddled > 0) parts.push(`paddled the river`);
+  if (log.bellRung > 0) parts.push(`rang the shrine bell`);
+
+  const seasonWord = season ? `${season.toLowerCase()} ` : '';
+  if (parts.length === 0) {
+    return `Day ${day} — a quiet ${seasonWord}day of unhurried wandering.`;
+  }
+  const list =
+    parts.length === 1
+      ? parts[0]!
+      : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}`;
+  return `Day ${day} — you ${list}.`;
+}
+
 export interface DirectorSnapshot {
   goal: GoalState | null;
   recentAction: ActionResult | null;
   daySummary: string | null;
   unlocks: string[];
   worldChanges: WorldChange[];
+  blessing: ShrineBlessing | null;
+  dayLog: DayJournal;
 }
 
 interface GoalDefinition {
@@ -65,10 +150,71 @@ const GOALS: Record<string, GoalDefinition> = {
 };
 
 const SEASONAL_ERRAND_ID = 'seasonal-errand';
+const NEIGHBOR_FAVOR_ID = 'neighbor-favor';
 
 /** Recurring-cycle goals a season change may gently replace. Main-chain goals
  * (devan-seed, check-beds) are never interrupted. */
-const RECURRING_GOAL_IDS = new Set(['cat-fish', 'rest']);
+const RECURRING_GOAL_IDS = new Set(['cat-fish', 'rest', NEIGHBOR_FAVOR_ID]);
+
+/** Gentle, fully ignorable neighbor favors that rotate once the seasonal
+ * errand has been completed. Each uses a verb the game already wires. */
+export type NeighborFavorVerb = 'deliver' | 'lantern';
+
+export interface NeighborFavorDefinition {
+  title: string;
+  hint: string;
+  verb: NeighborFavorVerb;
+  item?: string;
+  villagerId?: string;
+  summary: string;
+  completionText: string;
+}
+
+export const NEIGHBOR_FAVORS: readonly NeighborFavorDefinition[] = [
+  {
+    title: 'Tea for Hiroshi',
+    hint: 'Hiroshi is fond of green tea from the terraces. Bring him a pouch when you pass the bridge.',
+    verb: 'deliver',
+    item: 'tea',
+    villagerId: 'Hiroshi',
+    summary: 'Hiroshi cradled the tea leaves and promised to brew them slowly by the window.',
+    completionText: 'Hiroshi: “Ah, the good leaves. I will brew this slowly and think of the terraces.”',
+  },
+  {
+    title: 'Mushrooms for Yuki',
+    hint: 'Yuki keeps the tea house and loves forest mushrooms for her pot. A handful would brighten her afternoon.',
+    verb: 'deliver',
+    item: 'mushroom',
+    villagerId: 'Yuki',
+    summary: 'Yuki set the mushrooms beside her pot and hummed an old kitchen song.',
+    completionText: 'Yuki: “Earthy and fresh — these will make a fine pot of soup. Thank you, dear.”',
+  },
+  {
+    title: 'A flower for Aoi',
+    hint: 'Aoi tends the village flower garden. Bring her a blossom from the meadows to brighten the shrine path.',
+    verb: 'deliver',
+    item: 'flower',
+    villagerId: 'Aoi',
+    summary: 'Aoi tucked the flower behind the garden gate post, where everyone could see it.',
+    completionText: 'Aoi: “It matches the garden gate perfectly. I will keep it by the lantern tonight.”',
+  },
+  {
+    title: 'Citrus for Haru',
+    hint: 'Haru has been eyeing the orchard fruit all morning. Bring the child a sweet citrus.',
+    verb: 'deliver',
+    item: 'orange',
+    villagerId: 'Haru',
+    summary: 'Haru peeled the citrus in one long spiral and laughed at the sunlight.',
+    completionText: 'Haru: “Citrus! You remembered! It smells like a sunny afternoon.”',
+  },
+  {
+    title: 'A lantern for the river',
+    hint: 'When the day feels quiet, set a paper lantern adrift on the river from the bank near the bench or the bridge.',
+    verb: 'lantern',
+    summary: 'A paper lantern drifted out on the current, carrying a small warm light downstream.',
+    completionText: 'You set a paper lantern adrift. It turns slowly on the current, glowing softly against the water.',
+  },
+];
 
 /** One seasonal errand per season, completed only with verbs Game already wires. */
 const SEASONAL_GOALS: Record<string, SeasonalDefinition> = {
@@ -149,6 +295,10 @@ export interface SavedDirector {
   daySummary: string | null;
   unlocks: string[];
   worldChanges: WorldChange[];
+  dayLog?: Partial<DayJournal>;
+  blessing?: ShrineBlessing | null;
+  /** Index into NEIGHBOR_FAVORS for the next rotating favor; optional for old saves. */
+  favorIndex?: number;
 }
 
 export class GameDirector {
@@ -165,6 +315,9 @@ export class GameDirector {
   private seasonalDoneFor: string | null = null;
   /** Season the active seasonal-errand belongs to (it may outlive a season turn). */
   private seasonalSeason: string | null = null;
+  private dayLog: DayJournal = emptyDayJournal();
+  private blessing: ShrineBlessing | null = null;
+  private favorIndex = 0;
 
   constructor() {
     this.activate('devan-seed');
@@ -181,9 +334,46 @@ export class GameDirector {
     this.seasonalSeason = null;
     this.recentAction = null;
     this.daySummary = null;
+    this.dayLog = emptyDayJournal();
+    this.blessing = null;
+    this.favorIndex = 0;
     this.unlocks.clear();
     this.worldChanges.clear();
     this.activate('devan-seed');
+  }
+
+  /** Record a peaceful verb performed today for the poetic day-end summary. */
+  recordActivity(kind: DailyActivity, count = 1): void {
+    this.dayLog[kind] = (this.dayLog[kind] ?? 0) + Math.max(1, count);
+  }
+
+  /** Build the closing journal line from today's actual activities. */
+  buildDaySummary(season?: string, blessing?: ShrineBlessing | null): string {
+    const body = composeDaySummary(this.day, this.dayLog, season ?? this.lastSeason ?? undefined);
+    const active = blessing === undefined ? this.activeBlessing : blessing;
+    return active ? `${body} ${active.title} walked with you.` : body;
+  }
+
+  /** Backwards-compatible alias for the personal summary used by restAtCampfire. */
+  buildPersonalSummary(): string {
+    return this.buildDaySummary();
+  }
+
+  /** Grant today's quiet shrine blessing (replaces any older blessing). */
+  setBlessing(id: ShrineBlessingId): ShrineBlessing {
+    const def = SHRINE_BLESSINGS[id];
+    this.blessing = { ...def, day: this.day };
+    return { ...this.blessing };
+  }
+
+  get activeBlessing(): ShrineBlessing | null {
+    return this.blessing && this.blessing.day === this.day ? { ...this.blessing } : null;
+  }
+
+  /** Reset daily ledger & expired blessing when a fresh morning begins. */
+  resetDayLog(): void {
+    this.dayLog = emptyDayJournal();
+    if (this.blessing && this.blessing.day !== this.day) this.blessing = null;
   }
 
   private activate(id: string): void {
@@ -220,6 +410,45 @@ export class GameDirector {
       villagerId: def.villagerId,
     };
     return true;
+  }
+
+  private activateFavor(): boolean {
+    const def = NEIGHBOR_FAVORS[this.favorIndex % NEIGHBOR_FAVORS.length];
+    if (!def) return false;
+    this.goal = {
+      id: NEIGHBOR_FAVOR_ID,
+      title: def.title,
+      hint: def.hint,
+      progress: 0,
+      target: 1,
+      status: 'active',
+      villagerId: def.villagerId,
+    };
+    return true;
+  }
+
+  /** The favor definition behind the active neighbor favor, recovered by title after a load. */
+  private activeFavor(): NeighborFavorDefinition | null {
+    const goal = this.goal;
+    if (!goal || goal.id !== NEIGHBOR_FAVOR_ID) return null;
+    return (
+      NEIGHBOR_FAVORS.find((def) => def.title === goal.title) ??
+      NEIGHBOR_FAVORS[this.favorIndex % NEIGHBOR_FAVORS.length] ??
+      null
+    );
+  }
+
+  private completeFavor(result: ActionResult, def: NeighborFavorDefinition): void {
+    if (!this.goal) return;
+    this.goal.status = 'complete';
+    this.goal.progress = 1;
+    this.favorIndex = (this.favorIndex + 1) % NEIGHBOR_FAVORS.length;
+    this.daySummary = `Day ${this.day} — ${def.summary}`;
+    result.success = true;
+    result.text = def.completionText;
+    result.changed.push('goal', 'daySummary');
+    result.nextGoalId = 'rest';
+    this.activate('rest');
   }
 
   private seasonByTitle(title: string): string | null {
@@ -271,6 +500,8 @@ export class GameDirector {
       daySummary: this.daySummary,
       unlocks: [...this.unlocks],
       worldChanges: [...this.worldChanges.values()].map((change) => ({ ...change })),
+      blessing: this.activeBlessing,
+      dayLog: { ...this.dayLog },
     };
   }
 
@@ -311,6 +542,16 @@ export class GameDirector {
         seasonal.def.verb === 'inspect' ||
         seasonal.def.verb === 'rest');
 
+    // Optional neighbor favors: deliver a favorite thing, or set a lantern adrift.
+    const favor = this.activeFavor();
+    const favorMatches =
+      favor !== null &&
+      ((favor.verb === 'deliver' &&
+        action === 'deliver' &&
+        villagerId === favor.villagerId &&
+        payload.item === favor.item) ||
+        (favor.verb === 'lantern' && action === 'lantern'));
+
     if (seasonal && seasonalMatches) {
       if (seasonal.def.verb === 'gather' && this.goal && this.goal.progress < seasonal.def.target) {
         this.goal.progress++;
@@ -324,6 +565,8 @@ export class GameDirector {
       } else {
         this.completeSeasonal(result, seasonal.season, seasonal.def);
       }
+    } else if (favor && favorMatches) {
+      this.completeFavor(result, favor);
     } else if (action === 'talk' && villagerId === 'Devan' && this.goal?.id === 'devan-seed') {
       if (this.talkedToDevan) {
         result.text = 'Devan: “The beds are ready. Bring me the seed when you have it.”';
@@ -368,8 +611,15 @@ export class GameDirector {
       result.success = true;
       result.text = 'The cat accepts the fish with great seriousness.';
       result.changed.push('goal', 'daySummary');
-      result.nextGoalId = 'rest';
-      this.activate('rest');
+      // Once the seasonal errand has been completed, the quiet cycle opens a
+      // rotating, fully ignorable neighbor favor before the evening rest.
+      if (this.seasonalDoneFor !== null) {
+        result.nextGoalId = NEIGHBOR_FAVOR_ID;
+        this.activateFavor();
+      } else {
+        result.nextGoalId = 'rest';
+        this.activate('rest');
+      }
     } else if (action === 'rest' && this.goal?.id === 'rest') {
       // The engine already advanced the day before reporting; the summary
       // reads the synced day rather than counting its own clock.
@@ -418,6 +668,9 @@ export class GameDirector {
       daySummary: snapshot.daySummary,
       unlocks: snapshot.unlocks,
       worldChanges: snapshot.worldChanges,
+      dayLog: { ...this.dayLog },
+      blessing: this.blessing ? { ...this.blessing } : null,
+      favorIndex: this.favorIndex,
     };
   }
 
@@ -436,6 +689,15 @@ export class GameDirector {
         : null;
     this.recentAction = saved.recentAction ? { ...saved.recentAction } : null;
     this.daySummary = saved.daySummary ?? null;
+    this.dayLog = { ...emptyDayJournal(), ...(saved.dayLog ?? {}) };
+    this.blessing =
+      saved.blessing && SHRINE_BLESSINGS[saved.blessing.id]
+        ? { ...SHRINE_BLESSINGS[saved.blessing.id], day: saved.blessing.day ?? this.day }
+        : null;
+    this.favorIndex =
+      Number.isFinite(saved.favorIndex) && (saved.favorIndex ?? 0) >= 0
+        ? Math.floor((saved.favorIndex as number) % NEIGHBOR_FAVORS.length)
+        : 0;
     for (const unlock of saved.unlocks ?? []) this.unlocks.add(unlock);
     for (const change of saved.worldChanges ?? []) this.worldChanges.set(change.id, change);
   }

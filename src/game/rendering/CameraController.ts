@@ -40,6 +40,10 @@ export class CameraController {
   private mode: CameraMode;
   private followDistance: number;
   private focusHeight: number;
+  private baseFov: number;
+  private currentFov: number;
+  private speedFovBoost = 0;
+  private reducedMotion = false;
 
   private currentPos = new THREE.Vector3(0, 5, 10);
   private currentTarget = new THREE.Vector3(0, 1, 0);
@@ -61,8 +65,10 @@ export class CameraController {
     this.followDistance = opts.followDistance;
     this.focusHeight = opts.focusHeight ?? 1.3;
     this.groundHeight = opts.groundHeight ?? null;
+    this.baseFov = clamp(opts.fov, 45, 50);
+    this.currentFov = this.baseFov;
     // Blueprint framing stays in the 45–50° band regardless of saved settings (§6).
-    this.camera = new THREE.PerspectiveCamera(clamp(opts.fov, 45, 50), aspect, 0.1, 500);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.1, 500);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentTarget);
   }
@@ -89,8 +95,20 @@ export class CameraController {
   }
 
   setFov(fov: number): void {
-    this.camera.fov = clamp(fov, 45, 50);
+    this.baseFov = clamp(fov, 45, 50);
+    this.currentFov = this.baseFov;
+    this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Subtle speed-driven FOV lift (clamped strictly inside the 45–50° band). */
+  setSpeedBoost(normalizedSpeed: number): void {
+    this.speedFovBoost = this.reducedMotion ? 0 : clamp(normalizedSpeed, 0, 1) * 3.2;
+  }
+
+  setReducedMotion(value: boolean): void {
+    this.reducedMotion = value;
+    if (value) this.speedFovBoost = 0;
   }
 
   setAspect(aspect: number): void {
@@ -241,6 +259,12 @@ export class CameraController {
     }
 
     if (this.modeBlend > 0) this.modeBlend = Math.max(0, this.modeBlend - dt);
+    const targetFov = clamp(this.baseFov + this.speedFovBoost, 45, 50);
+    if (Math.abs(targetFov - this.currentFov) > 0.02) {
+      this.currentFov = damp(this.currentFov, targetFov, 5, dt);
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentTarget);
   }
