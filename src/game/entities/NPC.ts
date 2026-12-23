@@ -3,10 +3,33 @@ import { box, taperedCylinder, blob, cone } from '@/game/procedural/geometry';
 import { Rng } from '@/utils/rng';
 import { createAnimeFaceTexture, createFaceCap, type CharacterExpression } from './CharacterFactory';
 import { createContactShadow } from './contactShadow';
+import { mergeRigPivots } from './mergeRigMeshes';
 import { TOON_GRADIENT_MAP } from '@/game/procedural/materials';
 import type { CollisionResolver, CylinderCollider } from '@/game/systems/MovementSystem';
 
 const toon = (color: number) => new THREE.MeshToonMaterial({ color, gradientMap: TOON_GRADIENT_MAP });
+
+/** Ring of thin pleat strips hugging a skirt cone, alternating two cloth shades. */
+function pleatRing(
+  parent: THREE.Object3D,
+  matA: THREE.Material,
+  matB: THREE.Material,
+  count: number,
+  radius: number,
+  y: number,
+  height: number,
+  width: number,
+  tilt: number,
+): void {
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    const g = new THREE.Group();
+    g.position.set(Math.sin(a) * radius, y, Math.cos(a) * radius);
+    g.rotation.y = a;
+    parent.add(g);
+    part(g, box(width, height, 0.014), i % 2 === 0 ? matA : matB, 0, 0, 0, -tilt, 0, 0);
+  }
+}
 
 function part(
   parent: THREE.Object3D,
@@ -186,9 +209,11 @@ export class NPC {
       // Plum kimono, lavender skirt, silver hair in a bun.
       const plum = toon(0x6b3a58);
       const lavender = toon(0x98869a);
+      const lavenderShade = toon(0x7c6c80);
       const silver = toon(0x4f565c);
       part(torso, taperedCylinder(0.22, 0.26, 0.48, 10), plum, 0, -0.16);
       part(torso, taperedCylinder(0.37, 0.22, 0.62, 10), lavender, 0, -0.78);
+      pleatRing(torso, lavender, lavenderShade, 10, 0.372, -0.775, 0.54, 0.03, 0.24);
       part(torso, taperedCylinder(0.375, 0.375, 0.05, 10), plum, 0, -0.78);
       // Yuki's shawl.
       part(torso, box(0.5, 0.1, 0.32), toon(0x9b6b8a), 0, 0.26, -0.05, 0, 0, 0.05);
@@ -233,10 +258,12 @@ export class NPC {
     } else if (role === 'maiden') {
       // Aoi the flower maiden: white blouse, green vest, skirt and Sakura flower.
       const white = toon(0xf7efe1);
+      const whiteShade = toon(0xd9cdb9);
       const green = toon(0x3b7746);
       const pink = toon(0xf2a2b8);
       part(torso, taperedCylinder(0.22, 0.26, 0.46, 10), white, 0, -0.16);
       part(torso, taperedCylinder(0.375, 0.22, 0.66, 10), white, 0, -0.8);
+      pleatRing(torso, white, whiteShade, 10, 0.378, -0.795, 0.58, 0.03, 0.23);
       part(torso, taperedCylinder(0.38, 0.38, 0.05, 10), green, 0, -0.8);
       // Vest panels leave the white blouse showing down the front.
       part(torso, box(0.13, 0.42, 0.06), green, -0.16, -0.02, 0.235, 0, 0, -0.08);
@@ -285,6 +312,9 @@ export class NPC {
     }
 
     this.group.add(torso, head, armL, armR, legL, legR);
+    // Merge static cloth/hair/prop meshes within each pivot: one draw per
+    // material per limb/group instead of dozens of small pieces per villager.
+    mergeRigPivots([torso, head, armL, armR, legL, legR]);
     return { armL, armR, legL, legR, torso, head };
   }
 

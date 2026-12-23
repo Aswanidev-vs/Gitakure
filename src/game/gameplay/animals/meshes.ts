@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MAT } from '@/game/procedural/materials';
+import { mergeGroupMeshes } from '@/game/entities/mergeRigMeshes';
 import type { FarmKind, WildKind } from './rules';
 
 // Procedural bodies for the farm animals and the wild three.
@@ -57,6 +58,8 @@ function legsAt(
         sink,
         [x, y, z],
       );
+      // Each leg is animated individually: keep it out of the static body merge.
+      leg.userData.noMerge = true;
       legs.push(leg);
     }
   }
@@ -342,19 +345,23 @@ function buildBoar(): AnimalMesh {
 
 
 export function buildFarmMesh(kind: FarmKind): AnimalMesh {
-  if (kind === 'goat') return buildGoat();
-  if (kind === 'cow') return buildCow();
-  if (kind === 'sheep') return buildSheep();
-  if (kind === 'duck') return buildDuck();
-  return buildChicken();
+  const mesh = kind === 'goat' ? buildGoat()
+    : kind === 'cow' ? buildCow()
+    : kind === 'sheep' ? buildSheep()
+    : kind === 'duck' ? buildDuck()
+    : buildChicken();
+  mergeGroupMeshes(mesh.group, { keepFirstMesh: false, track: mesh.geometries });
+  return mesh;
 }
 
 export function buildWildMesh(kind: WildKind): AnimalMesh {
-  if (kind === 'hare') return buildHare();
-  if (kind === 'pheasant') return buildPheasant();
-  if (kind === 'fox') return buildFox();
-  if (kind === 'boar') return buildBoar();
-  return buildDeer();
+  const mesh = kind === 'hare' ? buildHare()
+    : kind === 'pheasant' ? buildPheasant()
+    : kind === 'fox' ? buildFox()
+    : kind === 'boar' ? buildBoar()
+    : buildDeer();
+  mergeGroupMeshes(mesh.group, { keepFirstMesh: false, track: mesh.geometries });
+  return mesh;
 }
 
 export interface PenProp {
@@ -378,6 +385,7 @@ export function buildCoop(): PenProp {
   // The nesting box sits low in the front wall, where the eggs are lifted from.
   add(group, new THREE.BoxGeometry(0.36, 0.26, 0.08), MAT.woodDark(), geometries, [0, 0.46, 0.37]);
   add(group, new THREE.BoxGeometry(0.3, 0.05, 0.1), MAT.rope(), geometries, [0, 0.34, 0.38], [0.3, 0, 0]);
+  mergeGroupMeshes(group, { keepFirstMesh: false, track: geometries });
   return { group, geometries };
 }
 
@@ -393,5 +401,6 @@ export function buildShelter(): PenProp {
     add(group, new THREE.BoxGeometry(0.06, 0.07, 1.5), MAT.woodPlank(), geometries, [x, 1.32, 0], [-0.24, 0, 0]);
   }
   add(group, new THREE.BoxGeometry(2.3, 0.09, 1.7), MAT.rope(), geometries, [0, 1.5, -0.02], [-0.24, 0, 0]);
+  mergeGroupMeshes(group, { keepFirstMesh: false, track: geometries });
   return { group, geometries };
 }

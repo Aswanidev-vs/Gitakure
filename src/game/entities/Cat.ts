@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { blob, cone, taperedCylinder } from '@/game/procedural/geometry';
+import { mergeGroupMeshes } from './mergeRigMeshes';
 
 /**
  * Companion Cat — a chubby low-poly orange tabby that rests beside the
@@ -94,6 +95,9 @@ export class Cat {
     const tip = mesh(blob(0.032, 1, 6), whiteFur, 0, 0.0, -0.27);
     this.tail.add(tip);
     this.group.add(this.tail);
+    // Fold each animated group's static pieces by material (body, head, tail),
+    // keeping the groups themselves as the animation pivots.
+    mergeGroupMeshes(this.group, { keepFirstMesh: false });
   }
 
   /** A scratch behind the ears: the tail answers for a few seconds. */
