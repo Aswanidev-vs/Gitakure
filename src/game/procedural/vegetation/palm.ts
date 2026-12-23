@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Rng } from '@/utils/rng';
 import { MAT, variantMaterial } from '../materials';
-import { bakeGroundShade, cone, blob } from '../geometry';
+import { bakeGroundShade, blob } from '../geometry';
+import { curvedFrondGeometry } from './foliage';
 
 export interface PalmParams {
   height: number;
@@ -22,18 +23,19 @@ export const PALM_LEAN_DEG = { min: 4, max: 9 } as const;
 export const DEFAULT_PALM: PalmParams = {
   height: 9,
   trunkThickness: 0.35,
-  frondCount: 9,
+  frondCount: 7,
   frondLength: 3.2,
   frondWidth: 0.6,
-  coconutCount: 3,
+  coconutCount: 2,
   curvature: 0.45,
   seed: 1,
 };
 
 /**
- * Coconut palm: curved/leaning trunk, radial fronds (tapered cones), optional
- * coconuts. Deterministic per seed. `height` and `curvature` are requests for a
- * site, so they are clamped into the §7 band rather than honoured exactly.
+ * Coconut palm: curved/leaning ringed trunk, a full crown of arched, drooping
+ * fronds (young upright leaves above mature outer fronds), optional coconuts.
+ * Deterministic per seed. `height` and `curvature` are requests for a site, so
+ * they are clamped into the §7 band rather than honoured exactly.
  */
 export function createCoconutPalm(p: Partial<PalmParams> = {}): THREE.Group {
   const params = { ...DEFAULT_PALM, ...p };
@@ -72,7 +74,7 @@ export function createCoconutPalm(p: Partial<PalmParams> = {}): THREE.Group {
     trunkPts.push(new THREE.Vector3(Math.cos(dir) * offset, y, Math.sin(dir) * offset));
   }
   const curve = new THREE.CatmullRomCurve3(trunkPts);
-  const tube = new THREE.TubeGeometry(curve, trunkSegments * 2, params.trunkThickness, 5, false);
+  const tube = new THREE.TubeGeometry(curve, trunkSegments * 2, params.trunkThickness, 6, false);
   // §7 baked occlusion: the lowest 0.4 m of the trunk darkens toward #2A3A3E.
   bakeGroundShade(tube);
   const trunk = new THREE.Mesh(tube, variantMaterial(MAT.bark()));
@@ -81,18 +83,31 @@ export function createCoconutPalm(p: Partial<PalmParams> = {}): THREE.Group {
 
   const top = trunkPts[trunkPts.length - 1]!;
 
-  // Fronds: curved tapered leaves radiating from the crown.
-  for (let i = 0; i < params.frondCount; i++) {
-    const angle = (i / params.frondCount) * Math.PI * 2 + rng.range(-0.2, 0.2);
-    const droop = rng.range(0.15, 0.5);
-    const len = params.frondLength * rng.range(0.8, 1.1);
-    // A frond is a stretched, flattened cone angled outward and drooping.
-    const frond = cone(params.frondWidth, len, 4);
-    frond.scale(1, 1, 0.25);
-    frond.rotateX(Math.PI / 2 - droop); // tilt down
-    frond.rotateY(angle);
+  // Fronds: two young upright blades in the crown, then a full ring of
+  // arching mature fronds that droop past horizontal. All rise no more than
+  // ~1.3 m above the trunk tip so the 7-11 m silhouette band holds.
+  const frondCount = Math.max(4, Math.round(params.frondCount));
+  for (let i = 0; i < frondCount; i++) {
+    const young = i < 2;
+    const angle = (i / frondCount) * Math.PI * 2 + rng.range(-0.24, 0.24);
+    const len = params.frondLength * rng.range(0.78, 1.08) * (young ? 0.5 : 1);
+    const tilt = young ? rng.range(0.56, 0.78) : rng.range(1.1, 1.42);
+    const droop = young ? rng.range(0.24, 0.4) : rng.range(0.36, 0.64);
+    const width = params.frondWidth * (young ? 0.85 : 1.9) * rng.range(0.9, 1.08);
+    const frond = curvedFrondGeometry({
+      length: len,
+      width,
+      tilt,
+      droop,
+      yaw: angle,
+      fold: 0.42,
+      serration: young ? 0 : 0.26,
+      lengthSegments: 5,
+      widthSegments: 3,
+    });
     frond.translate(top.x, top.y, top.z);
-    const frondMesh = new THREE.Mesh(frond, MAT.palmFrond());
+    const material = young ? MAT.leafLight() : i % 4 === 1 ? MAT.leafMid() : MAT.palmFrond();
+    const frondMesh = new THREE.Mesh(frond, material);
     frondMesh.castShadow = true;
     tree.add(frondMesh);
   }

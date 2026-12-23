@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { AtmosphereSample } from './AtmosphereClock';
 
-// One main directional (sun) light + hemisphere ambient, per spec §18.
-// No image-based lighting on purpose: the PMREM RoomEnvironment rode on top of
-// the hemisphere term as a uniform studio fill, which is what flattened the
-// toon bands. Hemisphere + camera-side fill carry ambient and leave the ramp's
-// shadow side its own modelling.
+// One main directional (sun) light + hemisphere ambient, per spec §18, plus a
+// one-time static PMREM environment (below). This is deliberately NOT the old
+// RoomEnvironment studio fill, which rode on top of the hemisphere term and
+// flattened the toon bands: the capture here is a tiny warm-cool gradient sky
+// applied at low intensity, and three only feeds scene.environment to
+// Standard/Lambert/Phong materials, so MeshToon shading is untouched while
+// the terrain's MeshStandardMaterial picks up a whisper of ambient IBL.
 
 /** Half-width of the orthographic shadow frustum, in metres. */
 const SHADOW_HALF_EXTENT = 24;
@@ -17,14 +19,63 @@ const SUN_DISTANCE = 45;
 const FILL_DISTANCE = 44;
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const FILL_DIR = new THREE.Vector3(-18, 22, 34).normalize();
+/** Scene.environmentIntensity for the static gradient PMREM (subtle by design). */
+const ENV_INTENSITY = 0.35;
+
+/**
+ * Tiny warm-cool gradient environment scene for a one-time PMREM capture:
+ * periwinkle overhead, peach-gold horizon, warm earth below, plus one bright
+ * warm glow ball toward the sun side so rough standard materials get a hint
+ * of directional warmth. Captured once at construction; no per-frame cost.
+ */
+function createGradientEnvScene(): THREE.Scene {
+  const envScene = new THREE.Scene();
+  const top = new THREE.Color(0x5f8fd0);
+  const horizon = new THREE.Color(0xffbf85);
+  const ground = new THREE.Color(0x77684c);
+  const scratch = new THREE.Color();
+
+  const domeGeo = new THREE.SphereGeometry(50, 32, 16);
+  const pos = domeGeo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i) / 50;
+    if (y >= 0) scratch.copy(horizon).lerp(top, Math.pow(y, 0.55));
+    else scratch.copy(horizon).lerp(ground, Math.pow(-y, 0.7));
+    colors[i * 3] = scratch.r;
+    colors[i * 3 + 1] = scratch.g;
+    colors[i * 3 + 2] = scratch.b;
+  }
+  domeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const dome = new THREE.Mesh(
+    domeGeo,
+    new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      side: THREE.BackSide,
+      toneMapped: false,
+      fog: false,
+    }),
+  );
+  envScene.add(dome);
+
+  const glowMat = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false });
+  glowMat.color.setRGB(2.0, 1.25, 0.6);
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(7, 16, 12), glowMat);
+  glow.position.set(30, 13, 16);
+  envScene.add(glow);
+  return envScene;
+}
 
 export class Lighting {
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
   readonly fill: THREE.DirectionalLight;
+  private readonly scene: THREE.Scene;
   private readonly target: THREE.Object3D;
   private follow: THREE.Object3D | null = null;
   private readonly renderer: THREE.WebGLRenderer | null;
+  /** PMREM capture backing scene.environment; disposed in dispose(). */
+  private envTarget: THREE.WebGLCubeRenderTarget | null = null;
   private readonly lightDir = new THREE.Vector3();
   private readonly basisX = new THREE.Vector3();
   private readonly basisY = new THREE.Vector3();
@@ -37,7 +88,9 @@ export class Lighting {
   private texelSize = (SHADOW_HALF_EXTENT * 2) / 2048;
 
   constructor(scene: THREE.Scene, renderer?: THREE.WebGLRenderer, shadowMapSize = 2048) {
+    this.scene = scene;
     this.renderer = renderer ?? null;
+    this.installStaticEnvironment(scene);
 
     this.hemi = new THREE.HemisphereLight(0x8faadc, 0x5e5240, 0.9);
     scene.add(this.hemi);
@@ -61,12 +114,39 @@ export class Lighting {
     this.sun.shadow.camera.right = SHADOW_HALF_EXTENT;
     this.sun.shadow.camera.top = SHADOW_HALF_EXTENT;
     this.sun.shadow.camera.bottom = -SHADOW_HALF_EXTENT;
-    // Only enough bias to kill acne on the flat-shaded low-poly surfaces; the
-    // previous normalBias of 2 cm lifted contact shadows off their objects.
-    this.sun.shadow.bias = -0.0002;
-    this.sun.shadow.normalBias = 0.008;
+    // Soft long shadows: bias/normalBias tuned for the flat-shaded low-poly
+    // surfaces, radius 3 for feathered PCF edges (see Renderer.ts for why
+    // PCFShadowMap is the soft path in current Three).
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.02;
+    this.sun.shadow.radius = 3;
     this.setShadowMapSize(shadowMapSize);
     scene.add(this.sun);
+  }
+
+  /**
+   * Generate the static gradient PMREM once and pin it to the scene at low
+   * intensity. The generator and the temp capture scene are disposed
+   * immediately; only the capture render target lives on (until dispose()).
+   */
+  private installStaticEnvironment(scene: THREE.Scene): void {
+    if (!this.renderer) return;
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = createGradientEnvScene();
+    try {
+      const rt = pmrem.fromScene(envScene, 0.03, 1, 100);
+      this.envTarget = rt;
+      scene.environment = rt.texture;
+      scene.environmentIntensity = ENV_INTENSITY;
+    } finally {
+      pmrem.dispose();
+      envScene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          (obj.material as THREE.Material).dispose();
+        }
+      });
+    }
   }
 
   setShadows(enabled: boolean): void {
@@ -107,7 +187,9 @@ export class Lighting {
     this.hemi.color.copy(at.hemiColor);
     this.hemi.groundColor.copy(at.hemiGround);
     this.hemi.intensity = at.hemiIntensity;
-    this.fill.color.copy(at.fillColor);
+    // Camera-side fill borrows a little of the key light's hue so facades and
+    // the character's back pick up a warm golden rim without a second sun.
+    this.fill.color.copy(at.fillColor).lerp(at.sunColor, 0.16);
     this.fill.intensity = at.fillIntensity;
   }
 
@@ -162,6 +244,11 @@ export class Lighting {
   }
 
   dispose(): void {
+    if (this.envTarget) {
+      if (this.scene.environment === this.envTarget.texture) this.scene.environment = null;
+      this.envTarget.dispose();
+      this.envTarget = null;
+    }
     this.sun.removeFromParent();
     this.fill.removeFromParent();
     this.hemi.removeFromParent();

@@ -324,39 +324,44 @@ export class Player {
 
     if (anim === 'walk') {
       this.walkPhase += dt * (5 + speed * 6);
-      const legSwing = Math.sin(this.walkPhase) * 0.65;
-      const armSwing = Math.sin(this.walkPhase) * 0.55;
+      const speedFactor = Math.min(1, speed / 2.6);
+      const legSwing = Math.sin(this.walkPhase) * (0.58 + speedFactor * 0.12);
+      const armSwing = Math.sin(this.walkPhase + 0.12) * (0.46 + speedFactor * 0.12);
+      // Soft secondary sway on the sleeves/hair follows a half-frequency.
+      const sleeveSway = Math.sin(this.walkPhase * 2) * 0.04;
       pose.legL = legSwing;
       pose.legR = -legSwing;
-      pose.armL = -armSwing;
-      pose.armR = armSwing;
-      const bob = Math.abs(Math.sin(this.walkPhase)) * 0.04;
+      pose.armL = -armSwing + sleeveSway;
+      pose.armR = armSwing - sleeveSway;
+      pose.torsoX = 0.05 + speedFactor * 0.04;
+      const bob = Math.abs(Math.sin(this.walkPhase)) * (0.032 + speedFactor * 0.012);
       pose.torsoY = base + bob;
       pose.headY = head + bob * 0.25;
-      pose.hairX = Math.sin(this.walkPhase - 0.4) * 0.25;
+      pose.hairX = Math.sin(this.walkPhase - 0.4) * 0.22 + Math.sin(this.walkPhase * 0.5) * 0.08;
     } else if (anim === 'run') {
       this.walkPhase += dt * (9 + speed * 3.5);
       const swing = Math.sin(this.walkPhase) * 0.95;
+      const sleeveSway = Math.sin(this.walkPhase * 2) * 0.06;
       pose.legL = swing;
       pose.legR = -swing;
-      // The -0.45 base holds the arms forward of the body rather than hanging
-      // straight; at walk speed that reads as a pose, at run speed as effort.
-      pose.armL = -0.45 - swing * 0.85;
-      pose.armR = -0.45 + swing * 0.85;
-      pose.torsoX = 0.16;
-      const bob = Math.abs(Math.sin(this.walkPhase)) * 0.07;
+      pose.armL = -0.45 - swing * 0.85 + sleeveSway;
+      pose.armR = -0.45 + swing * 0.85 - sleeveSway;
+      pose.torsoX = 0.18 + Math.min(0.06, (speed - RUN_SPEED) * 0.015);
+      const bob = Math.abs(Math.sin(this.walkPhase)) * 0.075;
       pose.torsoY = base + bob;
-      pose.headY = head + bob * 0.3;
-      pose.hairX = Math.sin(this.walkPhase - 0.4) * 0.3;
+      pose.headY = head + bob * 0.32;
+      pose.hairX = Math.sin(this.walkPhase - 0.4) * 0.32 + Math.sin(this.walkPhase * 0.5) * 0.1;
     } else if (anim === 'idle') {
       this.walkPhase = 0;
       const time = performance.now() * 0.0016;
       const breathe = Math.sin(time) * 0.015;
-      pose.armL = Math.sin(time * 0.8) * 0.03;
-      pose.armR = -Math.sin(time * 0.8) * 0.03;
+      const weight = Math.sin(time * 0.45) * 0.012;
+      pose.armL = Math.sin(time * 0.8) * 0.03 + weight;
+      pose.armR = -Math.sin(time * 0.8) * 0.03 - weight;
+      pose.torsoX = weight * 0.6;
       pose.torsoY = base + breathe;
       pose.headY = head + breathe * 0.3;
-      pose.hairX = Math.sin(time * 0.5) * 0.06;
+      pose.hairX = Math.sin(time * 0.5) * 0.06 + Math.sin(time * 0.25) * 0.03;
     } else if (anim === 'sit') {
       // Smoothly blend sitting posture. The rig's forward is +Z and the legs
       // hang down -Y from the hip, so a NEGATIVE X rotation is what swings them

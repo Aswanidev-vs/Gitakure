@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MAT } from '@/game/procedural/materials';
+import { mergeGroupMeshes } from '@/game/entities/mergeRigMeshes';
 import type { FarmKind, WildKind } from './rules';
 
 // Procedural bodies for the farm animals and the wild three.
@@ -57,6 +58,8 @@ function legsAt(
         sink,
         [x, y, z],
       );
+      // Each leg is animated individually: keep it out of the static body merge.
+      leg.userData.noMerge = true;
       legs.push(leg);
     }
   }
@@ -229,16 +232,136 @@ function buildPheasant(): AnimalMesh {
   return { group, head, legs, geometries, height: 0.5 };
 }
 
+
+function buildSheep(): AnimalMesh {
+  const geometries: THREE.BufferGeometry[] = [];
+  const group = new THREE.Group();
+  group.name = 'animal-sheep';
+
+  const body = add(group, new THREE.CapsuleGeometry(0.3, 0.55, 4, 10), CREAM(), geometries, [0, 0.62, 0]);
+  body.rotation.x = Math.PI / 2;
+  // A woolly cloud over a clay body.
+  add(group, new THREE.SphereGeometry(0.34, 8, 6), CREAM(), geometries, [0, 0.66, 0]).scale.set(1.05, 0.9, 1.1);
+  add(group, new THREE.SphereGeometry(0.22, 7, 5), CREAM(), geometries, [0, 0.78, 0.18]);
+
+  const head = new THREE.Object3D();
+  head.position.set(0, 0.7, 0.42);
+  group.add(head);
+  add(head, new THREE.SphereGeometry(0.16, 8, 6), CREAM(), geometries, [0, 0.02, 0.06]);
+  add(head, new THREE.ConeGeometry(0.03, 0.16, 5), MAT.woodDark(), geometries, [-0.08, 0.18, 0.0], [0, 0, 0.25]);
+  add(head, new THREE.ConeGeometry(0.03, 0.16, 5), MAT.woodDark(), geometries, [0.08, 0.18, 0.0], [0, 0, -0.25]);
+
+  const legs = legsAt(group, geometries, {
+    radius: 0.045,
+    length: 0.46,
+    spread: 0.15,
+    inset: 0.24,
+    material: CLAY(),
+  });
+  return { group, head, legs, geometries, height: 0.95 };
+}
+
+function buildDuck(): AnimalMesh {
+  const geometries: THREE.BufferGeometry[] = [];
+  const group = new THREE.Group();
+  group.name = 'animal-duck';
+
+  const body = add(group, new THREE.CapsuleGeometry(0.16, 0.22, 4, 8), CREAM(), geometries, [0, 0.22, 0]);
+  body.rotation.x = Math.PI / 2;
+  add(group, new THREE.SphereGeometry(0.13, 8, 6), CREAM(), geometries, [0, 0.26, 0.18]);
+
+  const head = new THREE.Object3D();
+  head.position.set(0, 0.34, 0.22);
+  group.add(head);
+  add(head, new THREE.SphereGeometry(0.11, 8, 6), CREAM(), geometries, [0, 0.02, 0.02]);
+  add(head, new THREE.ConeGeometry(0.05, 0.12, 5), MAT.brass(), geometries, [0, 0.0, 0.14], [Math.PI / 2, 0, 0]);
+
+  const legs = legsAt(group, geometries, {
+    radius: 0.018,
+    length: 0.12,
+    spread: 0.05,
+    inset: 0.02,
+    material: CLAY(),
+  });
+  return { group, head, legs, geometries, height: 0.42 };
+}
+
+function buildFox(): AnimalMesh {
+  const geometries: THREE.BufferGeometry[] = [];
+  const group = new THREE.Group();
+  group.name = 'wild-fox';
+
+  const body = add(group, new THREE.CapsuleGeometry(0.18, 0.42, 4, 8), CLAY(), geometries, [0, 0.42, 0]);
+  body.rotation.x = Math.PI / 2;
+  // Bushy white-tipped tail.
+  add(group, new THREE.ConeGeometry(0.1, 0.34, 6), CREAM(), geometries, [0, 0.36, -0.34], [-1.1, 0, 0]);
+  add(group, new THREE.SphereGeometry(0.07, 6, 5), CREAM(), geometries, [0, 0.26, -0.52]);
+
+  const head = new THREE.Object3D();
+  head.position.set(0, 0.5, 0.32);
+  group.add(head);
+  add(head, new THREE.SphereGeometry(0.13, 8, 6), CLAY(), geometries, [0, 0.02, 0.06]);
+  add(head, new THREE.ConeGeometry(0.04, 0.12, 5), CLAY(), geometries, [-0.09, 0.14, 0.0], [0, 0, 0.5]);
+  add(head, new THREE.ConeGeometry(0.04, 0.12, 5), CLAY(), geometries, [0.09, 0.14, 0.0], [0, 0, -0.5]);
+  add(head, new THREE.BoxGeometry(0.08, 0.04, 0.06), CREAM(), geometries, [0, -0.02, 0.14]);
+
+  const legs = legsAt(group, geometries, {
+    radius: 0.032,
+    length: 0.34,
+    spread: 0.1,
+    inset: 0.18,
+    material: CLAY(),
+  });
+  return { group, head, legs, geometries, height: 0.7 };
+}
+
+function buildBoar(): AnimalMesh {
+  const geometries: THREE.BufferGeometry[] = [];
+  const group = new THREE.Group();
+  group.name = 'wild-boar';
+
+  const body = add(group, new THREE.CapsuleGeometry(0.3, 0.62, 4, 8), MAT.bark(), geometries, [0, 0.62, 0]);
+  body.rotation.x = Math.PI / 2;
+  // A coarse ridge along the back.
+  add(group, new THREE.ConeGeometry(0.08, 0.62, 5), MAT.bark(), geometries, [0, 0.82, -0.05], [Math.PI / 2, 0, 0]);
+
+  const head = new THREE.Object3D();
+  head.position.set(0, 0.66, 0.52);
+  group.add(head);
+  add(head, new THREE.SphereGeometry(0.2, 8, 6), MAT.bark(), geometries, [0, 0.02, 0.1]);
+  add(head, new THREE.BoxGeometry(0.16, 0.12, 0.18), MAT.bark(), geometries, [0, -0.06, 0.24]);
+  add(head, new THREE.ConeGeometry(0.04, 0.14, 4), MAT.woodDark(), geometries, [-0.1, 0.0, 0.3], [Math.PI / 2, 0, 0.2]);
+  add(head, new THREE.ConeGeometry(0.04, 0.14, 4), MAT.woodDark(), geometries, [0.1, 0.0, 0.3], [Math.PI / 2, 0, -0.2]);
+
+  const legs = legsAt(group, geometries, {
+    radius: 0.055,
+    length: 0.5,
+    spread: 0.16,
+    inset: 0.28,
+    material: MAT.woodDark(),
+  });
+  return { group, head, legs, geometries, height: 1.0 };
+}
+
+
 export function buildFarmMesh(kind: FarmKind): AnimalMesh {
-  if (kind === 'goat') return buildGoat();
-  if (kind === 'cow') return buildCow();
-  return buildChicken();
+  const mesh = kind === 'goat' ? buildGoat()
+    : kind === 'cow' ? buildCow()
+    : kind === 'sheep' ? buildSheep()
+    : kind === 'duck' ? buildDuck()
+    : buildChicken();
+  mergeGroupMeshes(mesh.group, { keepFirstMesh: false, track: mesh.geometries });
+  return mesh;
 }
 
 export function buildWildMesh(kind: WildKind): AnimalMesh {
-  if (kind === 'hare') return buildHare();
-  if (kind === 'pheasant') return buildPheasant();
-  return buildDeer();
+  const mesh = kind === 'hare' ? buildHare()
+    : kind === 'pheasant' ? buildPheasant()
+    : kind === 'fox' ? buildFox()
+    : kind === 'boar' ? buildBoar()
+    : buildDeer();
+  mergeGroupMeshes(mesh.group, { keepFirstMesh: false, track: mesh.geometries });
+  return mesh;
 }
 
 export interface PenProp {
@@ -262,6 +385,7 @@ export function buildCoop(): PenProp {
   // The nesting box sits low in the front wall, where the eggs are lifted from.
   add(group, new THREE.BoxGeometry(0.36, 0.26, 0.08), MAT.woodDark(), geometries, [0, 0.46, 0.37]);
   add(group, new THREE.BoxGeometry(0.3, 0.05, 0.1), MAT.rope(), geometries, [0, 0.34, 0.38], [0.3, 0, 0]);
+  mergeGroupMeshes(group, { keepFirstMesh: false, track: geometries });
   return { group, geometries };
 }
 
@@ -277,5 +401,6 @@ export function buildShelter(): PenProp {
     add(group, new THREE.BoxGeometry(0.06, 0.07, 1.5), MAT.woodPlank(), geometries, [x, 1.32, 0], [-0.24, 0, 0]);
   }
   add(group, new THREE.BoxGeometry(2.3, 0.09, 1.7), MAT.rope(), geometries, [0, 1.5, -0.02], [-0.24, 0, 0]);
+  mergeGroupMeshes(group, { keepFirstMesh: false, track: geometries });
   return { group, geometries };
 }

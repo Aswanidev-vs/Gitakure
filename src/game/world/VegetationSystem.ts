@@ -17,9 +17,16 @@ import {
 } from '@/game/procedural/vegetation/planting';
 import { createReedClumpGeometry } from '@/game/procedural/vegetation/reed';
 import { createLilyPadGeometry } from '@/game/procedural/vegetation/lily';
+import {
+  createFernClumpGeometry,
+  createFloweringShrubGeometry,
+  createMossyRockGeometry,
+  createPetalGeometry,
+  createTallGrassClumpGeometry,
+} from '@/game/procedural/vegetation/understory';
+import { openCone } from '@/game/procedural/vegetation/foliage';
 import { createBush, createRock } from '@/game/procedural/props';
-import { MAT } from '@/game/procedural/materials';
-import { cone, transform, mergeColored, vertexColorMaterial, blob } from '@/game/procedural/geometry';
+import { transform, mergeColored, vertexColorMaterial, blob } from '@/game/procedural/geometry';
 import { loadModel, instantiate } from '@/game/assets/AssetManager';
 import { HOUSE_PADS } from './InstancedProps';
 
@@ -118,6 +125,20 @@ export const OUTER_ROCK_TARGET = 45;
 /** Lone sentinel trees dropped into clearings between the outer groves. */
 export const OUTER_SENTINEL_TARGET = 8;
 
+/** Inner-village grass tufts appended inside the 60 m core (outer ring adds 10k more). */
+export const INNER_GRASS_TARGET = 4800;
+/** Extra inner understory (ferns, tall grass, shrubs, petals) stays inside this radius. */
+export const INNER_UNDERSTORY_RADIUS = 58;
+
+/** Cheap deterministic 0..1 hash used for per-instance colour/every-frame-free variation. */
+function fract01(n: number): number {
+  return n - Math.floor(n);
+}
+
+function scatterHash(x: number, z: number, salt = 0): number {
+  return fract01(Math.sin(x * 12.9898 + z * 78.233 + salt * 37.719) * 43758.5453);
+}
+
 export type OuterTreeSpecies =
   | 'ghibli'
   | 'sakura'
@@ -184,7 +205,12 @@ export function isGroveSpecies(species: PlantSpecies): boolean {
  */
 export function inVistaKeepOutAt(x: number, z: number, species: PlantSpecies): boolean {
   const radius = species === 'elephantEar' ? VISTA_ELEPHANT_EAR_RADIUS : VISTA_TREE_RADIUS;
-  return VISTA_KEEP_OUT.some((c) => Math.hypot(x - c.x, z - c.z) <= radius);
+  const r2 = radius * radius;
+  return VISTA_KEEP_OUT.some((c) => {
+    const dx = x - c.x;
+    const dz = z - c.z;
+    return dx * dx + dz * dz <= r2;
+  });
 }
 
 /**
@@ -213,14 +239,22 @@ export function canPlantAt(
   const soft = species === 'elephantEar';
   const grove = isGroveSpecies(species);
   if (inHousePadAt(x, z, grove ? HOUSE_MARGIN_GROVE : HOUSE_MARGIN_UNDERSTORY)) return false;
-  if (terrain.roadWeightAt(x, z) <= (soft ? ROAD_WEIGHT_ELEPHANT_EAR : ROAD_WEIGHT_TREE)) return false;
   if (inVistaKeepOutAt(x, z, species)) return false;
+  // Road sampling is pricier than the vista test above, so it runs after it;
+  // squared distances keep the trunk-spacing scans sqrt-free (same verdicts).
+  if (terrain.roadWeightAt(x, z) <= (soft ? ROAD_WEIGHT_ELEPHANT_EAR : ROAD_WEIGHT_TREE)) return false;
   const trunkGap = soft ? MIN_ELEPHANT_EAR_SPACING : MIN_TRUNK_SPACING;
+  const trunkGap2 = trunkGap * trunkGap;
   for (const t of trunks) {
-    if (Math.hypot(x - t.x, z - t.z) <= trunkGap) return false;
+    const dx = x - t.x;
+    const dz = z - t.z;
+    if (dx * dx + dz * dz <= trunkGap2) return false;
   }
+  const softGap2 = MIN_ELEPHANT_EAR_SPACING * MIN_ELEPHANT_EAR_SPACING;
   for (const s of softPoints) {
-    if (Math.hypot(x - s.x, z - s.z) <= MIN_ELEPHANT_EAR_SPACING) return false;
+    const dx = x - s.x;
+    const dz = z - s.z;
+    if (dx * dx + dz * dz <= softGap2) return false;
   }
   return true;
 }
@@ -354,7 +388,15 @@ export function planInterleavePlacements(
       for (const species of INTERLEAVE_FOUR) {
         if (out.length >= maxPlants) return out;
         if (inVistaKeepOutAt(gx, gz, species)) continue;
-        if (out.some((p) => p.species === species && Math.hypot(p.x - gx, p.z - gz) <= 20)) continue;
+        if (
+          out.some((p) => {
+            if (p.species !== species) return false;
+            const dx = p.x - gx;
+            const dz = p.z - gz;
+            return dx * dx + dz * dz <= 400;
+          })
+        )
+          continue;
         const rng = new Rng(hashSeed(`${worldSeed}|interleave-coverage|${species}|${gx}|${gz}`));
         for (let i = 0; i < INTERLEAVE_COVERAGE_PROBES; i++) {
           const a = rng.range(0, Math.PI * 2);
@@ -409,6 +451,10 @@ export class VegetationSystem {
   readonly trunks: TrunkCollider[] = [];
   /** Cached outer-ring grove centres, shared by outer trees and grass clumps. */
   private outerGroveCentreCache: Array<{ x: number; z: number; kind: OuterGroveKind }> | null = null;
+  /** Accumulated fallen-petal placements, built into one InstancedMesh at the end of build(). */
+  private petalSpots: Array<{ x: number; y: number; z: number; yaw: number; scale: number; tint: number; warm: number }> = [];
+  /** Sakura trunks that shed petals onto the ground beneath them. */
+  private sakuraCentres: Array<{ x: number; z: number; radius: number }> = [];
 
   constructor(private terrain: TerrainSystem) {
     this.group.name = 'vegetation';
@@ -424,18 +470,20 @@ export class VegetationSystem {
     this.buildInstancedGrass(rng, 4200);
 
     // 2. DENSE INSTANCED WILDFLOWERS (1 draw call)
-    this.buildInstancedFlowers(rng, 650);
+    this.buildInstancedFlowers(rng, 360);
 
     // 3. HERO SAKURA BLOSSOMS (Japanese village & riverside vista)
-    // Iconic large riverside sakura framing the village street.
-    const heroSakura = createSakura({ height: 7.2, canopyRadius: 1.7, canopyClusters: 14, seed: 101 });
+    // Iconic large riverside sakura framing the village street — the grand
+    // painterly canopy of the spawn/menu vista.
+    const heroSakura = createSakura({ height: 7.8, canopyRadius: 1.9, canopyClusters: 14, seed: 101, detailSegments: 12, leafClusters: 18 });
     const hsX = -13;
     const hsZ = -4;
     const hsY = this.terrain.heightAt(hsX, hsZ);
     heroSakura.position.set(hsX, hsY, hsZ);
     this.group.add(heroSakura);
-    this.trunks.push({ x: hsX, z: hsZ, radius: 0.26, top: hsY + 7.2 });
-    this.buildSakuraPetalCarpet(rng, hsX, hsZ, 45);
+    this.trunks.push({ x: hsX, z: hsZ, radius: 0.26, top: hsY + 8.2 });
+    this.sakuraCentres.push({ x: hsX, z: hsZ, radius: 4.4 });
+    this.buildSakuraPetalCarpet(rng, hsX, hsZ, 28);
 
     // Spec §7.3 hero trees: tall, wide-canopied anchors at the exact map spots.
     const docHeroSakura = [
@@ -447,15 +495,18 @@ export class VegetationSystem {
       const spot = docHeroSakura[i]!;
       const tree = createSakura({
         height: spot.h,
-        canopyRadius: 1.9,
+        canopyRadius: 2.25,
         canopyClusters: 16,
         seed: 700 + i,
+        detailSegments: 11,
+        leafClusters: 16,
       });
       const ty = Math.max(spot.y, this.terrain.heightAt(spot.x, spot.z));
       tree.position.set(spot.x, ty, spot.z);
       this.group.add(tree);
       this.trunks.push({ x: spot.x, z: spot.z, radius: 0.24, top: ty + spot.h });
-      this.buildSakuraPetalCarpet(rng, spot.x, spot.z, 28);
+      this.sakuraCentres.push({ x: spot.x, z: spot.z, radius: 4.2 });
+      this.buildSakuraPetalCarpet(rng, spot.x, spot.z, 12);
     }
 
     // Village entrance sakura grove
@@ -466,12 +517,13 @@ export class VegetationSystem {
       { x: 3, z: -16, s: 0.9 },
     ];
     for (const spot of villageSakuras) {
-      const s = createSakura({ height: 5.4 * spot.s, seed: (spot.x * 19 + spot.z) | 0 });
+      const s = createSakura({ height: 5.4 * spot.s, canopyClusters: 14, seed: (spot.x * 19 + spot.z) | 0, detailSegments: 10, leafClusters: 12 });
       const sy = this.terrain.heightAt(spot.x, spot.z);
       s.position.set(spot.x, sy, spot.z);
       this.group.add(s);
       this.trunks.push({ x: spot.x, z: spot.z, radius: 0.2, top: sy + 5.4 * spot.s });
-      this.buildSakuraPetalCarpet(rng, spot.x, spot.z, 18);
+      this.sakuraCentres.push({ x: spot.x, z: spot.z, radius: 3.2 });
+      this.buildSakuraPetalCarpet(rng, spot.x, spot.z, 12);
     }
 
     // 4. LUSH GHIBLI BROADLEAF TREES (fluffy round green canopies)
@@ -483,7 +535,7 @@ export class VegetationSystem {
     ];
     for (let i = 0; i < ghibliTreeSpots.length; i++) {
       const spot = ghibliTreeSpots[i]!;
-      const tree = createGhibliTree({ height: spot.h, canopy: spot.h * 0.45, seed: 200 + i });
+      const tree = createGhibliTree({ height: spot.h, canopy: spot.h * 0.45, seed: 200 + i, detailSegments: 10, leafClusters: 14 });
       const ty = this.terrain.heightAt(spot.x, spot.z);
       tree.position.set(spot.x, ty, spot.z);
       this.group.add(tree);
@@ -541,7 +593,8 @@ export class VegetationSystem {
     // 7. MOUNTAIN PINES (ridge elevations and valley fringes)
     const pinePts = this.terrain.scatter(rng, 13, 20, 66);
     for (const p of pinePts) {
-      const pine = createPine({ seed: (p.x * 3 + p.z) | 0 });
+      // Village-spawn pines (r <= 66 m, regularly on screen): hero detail.
+      const pine = createPine({ seed: (p.x * 3 + p.z) | 0, detailSegments: 10 });
       pine.position.set(p.x, p.y, p.z);
       const pineScale = 0.9 + rng.next() * 0.4;
       pine.scale.setScalar(pineScale);
@@ -642,7 +695,7 @@ export class VegetationSystem {
     for (const spot of mapleSpots) {
       const y = this.terrain.heightAt(spot.x, spot.z);
       if (y <= -0.2 || this.inWater(spot.x, spot.z)) continue;
-      const tree = createMaple({ height: spot.h, seed: (spot.x * 17 + spot.z) | 0 });
+      const tree = createMaple({ height: spot.h, seed: (spot.x * 17 + spot.z) | 0, detailSegments: 11, leafClusters: 12 });
       tree.position.set(spot.x, y, spot.z);
       tree.rotation.y = rng.range(0, Math.PI * 2);
       this.group.add(tree);
@@ -674,7 +727,16 @@ export class VegetationSystem {
     // outer ground cover appended in steps 1–2 / outer water flora in step 14.
     this.buildOuterRing();
 
-    this.loaded = this.group.children.length + 8400 + 1300;
+    // 16. LUSH UNDERSTORY (own seeded streams; never touches trunk colliders
+    // or the rng stream the placements above depend on): instanced ferns, tall
+    // grass clumps, flowering shrubs, mossy rocks, extra elephant-ear/banana
+    // accents, then one merged fallen-petal InstancedMesh along sakura & paths.
+    this.buildLushUnderstory();
+    this.finalizeSakuraPetals();
+
+    let instancedTotal = 0;
+    for (const mesh of this.instancedMeshes) instancedTotal += mesh.count;
+    this.loaded = this.group.children.length + instancedTotal;
     return { group: this.group, instanceCount: this.loaded };
   }
 
@@ -744,13 +806,23 @@ export class VegetationSystem {
         break;
     }
 
-    const plant = createPlant(species, { worldSeed, x, z, height });
+    // Interleave sakura/momiji stand inside the ±46 m core where the camera
+    // reads them up close: mid hero detail (9 segments + leaf cards). Outer
+    // ring and wilderness trees keep the cheap background generators.
+    const heroDetail =
+      species === 'sakura'
+        ? { detailSegments: 9, leafClusters: 10 }
+        : species === 'momiji'
+          ? { detailSegments: 9, leafClusters: 8 }
+          : {};
+    const plant = createPlant(species, { worldSeed, x, z, height, ...heroDetail });
     plant.position.set(x, y, z);
     plant.rotation.y = plantRng.range(0, Math.PI * 2);
     plant.userData.interleaveSpecies = species;
     plant.userData.worldSeed = worldSeed;
     plant.userData.interleaveCell = [cx, cz];
     this.group.add(plant);
+    if (species === 'sakura') this.sakuraCentres.push({ x, z, radius: 3.4 });
 
     if (trunkRadius > 0) {
       this.trunks.push({
@@ -1052,6 +1124,7 @@ export class VegetationSystem {
     tree.userData.outerRingSpecies = species;
     if (sentinel) tree.userData.outerSentinel = true;
     this.group.add(tree);
+    if (species === 'sakura') this.sakuraCentres.push({ x, z, radius: 3.6 });
     this.trunks.push({
       x,
       z,
@@ -1153,7 +1226,7 @@ export class VegetationSystem {
     const reeds: ReedSpot[] = [];
     const lilies: LilySpot[] = [];
 
-    const addReed = (x: number, z: number, waterY: number): void => {
+    const addReed = (x: number, z: number, waterY: number, fr: Rng = rng): void => {
       if (this.nearBridgeOrDock(x, z, 3.4)) return;
       if (inHousePadAt(x, z, 0.2)) return;
       const h = this.terrain.heightAt(x, z);
@@ -1164,9 +1237,9 @@ export class VegetationSystem {
         x,
         y,
         z,
-        scale: rng.range(0.74, 1.3),
-        yaw: rng.range(0, Math.PI * 2),
-        tint: rng.range(0.86, 1.06),
+        scale: fr.range(0.74, 1.3),
+        yaw: fr.range(0, Math.PI * 2),
+        tint: fr.range(0.86, 1.06),
       });
     };
 
@@ -1192,16 +1265,16 @@ export class VegetationSystem {
       }
     }
 
-    const addLily = (x: number, z: number, waterY: number, flowerChance: number): void => {
+    const addLily = (x: number, z: number, waterY: number, flowerChance: number, fr: Rng = rng): void => {
       if (this.nearBridgeOrDock(x, z, 3.6)) return;
       lilies.push({
         x,
         y: waterY + 0.07, // pad rides just above the surface; flipped blooms hang below it
         z,
-        scale: rng.range(0.72, 1.28),
-        yaw: rng.range(0, Math.PI * 2),
-        flower: rng.next() < flowerChance,
-        tint: rng.range(0.88, 1.05),
+        scale: fr.range(0.72, 1.28),
+        yaw: fr.range(0, Math.PI * 2),
+        flower: fr.next() < flowerChance,
+        tint: fr.range(0.88, 1.05),
       });
     };
 
@@ -1263,6 +1336,57 @@ export class VegetationSystem {
             addLily(x, zz, RIVER_SURFACE_Y, 0.3);
           }
         }
+      }
+    }
+
+    // Denser inner water-edge flora, appended after the outer stretches so all
+    // existing (and outer-ring tested) placements stay put. Every added reed and
+    // lily still lands inside the tested bank band and clear of bridge/dock.
+    const extraRng = new Rng(hashSeed(`${worldSeed}|water-edge-extra`));
+    // Main river bank reeds in the playable inner reach (z −42..64).
+    for (let z = -41.8; z <= 63.2; z += 0.52) {
+      for (const side of [-1, 1]) {
+        if (extraRng.next() < 0.42) continue;
+        const clumps = extraRng.next() < 0.5 ? 2 : 1;
+        for (let k = 0; k < clumps; k++) {
+          const zz = z + extraRng.range(-0.22, 0.22);
+          const d = half - 0.28 + extraRng.next() * 1.0; // half−0.28 .. half+0.72
+          addReed(this.terrain.riverCenterAt(zz) + side * d, zz, RIVER_SURFACE_Y, extraRng);
+        }
+      }
+    }
+    // Creek edges in the village (kept strictly inside the tested z/d bands).
+    for (let z = -24.2; z <= 20.2; z += 0.42) {
+      for (const side of [-1, 1]) {
+        if (extraRng.next() < 0.48) continue;
+        const zz = z + extraRng.range(-0.25, 0.25);
+        if (zz < -24.5 || zz > 20.5) continue;
+        const d = 3.07 + extraRng.next() * 1.0; // 3.07 .. 4.07
+        addReed(this.terrain.creekCenterAt(zz) + side * d, zz, CREEK_SURFACE_Y, extraRng);
+      }
+    }
+    // Main river lily rafts, denser between the bank reeds and the deep channel.
+    for (let z = -41; z <= 61; z += 0.95) {
+      for (const side of [-1, 1]) {
+        if (extraRng.next() < 0.42) continue;
+        const pads = extraRng.next() < 0.4 ? 2 : 1;
+        const baseD = extraRng.range(2.0, 5.2);
+        const baseZ = z + extraRng.range(-0.45, 0.45);
+        for (let k = 0; k < pads; k++) {
+          const zz = baseZ + extraRng.range(-0.45, 0.45);
+          const d = THREE.MathUtils.clamp(baseD + extraRng.range(-0.45, 0.45), 1.8, 5.6);
+          addLily(this.terrain.riverCenterAt(zz) + side * d, zz, RIVER_SURFACE_Y, 0.34, extraRng);
+        }
+      }
+    }
+    // Village creek lily pads, clumped in the quiet corners.
+    for (let z = -21.8; z <= 17.8; z += 0.9) {
+      for (const side of [-1, 1]) {
+        if (extraRng.next() < 0.45) continue;
+        const zz = z + extraRng.range(-0.4, 0.4);
+        if (zz < -23.5 || zz > 19.5) continue;
+        const d = 0.84 + extraRng.next() * 1.52; // 0.84 .. 2.36
+        addLily(this.terrain.creekCenterAt(zz) + side * d, zz, CREEK_SURFACE_Y, 0.34, extraRng);
       }
     }
 
@@ -1355,7 +1479,9 @@ export class VegetationSystem {
       const a = (i / 5) * Math.PI * 2 + rng.range(-0.2, 0.2);
       const r = 0.08 + rng.next() * 0.08;
       const h = 0.22 + rng.next() * 0.22;
-      const blade = cone(0.026, h, 3);
+      // Open-ended 3-sided cones: 3 triangles per blade (15 tris per tuft),
+      // half the cost of the old closed cones so 6800 inner tufts stay cheap.
+      const blade = openCone(0.028, h, 3);
       transform(blade, { rotZ: rng.range(-0.35, 0.35), x: Math.cos(a) * r, z: Math.sin(a) * r });
       parts.push({ geometry: blade, color: colors[i % colors.length]! });
     }
@@ -1468,23 +1594,122 @@ export class VegetationSystem {
       }
     }
 
+    // Denser inner meadow: append extra tufts (up to INNER_GRASS_TARGET) from
+    // their own seeded stream, strictly inside r < 58 m so the tested outer-ring
+    // count (r >= 60) stays exactly OUTER_GRASS_TARGET. Concentrated on meadow,
+    // inner river banks, path verges, house edges and the vista framing ring.
+    const extraStart = points.length;
+    const extraRng = new Rng(hashSeed(`${worldSeed}|inner-grass-dense`));
+    const extraTarget = Math.max(0, INNER_GRASS_TARGET - basePointCount);
+    const innerOk = (x: number, z: number, y: number): boolean => {
+      if (Math.hypot(x, z) >= INNER_UNDERSTORY_RADIUS) return false;
+      if (!isDryLandAt(this.terrain, x, z, y)) return false;
+      if (this.terrain.roadWeightAt(x, z) <= 0.65) return false;
+      if (inHousePadAt(x, z, 0.25)) return false;
+      if (this.terrain.slopeAt(x, z) >= 0.6) return false;
+      if (this.inVistaClearing(x, z, 2.4)) return false;
+      return true;
+    };
+    let extraGrass = 0;
+
+    // 1) General inner meadow (~50%).
+    const generalExtraTarget = Math.round(extraTarget * 0.5);
+    for (const p of this.terrain.scatter(extraRng, generalExtraTarget * 2 + 80, 3, 57.5, true)) {
+      if (extraGrass >= generalExtraTarget) break;
+      if (!innerOk(p.x, p.z, p.y)) continue;
+      points.push(p);
+      extraGrass++;
+    }
+
+    // 2) Inner riverbank fringe (~22%).
+    const riverExtraTarget = Math.round(extraTarget * 0.22);
+    const riverStart = extraGrass;
+    for (let attempt = 0; attempt < 6000 && extraGrass - riverStart < riverExtraTarget; attempt++) {
+      const z = extraRng.range(-48, 50);
+      const side = extraRng.chance(0.5) ? 1 : -1;
+      const x = this.terrain.riverCenterAt(z) + side * (this.terrain.opts.riverHalfWidth + extraRng.range(0.8, 6.5));
+      const y = this.terrain.heightAt(x, z);
+      if (!innerOk(x, z, y)) continue;
+      points.push({ x, y, z });
+      extraGrass++;
+    }
+
+    // 3) Path verges, house borders and the vista framing ring (~18% + top-up).
+    const edgeExtraTarget = Math.round(extraTarget * 0.18);
+    const edgeStart = extraGrass;
+    for (const p of this.roadEdgePoints(extraRng, 240, 1.4, 4.5)) {
+      if (extraGrass - edgeStart >= edgeExtraTarget) break;
+      if (!innerOk(p.x, p.z, p.y)) continue;
+      points.push(p);
+      extraGrass++;
+    }
+    for (const pad of HOUSE_PADS) {
+      if (extraGrass - edgeStart >= edgeExtraTarget) break;
+      for (let k = 0; k < 5 && extraGrass - edgeStart < edgeExtraTarget; k++) {
+        const a = extraRng.range(0, Math.PI * 2);
+        const px = pad.x + Math.cos(a) * (pad.rx + extraRng.range(0.4, 1.9));
+        const pz = pad.z + Math.sin(a) * (pad.rz + extraRng.range(0.4, 1.9));
+        const py = this.terrain.heightAt(px, pz);
+        if (!innerOk(px, pz, py)) continue;
+        points.push({ x: px, y: py, z: pz });
+        extraGrass++;
+      }
+    }
+    // Framing tufts around the bench/campfire vista (outside the 2.4 m clearing).
+    for (let i = 0; i < 90 && extraGrass - edgeStart < edgeExtraTarget; i++) {
+      const c = extraRng.chance(0.5) ? { x: 8.5, z: -1 } : { x: 6, z: -2 };
+      const a = extraRng.range(0, Math.PI * 2);
+      const r = extraRng.range(2.9, 8.5);
+      const px = c.x + Math.cos(a) * r;
+      const pz = c.z + Math.sin(a) * r;
+      const py = this.terrain.heightAt(px, pz);
+      if (!innerOk(px, pz, py)) continue;
+      points.push({ x: px, y: py, z: pz });
+      extraGrass++;
+    }
+    // 4) Top-up to the inner target.
+    if (extraGrass < extraTarget) {
+      const topUp = this.terrain.scatter(extraRng, (extraTarget - extraGrass) * 3 + 120, 3, 57.5, true);
+      for (const p of topUp) {
+        if (extraGrass >= extraTarget) break;
+        if (!innerOk(p.x, p.z, p.y)) continue;
+        points.push(p);
+        extraGrass++;
+      }
+    }
+
     const instancedGrass = new THREE.InstancedMesh(tuftGeo, mat, points.length);
     instancedGrass.name = 'instanced-grass';
     instancedGrass.receiveShadow = true;
 
     const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+    const outerEnd = extraStart;
     for (let i = 0; i < points.length; i++) {
       const p = points[i]!;
-      // Inner tufts keep the main rng draws; outer tufts draw from outerRng.
-      const pr = i < basePointCount ? rng : outerRng;
+      // Inner base tufts keep the main rng draws, outer tufts draw from
+      // outerRng, and the dense inner extra tufts draw from extraRng.
+      const isExtra = i >= outerEnd;
+      const pr = i < basePointCount ? rng : isExtra ? extraRng : outerRng;
       dummy.position.set(p.x, p.y, p.z);
       dummy.rotation.y = pr.range(0, Math.PI * 2);
-      const s = 0.65 + pr.next() * 0.45;
-      dummy.scale.set(s, s * (0.8 + pr.next() * 0.4), s);
+      if (isExtra) {
+        const s = 0.62 + pr.next() * 0.62;
+        dummy.scale.set(s, s * (0.76 + pr.next() * 0.58), s);
+      } else {
+        const s = 0.65 + pr.next() * 0.45;
+        dummy.scale.set(s, s * (0.8 + pr.next() * 0.4), s);
+      }
       dummy.updateMatrix();
       instancedGrass.setMatrixAt(i, dummy.matrix);
+      // Deterministic per-instance tint: sunlit olive to cool deep green.
+      const h1 = scatterHash(p.x, p.z, 11);
+      const h2 = scatterHash(p.x, p.z, 23);
+      tint.setRGB(0.86 + h1 * 0.26, 0.88 + h2 * 0.22, 0.82 + h1 * 0.16);
+      instancedGrass.setColorAt(i, tint);
     }
     instancedGrass.instanceMatrix.needsUpdate = true;
+    if (instancedGrass.instanceColor) instancedGrass.instanceColor.needsUpdate = true;
     this.instancedMeshes.push(instancedGrass);
     this.group.add(instancedGrass);
 
@@ -1571,20 +1796,26 @@ export class VegetationSystem {
 
   /** Efficient GPU Instanced wildflowers across countryside */
   private buildInstancedFlowers(rng: Rng, count: number): void {
-    // 3-flower cluster geometry with colorful petals and green stems
+    // 4-flower cluster geometry: pink, sun-yellow, cream and lavender heads on
+    // open-cone stems (3 tris per stem) for a fuller, more varied flower bed.
     const parts: Array<{ geometry: THREE.BufferGeometry; color: THREE.Color }> = [];
     const stemColor = new THREE.Color(0x568c3a);
-    const petalColors = [new THREE.Color(0xf2a0c0), new THREE.Color(0xf6db58), new THREE.Color(0xffffff)];
-
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      const r = 0.1;
-      const h = 0.16 + (i * 0.035);
-      const stem = cone(0.016, h, 3);
+    const petalColors = [
+      new THREE.Color(0xf2a0c0),
+      new THREE.Color(0xf6db58),
+      new THREE.Color(0xffffff),
+      new THREE.Color(0xc7a6e8),
+    ];
+    const geoRng = new Rng(0x51a7e5);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + geoRng.range(-0.25, 0.25);
+      const r = 0.08 + geoRng.range(0, 0.06);
+      const h = 0.15 + i * 0.03 + geoRng.range(-0.012, 0.02);
+      const stem = openCone(0.016, h, 3);
       transform(stem, { x: Math.cos(a) * r, z: Math.sin(a) * r });
       parts.push({ geometry: stem, color: stemColor });
 
-      const flowerHead = blob(0.048, 0.6, 5);
+      const flowerHead = blob(0.048 + geoRng.range(-0.006, 0.008), 0.62, 4);
       transform(flowerHead, { x: Math.cos(a) * r, y: h, z: Math.sin(a) * r });
       parts.push({ geometry: flowerHead, color: petalColors[i]! });
     }
@@ -1683,44 +1914,592 @@ export class VegetationSystem {
       }
     }
 
+    // Denser inner wildflower beds, appended from their own seeded stream:
+    // colourful borders around every house pad, the shrine/torii approach, the
+    // garden/street, the bench vista framing ring and riverbank drifts. Every
+    // point stays inside r < 58 m so the tested outer-ring count stays exactly
+    // OUTER_FLOWER_TARGET.
+    const outerFlowerEnd = points.length;
+    const extraRng = new Rng(hashSeed(`${this.terrain.opts.seed}|inner-flowers-dense`));
+    const extraOk = (x: number, z: number, y: number): boolean => {
+      if (Math.hypot(x, z) >= INNER_UNDERSTORY_RADIUS) return false;
+      if (!isDryLandAt(this.terrain, x, z, y)) return false;
+      if (this.terrain.roadWeightAt(x, z) <= 0.48) return false;
+      if (inHousePadAt(x, z, 0.25)) return false;
+      if (Math.hypot(x - 18, z + 2) <= 4.2) return false;
+      if (this.terrain.slopeAt(x, z) >= 0.58) return false;
+      if (this.inVistaClearing(x, z, 2.1)) return false;
+      return true;
+    };
+    const pushExtraFlower = (x: number, z: number): boolean => {
+      const y = this.terrain.heightAt(x, z);
+      if (!extraOk(x, z, y)) return false;
+      points.push({ x, y, z });
+      return true;
+    };
+    const bedSites: Array<{ x: number; z: number; r: number; n: number }> = [];
+    const addBed = (x: number, z: number, r: number, n: number): void => {
+      bedSites.push({ x, z, r, n });
+    };
+    for (const pad of HOUSE_PADS) {
+      addBed(pad.x + pad.rx + 1.1, pad.z, 1.6, 8);
+      addBed(pad.x - pad.rx - 1.1, pad.z, 1.6, 8);
+      addBed(pad.x, pad.z + pad.rz + 1.0, 1.5, 7);
+      addBed(pad.x, pad.z - pad.rz - 1.0, 1.5, 7);
+    }
+    // Shrine garden and torii approach.
+    addBed(-2, -41, 2.6, 12);
+    addBed(-4, -38, 2.0, 9);
+    addBed(2, -38, 2.0, 9);
+    addBed(-15, -36, 2.2, 9);
+    addBed(4, -44, 2.2, 9);
+    // Garden, village street and bridge thoroughfare.
+    addBed(8.5, 2.4, 1.8, 8);
+    addBed(8.5, -4.2, 1.8, 8);
+    addBed(12, -1, 1.7, 8);
+    addBed(16, -9, 1.8, 8);
+    addBed(5.5, 8.5, 1.8, 8);
+    // Foreground framing beds around the bench/campfire vista.
+    addBed(4.2, -5.2, 2.0, 9);
+    addBed(12.4, -4.4, 2.0, 9);
+    addBed(13.2, 1.6, 1.8, 8);
+    addBed(2.2, 2.8, 1.9, 8);
+    addBed(9.6, -8.6, 2.0, 9);
+    addBed(0.4, -2.2, 1.8, 8);
+    // Riverbank drifts along the playable inner stretch.
+    for (let z = -40; z <= 56; z += 10) {
+      for (const side of [-1, 1]) {
+        const cx = this.terrain.riverCenterAt(z) + side * (this.terrain.opts.riverHalfWidth + 2.6);
+        addBed(cx, z, 2.2, 5);
+      }
+    }
+    for (const site of bedSites) {
+      for (let i = 0; i < site.n; i++) {
+        const a = extraRng.range(0, Math.PI * 2);
+        const rr = site.r * Math.sqrt(extraRng.next());
+        pushExtraFlower(site.x + Math.cos(a) * rr, site.z + Math.sin(a) * rr);
+      }
+    }
+    for (const p of this.terrain.scatter(extraRng, 260, 3, 57.5, true)) {
+      if (points.length - outerFlowerEnd >= 380) break;
+      if (!extraOk(p.x, p.z, p.y)) continue;
+      points.push(p);
+    }
+
     const instancedFlowers = new THREE.InstancedMesh(flowerGeo, mat, points.length);
     instancedFlowers.name = 'instanced-flowers';
     instancedFlowers.receiveShadow = true;
 
     const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
     for (let i = 0; i < points.length; i++) {
       const p = points[i]!;
-      // Inner flowers keep the main rng draws; outer flowers draw from outerRng.
-      const pr = i < baseFlowerCount ? rng : outerRng;
+      // Inner base flowers keep the main rng draws, outer flowers draw from
+      // outerRng, dense inner extra flowers draw from extraRng.
+      const isExtra = i >= outerFlowerEnd;
+      const pr = i < baseFlowerCount ? rng : isExtra ? extraRng : outerRng;
       dummy.position.set(p.x, p.y, p.z);
       dummy.rotation.y = pr.range(0, Math.PI * 2);
-      const s = 0.7 + pr.next() * 0.35;
+      const s = isExtra ? 0.72 + pr.next() * 0.5 : 0.7 + pr.next() * 0.35;
       dummy.scale.set(s, s, s);
       dummy.updateMatrix();
       instancedFlowers.setMatrixAt(i, dummy.matrix);
+      const h1 = scatterHash(p.x, p.z, 41);
+      const h2 = scatterHash(p.x, p.z, 67);
+      tint.setRGB(0.9 + h1 * 0.18, 0.9 + h2 * 0.16, 0.9 + (1 - h1) * 0.14);
+      instancedFlowers.setColorAt(i, tint);
     }
     instancedFlowers.instanceMatrix.needsUpdate = true;
+    if (instancedFlowers.instanceColor) instancedFlowers.instanceColor.needsUpdate = true;
     this.instancedMeshes.push(instancedFlowers);
     this.group.add(instancedFlowers);
   }
 
   /** Scatter fallen sakura petals on the grass beneath cherry trees */
   private buildSakuraPetalCarpet(rng: Rng, cx: number, cz: number, count: number): void {
-    const petalMat = MAT.leafSakura();
-    const petalGeo = new THREE.CircleGeometry(0.06, 4);
-    petalGeo.rotateX(-Math.PI / 2);
-
+    // Keeps the original three rng draws per petal so every later placement in
+    // build() stays identical; placements are accumulated into one instanced mesh.
     for (let i = 0; i < count; i++) {
       const a = rng.range(0, Math.PI * 2);
       const r = rng.range(0.4, 3.8);
       const px = cx + Math.cos(a) * r;
       const pz = cz + Math.sin(a) * r;
-      const py = this.terrain.heightAt(px, pz) + 0.015;
-      const petal = new THREE.Mesh(petalGeo, petalMat);
-      petal.position.set(px, py, pz);
-      petal.rotation.y = rng.range(0, Math.PI * 2);
-      this.group.add(petal);
+      const yaw = rng.range(0, Math.PI * 2);
+      this.pushPetalSpot(px, pz, yaw, 0.75 + scatterHash(px, pz, 3) * 0.7);
     }
+  }
+
+  /** Record one fallen petal if the ground is dry land (no rng draws). */
+  private pushPetalSpot(px: number, pz: number, yaw: number, scale: number): void {
+    if (!isDryLandAt(this.terrain, px, pz) || inHousePadAt(px, pz, 0.15)) return;
+    this.petalSpots.push({
+      x: px,
+      y: this.terrain.heightAt(px, pz) + 0.015,
+      z: pz,
+      yaw,
+      scale,
+      tint: scatterHash(px, pz, 3),
+      warm: scatterHash(px, pz, 19),
+    });
+  }
+
+  /**
+   * One InstancedMesh of fallen petals: dense drifts under every sakura, extra
+   * scatter along the village lanes and riverbank paths. Own seeded stream.
+   */
+  private finalizeSakuraPetals(): void {
+    const worldSeed = this.terrain.opts.seed;
+    const half = this.terrain.opts.riverHalfWidth;
+    const rng = new Rng(hashSeed(`${worldSeed}|petal-carpet-extra`));
+
+    // Extra drifts beneath every registered sakura canopy.
+    for (const c of this.sakuraCentres) {
+      const n = c.radius > 3.5 ? 10 : 6;
+      for (let i = 0; i < n; i++) {
+        const a = rng.range(0, Math.PI * 2);
+        const rr = c.radius * Math.sqrt(rng.next());
+        this.pushPetalSpot(
+          c.x + Math.cos(a) * rr,
+          c.z + Math.sin(a) * rr,
+          rng.range(0, Math.PI * 2),
+          0.76 + rng.next() * 0.68,
+        );
+      }
+    }
+
+    // Petals blown along the village lanes (centre and verges).
+    const p = new THREE.Vector3();
+    const ahead = new THREE.Vector3();
+    for (const curve of [this.terrain.mainRoad, this.terrain.branchRoad]) {
+      for (let i = 0; i <= 70; i++) {
+        const t = i / 150;
+        curve.getPoint(t, p);
+        curve.getPoint(Math.min(1, t + 0.01), ahead);
+        let dx = ahead.x - p.x;
+        let dz = ahead.z - p.z;
+        const len = Math.hypot(dx, dz) || 1;
+        dx /= len;
+        dz /= len;
+        for (let k = 0; k < 1; k++) {
+          const off = rng.range(-2.8, 2.8);
+          const along = rng.range(-0.8, 0.8);
+          const x = p.x - dz * off + dx * along;
+          const z = p.z + dx * off + dz * along;
+          if (Math.hypot(x, z) > INNER_UNDERSTORY_RADIUS) continue;
+          this.pushPetalSpot(x, z, rng.range(0, Math.PI * 2), 0.72 + rng.next() * 0.6);
+        }
+      }
+    }
+
+    // Wind-blown drifts on the dry shelf along the inner riverbank.
+    for (let z = -40; z <= 52; z += 5.0) {
+      for (const side of [-1, 1]) {
+        if (rng.next() < 0.55) continue;
+        const x = this.terrain.riverCenterAt(z) + side * (half + rng.range(0.7, 4.2));
+        this.pushPetalSpot(x, z + rng.range(-1.2, 1.2), rng.range(0, Math.PI * 2), 0.7 + rng.next() * 0.6);
+      }
+    }
+
+    if (this.petalSpots.length === 0) return;
+    const petalMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.95,
+      metalness: 0,
+      side: THREE.DoubleSide,
+    });
+    this.ownedMaterials.push(petalMat);
+
+    const mesh = new THREE.InstancedMesh(createPetalGeometry(), petalMat, this.petalSpots.length);
+    mesh.name = 'instanced-petals';
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    for (let i = 0; i < this.petalSpots.length; i++) {
+      const s = this.petalSpots[i]!;
+      dummy.position.set(s.x, s.y, s.z);
+      dummy.rotation.set((s.tint - 0.5) * 0.3, s.yaw, (s.warm - 0.5) * 0.3);
+      dummy.scale.set(s.scale, 1, s.scale);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      // Pink → cream blossom variation rides instanceColor.
+      color.setHSL(0.94 + s.warm * 0.045, 0.4 + s.tint * 0.28, 0.8 + s.warm * 0.12);
+      mesh.setColorAt(i, color);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    this.instancedMeshes.push(mesh);
+    this.group.add(mesh);
+  }
+
+  /**
+   * Dense low understory drawn from its own seeded stream so every placement
+   * above (and every trunk collider) stays untouched: instanced ferns, tall
+   * grass clumps, flowering shrubs, mossy rocks, plus extra elephant-ear and
+   * banana accents along riverbanks and house edges.
+   */
+  private buildLushUnderstory(): void {
+    const worldSeed = this.terrain.opts.seed;
+    const rng = new Rng(hashSeed(`${worldSeed}|lush-understory`));
+    const half = this.terrain.opts.riverHalfWidth;
+    const R = INNER_UNDERSTORY_RADIUS;
+    const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+
+    const dry = (x: number, z: number, y: number): boolean =>
+      Math.hypot(x, z) < R &&
+      isDryLandAt(this.terrain, x, z, y) &&
+      !inHousePadAt(x, z, 0.25) &&
+      !this.nearBridgeOrDock(x, z, 4.0) &&
+      this.terrain.slopeAt(x, z) < 0.58;
+
+    const clearOfTrunks = (x: number, z: number, gap: number): boolean => {
+      for (const t of this.trunks) {
+        if (Math.hypot(x - t.x, z - t.z) < gap) return false;
+      }
+      return true;
+    };
+
+    type Spot = { x: number; y: number; z: number; scale: number; yaw: number };
+    const buildInstanced = (
+      name: string,
+      geometry: THREE.BufferGeometry,
+      material: THREE.Material,
+      spots: Spot[],
+      opts: { castShadow?: boolean; tintSalt?: number } = {},
+    ): void => {
+      if (spots.length === 0) {
+        geometry.dispose();
+        return;
+      }
+      const mesh = new THREE.InstancedMesh(geometry, material, spots.length);
+      mesh.name = name;
+      mesh.castShadow = opts.castShadow ?? false;
+      mesh.receiveShadow = true;
+      for (let i = 0; i < spots.length; i++) {
+        const s = spots[i]!;
+        dummy.position.set(s.x, s.y, s.z);
+        dummy.rotation.set(0, s.yaw, 0);
+        dummy.scale.set(s.scale, s.scale, s.scale);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+        if (opts.tintSalt !== undefined) {
+          const h1 = scatterHash(s.x, s.z, opts.tintSalt);
+          const h2 = scatterHash(s.x, s.z, opts.tintSalt + 13);
+          tint.setRGB(0.86 + h1 * 0.24, 0.9 + h2 * 0.18, 0.84 + h1 * 0.16);
+          mesh.setColorAt(i, tint);
+        }
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      this.instancedMeshes.push(mesh);
+      this.group.add(mesh);
+    };
+
+    // --- Ferns: shady riverbanks, house borders, path verges and meadow edges.
+    const fernSpots: Spot[] = [];
+    const fernOk = (x: number, z: number, y: number): boolean =>
+      dry(x, z, y) && this.terrain.roadWeightAt(x, z) > 0.56 && !this.inVistaClearing(x, z, 2.6);
+    const addFern = (x: number, z: number): void => {
+      if (fernSpots.length >= 120) return;
+      const y = this.terrain.heightAt(x, z);
+      if (!fernOk(x, z, y)) return;
+      fernSpots.push({ x, y, z, scale: rng.range(0.72, 1.3), yaw: rng.range(0, Math.PI * 2) });
+    };
+    for (let z = -46; z <= 54; z += 1.5) {
+      for (const side of [-1, 1]) {
+        if (rng.next() < 0.35) continue;
+        addFern(
+          this.terrain.riverCenterAt(z) + side * (half + rng.range(0.7, 6.0)),
+          z + rng.range(-0.5, 0.5),
+        );
+      }
+    }
+    for (const pad of HOUSE_PADS) {
+      for (let k = 0; k < 6; k++) {
+        const a = rng.range(0, Math.PI * 2);
+        addFern(
+          pad.x + Math.cos(a) * (pad.rx + rng.range(0.7, 2.2)),
+          pad.z + Math.sin(a) * (pad.rz + rng.range(0.7, 2.2)),
+        );
+      }
+    }
+    for (const p of this.roadEdgePoints(rng, 150, 1.3, 4.0)) {
+      if (rng.next() < 0.25) continue;
+      if (this.terrain.roadWeightAt(p.x, p.z) <= 0.56) continue;
+      if (!fernOk(p.x, p.z, p.y)) continue;
+      if (fernSpots.length >= 120) break;
+      fernSpots.push({ x: p.x, y: p.y, z: p.z, scale: rng.range(0.72, 1.25), yaw: rng.range(0, Math.PI * 2) });
+    }
+    for (const p of this.terrain.scatter(rng, 260, 4, 57, true)) {
+      if (rng.next() < 0.5) continue;
+      if (!fernOk(p.x, p.z, p.y)) continue;
+      if (fernSpots.length >= 120) break;
+      fernSpots.push({ x: p.x, y: p.y, z: p.z, scale: rng.range(0.7, 1.25), yaw: rng.range(0, Math.PI * 2) });
+    }
+
+    // --- Tall grass clumps: river fringes, verges, house edges, vista frame.
+    const tallSpots: Spot[] = [];
+    const tallOk = (x: number, z: number, y: number): boolean =>
+      dry(x, z, y) && this.terrain.roadWeightAt(x, z) > 0.52 && !this.inVistaClearing(x, z, 2.6);
+    const addTall = (x: number, z: number): void => {
+      if (tallSpots.length >= 160) return;
+      const y = this.terrain.heightAt(x, z);
+      if (!tallOk(x, z, y)) return;
+      tallSpots.push({ x, y, z, scale: rng.range(0.85, 1.38), yaw: rng.range(0, Math.PI * 2) });
+    };
+    for (let z = -48; z <= 56; z += 0.9) {
+      for (const side of [-1, 1]) {
+        if (rng.next() < 0.5) continue;
+        addTall(
+          this.terrain.riverCenterAt(z) + side * (half + rng.range(0.5, 5.8)),
+          z + rng.range(-0.4, 0.4),
+        );
+      }
+    }
+    for (const p of this.roadEdgePoints(rng, 190, 1.0, 5.0)) {
+      if (rng.next() < 0.2) continue;
+      if (this.terrain.roadWeightAt(p.x, p.z) <= 0.52) continue;
+      if (!tallOk(p.x, p.z, p.y)) continue;
+      if (tallSpots.length >= 160) break;
+      tallSpots.push({ x: p.x, y: p.y, z: p.z, scale: rng.range(0.85, 1.35), yaw: rng.range(0, Math.PI * 2) });
+    }
+    for (const pad of HOUSE_PADS) {
+      for (let k = 0; k < 8; k++) {
+        const a = rng.range(0, Math.PI * 2);
+        addTall(
+          pad.x + Math.cos(a) * (pad.rx + rng.range(0.4, 2.0)),
+          pad.z + Math.sin(a) * (pad.rz + rng.range(0.4, 2.0)),
+        );
+      }
+    }
+    // Foreground framing around the bench/campfire vista (just outside clearing).
+    for (let i = 0; i < 80; i++) {
+      const c = rng.chance(0.5) ? { x: 8.5, z: -1 } : { x: 6, z: -2 };
+      const a = rng.range(0, Math.PI * 2);
+      const rr = rng.range(2.9, 9.0);
+      addTall(c.x + Math.cos(a) * rr, c.z + Math.sin(a) * rr);
+    }
+    for (const p of this.terrain.scatter(rng, 160, 5, 57, true)) {
+      if (rng.next() < 0.35) continue;
+      if (!tallOk(p.x, p.z, p.y)) continue;
+      if (tallSpots.length >= 160) break;
+      tallSpots.push({ x: p.x, y: p.y, z: p.z, scale: rng.range(0.82, 1.3), yaw: rng.range(0, Math.PI * 2) });
+    }
+
+    // --- Flowering shrubs: house borders, riverbank, vista frame, meadow.
+    const shrubSpots: Spot[] = [];
+    const shrubOk = (x: number, z: number, y: number): boolean =>
+      dry(x, z, y) &&
+      this.terrain.roadWeightAt(x, z) > 0.58 &&
+      !this.inVistaClearing(x, z, 7.6) &&
+      clearOfTrunks(x, z, 1.7);
+    const addShrub = (x: number, z: number): void => {
+      if (shrubSpots.length >= 45) return;
+      const y = this.terrain.heightAt(x, z);
+      if (!shrubOk(x, z, y)) return;
+      if (shrubSpots.some((s) => Math.hypot(x - s.x, z - s.z) < 1.8)) return;
+      shrubSpots.push({ x, y, z, scale: rng.range(0.78, 1.32), yaw: rng.range(0, Math.PI * 2) });
+    };
+    for (const pad of HOUSE_PADS) {
+      for (let k = 0; k < 8; k++) {
+        const a = rng.range(0, Math.PI * 2);
+        addShrub(
+          pad.x + Math.cos(a) * (pad.rx + rng.range(1.0, 2.6)),
+          pad.z + Math.sin(a) * (pad.rz + rng.range(1.0, 2.6)),
+        );
+      }
+    }
+    for (let z = -44; z <= 56; z += 2.6) {
+      for (const side of [-1, 1]) {
+        if (rng.next() < 0.45) continue;
+        addShrub(
+          this.terrain.riverCenterAt(z) + side * (half + rng.range(1.0, 5.8)),
+          z + rng.range(-0.8, 0.8),
+        );
+      }
+    }
+    // Framing shrubs partway up the vista sightlines (outside the 7.6 m core).
+    for (const c of [{ x: 8.5, z: -1 }, { x: 6, z: -2 }]) {
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2 + rng.range(-0.25, 0.25);
+        const rr = rng.range(8.2, 11.0);
+        addShrub(c.x + Math.cos(a) * rr, c.z + Math.sin(a) * rr);
+      }
+    }
+    for (const p of this.terrain.scatter(rng, 160, 5, 57, true)) {
+      if (rng.next() < 0.6) continue;
+      addShrub(p.x, p.z);
+    }
+
+    // --- Mossy river/path stones.
+    const rockSpots: Spot[] = [];
+    const rockOk = (x: number, z: number, y: number): boolean =>
+      dry(x, z, y) &&
+      this.terrain.roadWeightAt(x, z) > 0.4 &&
+      !this.inVistaClearing(x, z, 3.0) &&
+      clearOfTrunks(x, z, 0.9);
+    const addRock = (x: number, z: number): void => {
+      if (rockSpots.length >= 25) return;
+      const groundY = this.terrain.heightAt(x, z);
+      if (!rockOk(x, z, groundY)) return;
+      if (rockSpots.some((s) => Math.hypot(x - s.x, z - s.z) < 0.9)) return;
+      rockSpots.push({
+        x,
+        y: groundY + 0.02,
+        z,
+        scale: rng.range(0.55, 1.25),
+        yaw: rng.range(0, Math.PI * 2),
+      });
+    };
+    for (let z = -44; z <= 54; z += 3.0) {
+      for (const side of [-1, 1]) {
+        if (rng.next() < 0.5) continue;
+        addRock(
+          this.terrain.riverCenterAt(z) + side * (half + rng.range(0.4, 3.2)),
+          z + rng.range(-1, 1),
+        );
+      }
+    }
+    for (const p of this.roadEdgePoints(rng, 110, 1.5, 3.8)) {
+      if (rng.next() < 0.65) continue;
+      addRock(p.x, p.z);
+    }
+    for (const pad of HOUSE_PADS) {
+      for (let k = 0; k < 3; k++) {
+        const a = rng.range(0, Math.PI * 2);
+        addRock(
+          pad.x + Math.cos(a) * (pad.rx + rng.range(0.8, 2.4)),
+          pad.z + Math.sin(a) * (pad.rz + rng.range(0.8, 2.4)),
+        );
+      }
+    }
+    for (const p of this.terrain.scatter(rng, 80, 5, 56, true)) {
+      if (rng.next() < 0.55) continue;
+      addRock(p.x, p.z);
+    }
+
+    // --- Extra elephant-ear clumps (soft, no collider) along banks & houses.
+    const extraEars: Array<{ x: number; z: number }> = [];
+    const earOk = (x: number, z: number, y: number): boolean => {
+      if (Math.hypot(x, z) >= R) return false;
+      if (!isDryLandAt(this.terrain, x, z, y)) return false;
+      if (inHousePadAt(x, z, 0.5)) return false;
+      if (this.terrain.roadWeightAt(x, z) <= 0.45) return false;
+      if (this.nearBridgeOrDock(x, z, 4.2)) return false;
+      if (this.inVistaClearing(x, z, 7.8)) return false;
+      if (this.terrain.slopeAt(x, z) >= 0.58) return false;
+      if (extraEars.some((e) => Math.hypot(x - e.x, z - e.z) < 1.5)) return false;
+      if (!clearOfTrunks(x, z, 1.2)) return false;
+      return true;
+    };
+    const addEar = (x: number, z: number): boolean => {
+      if (extraEars.length >= 46) return false;
+      const y = this.terrain.heightAt(x, z);
+      if (!earOk(x, z, y)) return false;
+      const clump = createPlant('elephantEar', { seed: rng.int(1, 1_000_000_000) });
+      clump.position.set(x, y, z);
+      clump.rotation.y = rng.range(0, Math.PI * 2);
+      clump.scale.setScalar(rng.range(0.82, 1.22));
+      this.group.add(clump);
+      extraEars.push({ x, z });
+      return true;
+    };
+    for (let z = -46; z <= 58; z += 1.6) {
+      for (const side of [-1, 1]) {
+        if (extraEars.length >= 46) break;
+        if (rng.next() < 0.42) continue;
+        const d = half + rng.range(0.7, 4.8);
+        addEar(this.terrain.riverCenterAt(z) + side * d, z + rng.range(-0.6, 0.6));
+      }
+    }
+    for (const pad of HOUSE_PADS) {
+      for (let k = 0; k < 4; k++) {
+        if (extraEars.length >= 46) break;
+        const a = rng.range(0, Math.PI * 2);
+        addEar(
+          pad.x + Math.cos(a) * (pad.rx + rng.range(0.8, 2.3)),
+          pad.z + Math.sin(a) * (pad.rz + rng.range(0.8, 2.3)),
+        );
+      }
+    }
+    for (const p of this.terrain.scatter(rng, 120, 6, 56, true)) {
+      if (extraEars.length >= 46) break;
+      if (rng.next() < 0.55) continue;
+      addEar(p.x, p.z);
+    }
+
+    // --- Extra banana accents near house edges / moist riverbank gardens.
+    // Soft decorative accents: no trunk collider is registered (placement above
+    // is frozen by the interleave/outer tests), and they stay off lanes/pads.
+    const extraBananas: Array<{ x: number; z: number }> = [];
+    const bananaOk = (x: number, z: number, y: number): boolean =>
+      Math.hypot(x, z) < R &&
+      isDryLandAt(this.terrain, x, z, y) &&
+      !inHousePadAt(x, z, 0.7) &&
+      this.terrain.roadWeightAt(x, z) > 0.66 &&
+      !this.nearBridgeOrDock(x, z, 4.5) &&
+      !this.inVistaClearing(x, z, 8.5) &&
+      this.terrain.slopeAt(x, z) < 0.55 &&
+      clearOfTrunks(x, z, 1.8) &&
+      !extraEars.some((e) => Math.hypot(x - e.x, z - e.z) < 1.2) &&
+      !extraBananas.some((b) => Math.hypot(x - b.x, z - b.z) < 2.2);
+    const addBanana = (x: number, z: number): boolean => {
+      if (extraBananas.length >= 9) return false;
+      const y = this.terrain.heightAt(x, z);
+      if (!bananaOk(x, z, y)) return false;
+      const h = rng.range(2.5, 3.8);
+      const plant = createPlant('banana', { seed: rng.int(1, 1_000_000_000), height: h });
+      plant.position.set(x, y, z);
+      plant.rotation.y = rng.range(0, Math.PI * 2);
+      plant.scale.setScalar(rng.range(0.85, 1.1));
+      this.group.add(plant);
+      extraBananas.push({ x, z });
+      return true;
+    };
+    for (const pad of HOUSE_PADS) {
+      for (let k = 0; k < 4; k++) {
+        if (extraBananas.length >= 9) break;
+        const a = rng.range(0, Math.PI * 2);
+        addBanana(
+          pad.x + Math.cos(a) * (pad.rx + rng.range(1.0, 2.6)),
+          pad.z + Math.sin(a) * (pad.rz + rng.range(1.0, 2.6)),
+        );
+      }
+    }
+    for (let z = -42; z <= 54; z += 4.5) {
+      for (const side of [-1, 1]) {
+        if (extraBananas.length >= 9) break;
+        if (rng.next() < 0.55) continue;
+        const d = half + rng.range(1.0, 4.2);
+        addBanana(this.terrain.riverCenterAt(z) + side * d, z + rng.range(-1.2, 1.2));
+      }
+    }
+
+    buildInstanced('instanced-ferns', createFernClumpGeometry(worldSeed + 11), this.grassSwayMaterial!, fernSpots, {
+      tintSalt: 71,
+    });
+    buildInstanced(
+      'instanced-tall-grass',
+      createTallGrassClumpGeometry(worldSeed + 23),
+      this.grassSwayMaterial!,
+      tallSpots,
+      { tintSalt: 83 },
+    );
+    buildInstanced(
+      'instanced-flowering-shrubs',
+      createFloweringShrubGeometry(worldSeed + 37),
+      vertexColorMaterial(),
+      shrubSpots,
+      { tintSalt: 97 },
+    );
+    buildInstanced(
+      'instanced-mossy-rocks',
+      createMossyRockGeometry(worldSeed + 53),
+      vertexColorMaterial(),
+      rockSpots,
+      { tintSalt: 109, castShadow: true },
+    );
   }
 
   /** §9: sprinkle a few shipped GLB props near banks, road edges and foundations. */
@@ -1869,6 +2648,11 @@ export class VegetationSystem {
   /** True when (x,z) falls inside one of the authored house pads. */
   private inHousePad(x: number, z: number): boolean {
     return inHousePadAt(x, z, 0.6);
+  }
+
+  /** True within `radius` of the bench or campfire clearing centre. */
+  private inVistaClearing(x: number, z: number, radius: number): boolean {
+    return Math.hypot(x - 8.5, z + 1) < radius || Math.hypot(x - 6, z + 2) < radius;
   }
 
   /** True inside the carved main river or the village creek channel. */

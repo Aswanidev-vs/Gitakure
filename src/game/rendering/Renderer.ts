@@ -37,6 +37,10 @@ export class Renderer {
     // Explicit sRGB output keeps the warm golden-hour palette from shifting (§1.2).
     this.instance.outputColorSpace = THREE.SRGBColorSpace;
     this.instance.shadowMap.enabled = settings.shadows;
+    // In current Three (r186+) PCFShadowMap is the soft PCF path: it reads
+    // shadow.radius for edge blur, while PCFSoftShadowMap is deprecated and
+    // silently falls back to PCFShadowMap. Keep PCFShadowMap + radius 3 (set in
+    // Lighting.ts) so golden-hour shadows stay long, soft and artifact-free.
     this.instance.shadowMap.type = THREE.PCFShadowMap;
     // The sun shadow camera is re-fitted to the player, so an unconditional
     // re-render would redo the whole depth pass every frame. Lighting requests
@@ -130,6 +134,8 @@ export class Renderer {
     this.settings = settings;
     this.maxPixelCount = settings.maxPixelCount;
     this.instance.shadowMap.enabled = settings.shadows;
+    // autoUpdate is off, so re-enabling shadows must request a fresh depth pass.
+    if (settings.shadows) this.instance.shadowMap.needsUpdate = true;
     this.applyPixelCap();
   }
 

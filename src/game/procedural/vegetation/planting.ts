@@ -75,6 +75,10 @@ export interface PlantRequest {
   x?: number;
   z?: number;
   height?: number;
+  /** Hero canopy segment override (sakura/momiji only); undefined = background detail. */
+  detailSegments?: number;
+  /** Hero leaf-puff card count (sakura/momiji only); undefined = none. */
+  leafClusters?: number;
 }
 
 /** Build the generator for a species. One call, one plant, seeded off its slot. */
@@ -90,9 +94,9 @@ export function createPlant(species: PlantSpecies, p: PlantRequest = {}): THREE.
     case 'elephantEar':
       return createElephantEar({ seed });
     case 'sakura':
-      return createSakura({ height: p.height ?? 5.5, seed });
+      return createSakura({ height: p.height ?? 5.5, seed, detailSegments: p.detailSegments, leafClusters: p.leafClusters });
     case 'momiji':
-      return createMaple({ height: p.height ?? 4.5, seed });
+      return createMaple({ height: p.height ?? 4.5, seed, detailSegments: p.detailSegments, leafClusters: p.leafClusters });
     case 'bamboo':
       return createBamboo({ stalkHeight: p.height ?? 9, seed });
   }

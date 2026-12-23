@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { clamp, damp } from '@/utils/math';
 import type { CameraMode } from '@/types';
 
-// Dual-mode camera: first-person (eye-level) and third-person (elevated
-// follow, fixed orientation, slight downward angle). Smooth damping,
+// Dual-mode camera: first-person (eye-level) and third-person (over-the-
+// shoulder follow, fixed orientation, gentle downward pitch). Smooth damping,
 // adjustable follow distance. Toggleable at runtime via `setMode`.
 
 export interface CameraControllerOptions {
@@ -34,6 +34,27 @@ const ORBIT_SENSITIVITY = 0.005;
 // Vertical orbit clamp (radians added to the base elevation).
 const PITCH_MIN = -1.35;
 const PITCH_MAX = 1.35;
+// Follow-distance clamp shared by settings and wheel zoom.
+const MIN_FOLLOW_DISTANCE = 3.0;
+const MAX_FOLLOW_DISTANCE = 12.0;
+
+/**
+ * Resting downward pitch of the third-person view (11°): low enough that the
+ * lane, houses and horizon sit in the upper half of the frame, steep enough to
+ * keep the path underfoot readable. The camera rides `focus + lift` above the
+ * player, where lift = distance * tan(pitch).
+ */
+const THIRD_PERSON_PITCH = (11 * Math.PI) / 180;
+const THIRD_PERSON_PITCH_TAN = Math.tan(THIRD_PERSON_PITCH);
+
+/** Camera lift above the focus point for a given follow distance. */
+export function thirdPersonLift(followDistance: number): number {
+  return followDistance * THIRD_PERSON_PITCH_TAN;
+}
+
+// Menu vista offsets relative to the bench anchor.
+const MENU_CAM_OFFSET = new THREE.Vector3(0.6, 2.35, 6.4);
+const MENU_LOOK_OFFSET = new THREE.Vector3(-0.6, 0.6, -13.5);
 
 export class CameraController {
   readonly camera: THREE.PerspectiveCamera;
@@ -47,10 +68,15 @@ export class CameraController {
 
   private currentPos = new THREE.Vector3(0, 5, 10);
   private currentTarget = new THREE.Vector3(0, 1, 0);
-  private desiredPos = new THREE.Vector3();
-  private desiredTarget = new THREE.Vector3();
   private raycaster = new THREE.Raycaster();
   private readonly groundHeight: ((x: number, z: number) => number) | null;
+  // Reused scratch vectors so update() allocates nothing per frame.
+  private readonly scratchFocus = new THREE.Vector3();
+  private readonly scratchLookFocus = new THREE.Vector3();
+  private readonly scratchIdealPos = new THREE.Vector3();
+  private readonly scratchOffset = new THREE.Vector3();
+  private readonly scratchDir = new THREE.Vector3();
+  private readonly scratchAhead = new THREE.Vector3();
   /** Remaining seconds of eased mode transition. */
   private modeBlend = 0;
   private occlusionFrame = 0;
@@ -62,7 +88,7 @@ export class CameraController {
 
   constructor(aspect: number, opts: CameraControllerOptions) {
     this.mode = opts.mode;
-    this.followDistance = opts.followDistance;
+    this.followDistance = clamp(opts.followDistance, MIN_FOLLOW_DISTANCE, MAX_FOLLOW_DISTANCE);
     this.focusHeight = opts.focusHeight ?? 1.3;
     this.groundHeight = opts.groundHeight ?? null;
     this.baseFov = clamp(opts.fov, 45, 50);
@@ -91,7 +117,7 @@ export class CameraController {
   }
 
   setFollowDistance(d: number): void {
-    this.followDistance = clamp(d, 2.4, 14);
+    this.followDistance = clamp(d, MIN_FOLLOW_DISTANCE, MAX_FOLLOW_DISTANCE);
   }
 
   setFov(fov: number): void {
@@ -133,18 +159,21 @@ export class CameraController {
 
   /** Mouse wheel (deltaY): zoom the follow distance in/out. */
   zoom(deltaY: number): void {
-    this.followDistance = clamp(this.followDistance + deltaY * 0.01, 2.4, 14);
+    this.followDistance = clamp(
+      this.followDistance + deltaY * 0.01,
+      MIN_FOLLOW_DISTANCE,
+      MAX_FOLLOW_DISTANCE,
+    );
   }
 
   /** Third-person camera offset from the focus for the current yaw/zoom. */
-  private thirdPersonOffset(): THREE.Vector3 {
+  private thirdPersonOffset(out: THREE.Vector3): THREE.Vector3 {
     const behind = this.followDistance;
-    // Lower, closer to a human shoulder height than a top-down tactical view.
-    const height = this.followDistance * 0.18 + 0.9;
+    const height = thirdPersonLift(behind);
     const dist = Math.hypot(behind, height);
     const pitch = Math.atan2(height, behind) + this.pitchOffset;
     const cp = Math.cos(pitch);
-    return new THREE.Vector3(
+    return out.set(
       Math.sin(this.yaw) * cp * dist,
       Math.sin(pitch) * dist,
       Math.cos(this.yaw) * cp * dist,
@@ -161,7 +190,7 @@ export class CameraController {
     dt: number,
     colliders?: THREE.Object3D[],
   ): void {
-    const focus = this.desiredTarget.set(target.x, target.y + this.focusHeight, target.z);
+    const focus = this.scratchFocus.set(target.x, target.y + this.focusHeight, target.z);
 
     if (this.mode === 'menu') {
       // Cinematic menu vista: close behind the seated character, with the
@@ -170,23 +199,19 @@ export class CameraController {
       const breatheX = Math.sin(time) * 0.18;
       const breatheY = Math.cos(time * 0.7) * 0.08;
 
-      const menuCamPos = new THREE.Vector3(
-        target.x + 0.6 + breatheX,
-        target.y + 2.35 + breatheY,
-        target.z + 6.4,
-      );
-      const menuLookTarget = new THREE.Vector3(
-        target.x - 0.6,
-        target.y + 0.6,
-        target.z - 13.5,
-      );
+      const camX = target.x + MENU_CAM_OFFSET.x + breatheX;
+      const camY = target.y + MENU_CAM_OFFSET.y + breatheY;
+      const camZ = target.z + MENU_CAM_OFFSET.z;
+      const lookX = target.x + MENU_LOOK_OFFSET.x;
+      const lookY = target.y + MENU_LOOK_OFFSET.y;
+      const lookZ = target.z + MENU_LOOK_OFFSET.z;
 
-      this.currentPos.x = damp(this.currentPos.x, menuCamPos.x, 4, dt);
-      this.currentPos.y = damp(this.currentPos.y, menuCamPos.y, 4, dt);
-      this.currentPos.z = damp(this.currentPos.z, menuCamPos.z, 4, dt);
-      this.currentTarget.x = damp(this.currentTarget.x, menuLookTarget.x, 4, dt);
-      this.currentTarget.y = damp(this.currentTarget.y, menuLookTarget.y, 4, dt);
-      this.currentTarget.z = damp(this.currentTarget.z, menuLookTarget.z, 4, dt);
+      this.currentPos.x = damp(this.currentPos.x, camX, 4, dt);
+      this.currentPos.y = damp(this.currentPos.y, camY, 4, dt);
+      this.currentPos.z = damp(this.currentPos.z, camZ, 4, dt);
+      this.currentTarget.x = damp(this.currentTarget.x, lookX, 4, dt);
+      this.currentTarget.y = damp(this.currentTarget.y, lookY, 4, dt);
+      this.currentTarget.z = damp(this.currentTarget.z, lookZ, 4, dt);
 
       this.camera.position.copy(this.currentPos);
       this.camera.lookAt(this.currentTarget);
@@ -194,7 +219,7 @@ export class CameraController {
     }
 
     if (this.mode === 'firstPerson') {
-      const eye = this.desiredPos.set(
+      const eye = this.scratchIdealPos.set(
         target.x,
         target.y + this.focusHeight + 0.4,
         target.z,
@@ -202,7 +227,7 @@ export class CameraController {
       // Full spherical pitch + yaw look direction so first-person looks skyward or groundward.
       const lookPitch = clamp(-this.pitchOffset, PITCH_MIN, PITCH_MAX);
       const cp = Math.cos(lookPitch);
-      const ahead = new THREE.Vector3(
+      const ahead = this.scratchAhead.set(
         target.x - Math.sin(this.yaw) * cp * 4,
         target.y + this.focusHeight + Math.sin(lookPitch) * 4,
         target.z - Math.cos(this.yaw) * cp * 4,
@@ -216,16 +241,16 @@ export class CameraController {
       this.currentTarget.z = damp(this.currentTarget.z, ahead.z, rate, dt);
       this.clampToGround(this.currentPos);
     } else {
-      // Third-person: elevated follow the player can orbit (drag) and zoom
-      // (wheel). When pitching upward (pitch < 0), clamp camera above ground
-      // and lift focus skyward so treetops, roofs, and sky frame cleanly.
-      const basePitch = Math.atan2(this.followDistance * 0.18 + 0.9, this.followDistance);
+      // Third-person: low over-the-shoulder follow the player can orbit (drag)
+      // and zoom (wheel). When pitching upward (pitch < 0), clamp camera above
+      // ground and lift focus skyward so treetops, roofs, and sky frame cleanly.
+      const basePitch = Math.atan2(thirdPersonLift(this.followDistance), this.followDistance);
       const effectivePitch = basePitch + this.pitchOffset;
       const skyTilt = Math.max(0, -effectivePitch);
-      const lookFocus = focus.clone();
+      const lookFocus = this.scratchLookFocus.copy(focus);
       lookFocus.y += skyTilt * 3.8;
 
-      const idealPos = new THREE.Vector3().copy(focus).add(this.thirdPersonOffset());
+      const idealPos = this.scratchIdealPos.copy(focus).add(this.thirdPersonOffset(this.scratchOffset));
       idealPos.y = Math.max(idealPos.y, target.y + 0.35);
 
       // Camera collision: pull in if something blocks the view. Raycasting the
@@ -233,7 +258,7 @@ export class CameraController {
       // update and the last clear distance is reused in between.
       if (colliders && colliders.length > 0) {
         if (this.occlusionFrame === 0) {
-          const dir = new THREE.Vector3().subVectors(idealPos, focus);
+          const dir = this.scratchDir.subVectors(idealPos, focus);
           const dist = dir.length();
           dir.normalize();
           this.raycaster.set(focus, dir);
@@ -243,7 +268,7 @@ export class CameraController {
         }
         this.occlusionFrame = (this.occlusionFrame + 1) % OCCLUSION_INTERVAL;
         if (Number.isFinite(this.occlusionDistance)) {
-          const dir = new THREE.Vector3().subVectors(idealPos, focus).normalize();
+          const dir = this.scratchDir.subVectors(idealPos, focus).normalize();
           idealPos.copy(focus).addScaledVector(dir, this.occlusionDistance);
         }
       }
@@ -278,10 +303,18 @@ export class CameraController {
 
   /** Snap immediately (no damping) — used on first frame / teleport. */
   snap(target: THREE.Vector3): void {
-    const focus = this.desiredTarget.set(target.x, target.y + this.focusHeight, target.z);
+    const focus = this.scratchFocus.set(target.x, target.y + this.focusHeight, target.z);
     if (this.mode === 'menu') {
-      this.currentPos.set(target.x + 0.6, target.y + 2.35, target.z + 6.4);
-      this.currentTarget.set(target.x - 0.6, target.y + 0.6, target.z - 13.5);
+      this.currentPos.set(
+        target.x + MENU_CAM_OFFSET.x,
+        target.y + MENU_CAM_OFFSET.y,
+        target.z + MENU_CAM_OFFSET.z,
+      );
+      this.currentTarget.set(
+        target.x + MENU_LOOK_OFFSET.x,
+        target.y + MENU_LOOK_OFFSET.y,
+        target.z + MENU_LOOK_OFFSET.z,
+      );
     } else if (this.mode === 'firstPerson') {
       const lookPitch = clamp(-this.pitchOffset, PITCH_MIN, PITCH_MAX);
       const cp = Math.cos(lookPitch);
@@ -292,9 +325,9 @@ export class CameraController {
         target.z - Math.cos(this.yaw) * cp * 4,
       );
     } else {
-      const basePitch = Math.atan2(this.followDistance * 0.18 + 0.9, this.followDistance);
+      const basePitch = Math.atan2(thirdPersonLift(this.followDistance), this.followDistance);
       const skyTilt = Math.max(0, -(basePitch + this.pitchOffset));
-      const off = this.thirdPersonOffset();
+      const off = this.thirdPersonOffset(this.scratchOffset);
       this.currentPos.set(focus.x + off.x, Math.max(focus.y + off.y, target.y + 0.35), focus.z + off.z);
       this.currentTarget.set(focus.x, focus.y + skyTilt * 3.8, focus.z);
     }

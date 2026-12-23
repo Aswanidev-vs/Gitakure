@@ -22,12 +22,26 @@ const FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vWorldPos;
 
   void main() {
-    float h = normalize(vWorldPos).y;
-    vec3 sky = mix(uHorizonColor, uTopColor, pow(max(h, 0.0), 0.55));
+    vec3 dir = normalize(vWorldPos);
+    float h = max(dir.y, 0.0);
+    // Painterly three-stop gradient: a luminous horizon haze band, peach/gold
+    // low sky, melting into soft periwinkle/teal-blue overhead.
+    vec3 sky = mix(uHorizonColor, uTopColor, pow(h, 0.5));
+    float haze = exp(-h * 11.0);
+    sky = mix(sky, uHorizonColor * 1.06 + vec3(0.035, 0.02, 0.0), haze * 0.42);
 
-    float sunDot = max(dot(normalize(vWorldPos), uSunDir), 0.0);
-    // Tight disc plus a soft Mie halo (§8.1).
-    sky += uSunColor * (smoothstep(0.9985, 0.9995, sunDot) * 2.0 + pow(sunDot, 24.0) * 0.45);
+    float sunDot = max(dot(dir, uSunDir), 0.0);
+    // Wide Mie wash along the horizon, a soft golden halo and a tight disc.
+    float lowHaze = 1.0 - smoothstep(0.0, 0.42, h);
+    sky += uSunColor * pow(sunDot, 5.0) * lowHaze * 0.2;
+    sky += uSunColor * pow(sunDot, 18.0) * 0.36;
+    sky += uSunColor * pow(sunDot, 96.0) * 0.5;
+    sky += uSunColor * smoothstep(0.9985, 0.9995, sunDot) * 2.4;
+
+    // Screen-space hash dither: breaks the visible banding of the smooth
+    // pink/gold gradient after tonemapping without changing any colour.
+    float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    sky += (dither - 0.5) * 0.007;
 
     gl_FragColor = vec4(sky, 1.0);
     #include <tonemapping_fragment>
@@ -35,8 +49,9 @@ const FRAGMENT_SHADER = /* glsl */ `
   }
 `
 
-// Golden-hour fog stays warm misty beige instead of following the sky tint (§1.3).
-const FOG_DAY = new THREE.Color(0xd8c7b8)
+// Warm golden mist the horizon fog blends toward in daylight. At dusk this
+// reads as peach-gold haze; at night the blend is small so it stays indigo.
+const FOG_DAY = new THREE.Color(0xffd2a2)
 
 /** Soft radial fuzz so the sun reads as glowing light, not a flat sticker. */
 function createSunTexture(): THREE.CanvasTexture {
@@ -45,10 +60,11 @@ function createSunTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!
   const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62)
   grad.addColorStop(0, 'rgba(255,250,236,1)')
-  grad.addColorStop(0.14, 'rgba(255,232,186,0.95)')
-  grad.addColorStop(0.34, 'rgba(255,200,132,0.46)')
-  grad.addColorStop(0.68, 'rgba(255,176,104,0.12)')
-  grad.addColorStop(1, 'rgba(255,168,96,0)')
+  grad.addColorStop(0.12, 'rgba(255,236,194,0.96)')
+  grad.addColorStop(0.3, 'rgba(255,204,136,0.52)')
+  grad.addColorStop(0.56, 'rgba(255,178,108,0.2)')
+  grad.addColorStop(0.8, 'rgba(255,164,98,0.05)')
+  grad.addColorStop(1, 'rgba(255,160,92,0)')
   ctx.fillStyle = grad
   ctx.fillRect(0, 0, 128, 128)
   const tex = new THREE.CanvasTexture(canvas)
@@ -147,12 +163,12 @@ export class SkySystem {
     // writes stay off so they never mask each other.
     const sunTex = createSunTexture()
     this.sunHalo = new THREE.Mesh(
-      new THREE.PlaneGeometry(46, 46),
+      new THREE.PlaneGeometry(74, 74),
       new THREE.MeshBasicMaterial({
         map: sunTex,
         color: 0xffa860,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.32,
         blending: THREE.AdditiveBlending,
         depthTest: true,
         depthWrite: false,
@@ -223,7 +239,7 @@ export class SkySystem {
     this.sunDir.copy(at.sunDir)
     ;(this.sunDisc.material as THREE.MeshBasicMaterial).color.copy(this.sun)
     ;(this.sunHalo.material as THREE.MeshBasicMaterial).color.copy(this.sun)
-    ;(this.sunHalo.material as THREE.MeshBasicMaterial).opacity = 0.22 * this.sunStrength
+    ;(this.sunHalo.material as THREE.MeshBasicMaterial).opacity = 0.32 * this.sunStrength
     this.sunDisc.visible = this.sunHalo.visible = this.sunStrength > 0.1
 
     // Moon opposite the sun, lifted clear of the horizon at the extremes.
@@ -238,9 +254,12 @@ export class SkySystem {
     const starMaterial = this.stars.material as THREE.PointsMaterial
     starMaterial.opacity = Math.max(0, 1 - this.sunStrength * 1.35) * 0.9
     this.stars.visible = starMaterial.opacity > 0.02
-    // Fog takes its tint from the horizon it is hiding, warmed toward the day
-    // mist so the far hills always sit inside the sky rather than in front of it.
-    if (this.fog) this.fog.color.copy(this.horizon).lerp(FOG_DAY, 0.18 + 0.35 * this.sunStrength)
+    // Fog takes its tint from the horizon it is hiding, warmed toward golden
+    // mist in daylight so the far hills always sit inside the sky rather than
+    // in front of it — and never collapse to flat grey.
+    if (this.fog) {
+      this.fog.color.copy(this.horizon).lerp(FOG_DAY, 0.08 + 0.34 * this.sunStrength)
+    }
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.horizon)
   }
 

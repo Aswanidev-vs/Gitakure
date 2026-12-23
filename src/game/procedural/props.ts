@@ -122,12 +122,16 @@ export function createBush(p: Partial<BushParams> = {}): THREE.Group {
 
 export interface StoneLanternParams {
   withLight?: boolean;
+  /** 'hero' adds close-range masonry bands, chamber mullions and a brass
+   *  collar inside the same 1.66 m envelope. Default 'standard'. */
+  detail?: 'standard' | 'hero';
 }
 
 export function createStoneLantern(p: StoneLanternParams = {}): THREE.Group {
   const g = new THREE.Group();
   g.name = 'stone-lantern';
   const stoneMat = MAT.stone();
+  const hero = p.detail === 'hero';
 
   const parts: Part[] = [];
   const at = (
@@ -146,18 +150,39 @@ export function createStoneLantern(p: StoneLanternParams = {}): THREE.Group {
 
   // Post / column
   at(box(0.24, 0.6, 0.24), stoneMat, 0, 0.27, 0);
+  if (hero) {
+    // Carved neck ring and mid-post collar (masonry articulation).
+    at(new THREE.CylinderGeometry(0.27, 0.3, 0.05, 12), MAT.stoneDark(), 0, 0.27, 0);
+    at(new THREE.CylinderGeometry(0.28, 0.3, 0.045, 12), MAT.stoneDark(), 0, 0.825, 0);
+  }
 
   // Platform (chudai)
   at(box(0.55, 0.1, 0.55), stoneMat, 0, 0.87, 0);
 
   // Light chamber (hibukuro) - warm amber paper core (spec §4.1/§5.3).
   at(box(0.34, 0.32, 0.34), MAT.shojiGlow(), 0, 0.97, 0);
+  if (hero) {
+    // Corner mullions and head rails framing the glowing chamber.
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        at(box(0.026, 0.34, 0.026), MAT.stoneDark(), sx * 0.165, 0.96, sz * 0.165);
+      }
+    }
+    for (const sz of [-1, 1]) {
+      at(box(0.36, 0.026, 0.026), MAT.stoneDark(), 0, 1.28, sz * 0.165);
+    }
+  }
 
   // Roof (kasa) - 4-sided flared pagoda roof
   at(new THREE.ConeGeometry(0.52, 0.25, 4), stoneMat, 0, 1.41, 0, [0, Math.PI / 4, 0]);
+  if (hero) {
+    // Eave drip band under the roof and a brass collar below the finial.
+    at(box(0.62, 0.03, 0.62), MAT.stoneDark(), 0, 1.29, 0);
+    at(new THREE.TorusGeometry(0.085, 0.02, 6, 12), MAT.brassWorn(), 0, 1.515, 0, [Math.PI / 2, 0, 0]);
+  }
 
   // Finial (hoju)
-  at(new THREE.SphereGeometry(0.08, 6, 6), stoneMat, 0, 1.58, 0);
+  at(new THREE.SphereGeometry(0.08, hero ? 12 : 6, hero ? 10 : 6), hero ? MAT.brassWorn() : stoneMat, 0, 1.58, 0);
 
   if (p.withLight !== false) {
     const light = new THREE.PointLight(0xff8822, 4.5, 7, 2);
@@ -486,5 +511,355 @@ export function createThresholdCluster(p: ThresholdClusterParams = {}): THREE.Gr
   coil.position.set(Math.cos(start + 4.3) * far * 0.72, 0, Math.sin(start + 4.3) * far * 0.72);
 
   g.add(kalash, lamp, coil);
+  return g;
+}
+
+// ---------------------------------------------------------------------------
+// Dense village dressing props (low-poly, shared materials, merged per material).
+// ---------------------------------------------------------------------------
+
+export interface StoneWallSegmentParams {
+  length?: number;
+  height?: number;
+  seed?: number;
+}
+
+export function createStoneWallSegment(p: Partial<StoneWallSegmentParams> = {}): THREE.Group {
+  const params: StoneWallSegmentParams = { length: 2.4, height: 0.45, seed: 1, ...p };
+  const rng = new Rng(params.seed ?? 1);
+  const length = Math.max(0.6, params.length ?? 2.4);
+  const height = Math.max(0.2, params.height ?? 0.45);
+  const parts: Part[] = [];
+  const at = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) =>
+    parts.push({ geometry, material, position: [x, y, z] });
+  const courses = Math.max(1, Math.round(height / 0.18));
+  for (let c = 0; c < courses; c++) {
+    const y = c * 0.18;
+    const inset = c % 2 === 0 ? 0 : 0.06;
+    const mat = c % 2 === 0 ? MAT.stone() : MAT.stoneDark();
+    at(box(length - inset, 0.16, 0.34, { chamfer: 0.02 }), mat, 0, y, 0);
+    // Irregular cap stones along the top course.
+    if (c === courses - 1) {
+      for (let i = 0; i < Math.max(2, Math.round(length / 0.6)); i++) {
+        const sx = -length / 2 + (i + 0.5) * (length / Math.max(2, Math.round(length / 0.6)));
+        at(box(0.42 + rng.range(-0.08, 0.08), 0.12, 0.3, { chamfer: 0.02 }), rng.chance(0.5) ? MAT.stone() : MAT.stoneDark(), sx, y + 0.16, rng.range(-0.03, 0.03));
+      }
+    }
+  }
+  const g = buildMerged(parts, 'stone-retaining-wall');
+  g.add(contactPatchMesh(footprintPatchRadius(length, 0.4, 1.02)));
+  return g;
+}
+
+export interface WoodenFenceSegmentParams {
+  length?: number;
+  height?: number;
+}
+
+export function createWoodenFenceSegment(p: Partial<WoodenFenceSegmentParams> = {}): THREE.Group {
+  const length = Math.max(0.8, p.length ?? 2.4);
+  const height = Math.max(0.6, p.height ?? 0.85);
+  const parts: Part[] = [];
+  const at = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) =>
+    parts.push({ geometry, material, position: [x, y, z] });
+  at(box(length, 0.07, 0.06, { chamfer: 0.015 }), MAT.woodDark(), 0, height - 0.12, 0);
+  at(box(length, 0.07, 0.06, { chamfer: 0.015 }), MAT.woodDark(), 0, height * 0.45, 0);
+  const posts = Math.max(2, Math.round(length / 1.3));
+  for (let i = 0; i <= posts; i++) {
+    at(box(0.09, height, 0.09, { chamfer: 0.015 }), MAT.woodDark(), -length / 2 + (i / posts) * length, 0, 0);
+  }
+  const g = buildMerged(parts, 'wooden-fence');
+  return g;
+}
+
+export interface WoodenGateParams {
+  width?: number;
+  height?: number;
+  seed?: number;
+}
+
+export function createWoodenGate(p: Partial<WoodenGateParams> = {}): THREE.Group {
+  const width = Math.max(1.2, p.width ?? 1.6);
+  const height = Math.max(1.4, p.height ?? 1.9);
+  const rng = new Rng(p.seed ?? 1);
+  const parts: Part[] = [];
+  const at = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, rotation?: readonly [number, number, number]) =>
+    parts.push({ geometry, material, position: [x, y, z], rotation });
+  for (const sx of [-1, 1]) {
+    at(box(0.14, height, 0.14, { chamfer: 0.02 }), MAT.woodDark(), sx * (width / 2 + 0.05), 0, 0);
+  }
+  at(box(width + 0.35, 0.14, 0.16, { chamfer: 0.02 }), MAT.woodDark(), 0, height - 0.05, 0);
+  // Gate leaf.
+  at(box(width * 0.92, height * 0.78, 0.06, { chamfer: 0.015 }), MAT.woodPlank(), rng.range(-0.05, 0.05), 0.05, 0);
+  at(box(width * 0.92, 0.06, 0.08, { chamfer: 0.01 }), MAT.woodDark(), 0, height * 0.45, 0.04);
+  at(box(0.06, height * 0.78, 0.08, { chamfer: 0.01 }), MAT.woodDark(), -width * 0.3, 0.05, 0.04);
+  const g = buildMerged(parts, 'wooden-gate');
+  return g;
+}
+
+export interface SteppingStonesParams {
+  count?: number;
+  span?: number;
+  seed?: number;
+}
+
+export function createSteppingStones(p: Partial<SteppingStonesParams> = {}): THREE.Group {
+  const count = Math.max(3, Math.round(p.count ?? 5));
+  const span = Math.max(1, p.span ?? 2.8);
+  const rng = new Rng(p.seed ?? 1);
+  const parts: Part[] = [];
+  for (let i = 0; i < count; i++) {
+    const t = count === 1 ? 0.5 : i / (count - 1);
+    const x = (t - 0.5) * span + rng.range(-0.08, 0.08);
+    const z = rng.range(-0.18, 0.18);
+    const mat = rng.chance(0.4) ? MAT.stoneDark() : MAT.stone();
+    const w = 0.34 + rng.range(-0.06, 0.08);
+    const d = 0.28 + rng.range(-0.05, 0.07);
+    parts.push({ geometry: box(w, 0.08, d, { chamfer: 0.02 }), material: mat, position: [x, 0, z], rotation: [0, rng.range(-0.4, 0.4), 0] });
+  }
+  const g = buildMerged(parts, 'stepping-stones');
+  return g;
+}
+
+export interface FlowerPlanterParams {
+  seed?: number;
+}
+
+export function createFlowerPlanter(p: FlowerPlanterParams = {}): THREE.Group {
+  const rng = new Rng(p.seed ?? 1);
+  const parts: Part[] = [];
+  const at = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) =>
+    parts.push({ geometry, material, position: [x, y, z] });
+  // Clay pot.
+  at(new THREE.CylinderGeometry(0.18, 0.24, 0.26, 8), MAT.clayPot(), 0, 0, 0);
+  at(new THREE.CylinderGeometry(0.22, 0.18, 0.06, 8), MAT.clayPot(), 0, 0.26, 0);
+  at(new THREE.CylinderGeometry(0.2, 0.2, 0.04, 8), MAT.dirt(), 0, 0.29, 0);
+  // Flowers.
+  const flowerMat = rng.chance(0.33) ? MAT.flowerYellow() : rng.chance(0.5) ? MAT.flowerPink() : MAT.flowerWhite();
+  for (let i = 0; i < 6; i++) {
+    const a = rng.range(0, Math.PI * 2);
+    const r = rng.range(0, 0.12);
+    const h = rng.range(0.18, 0.32);
+    at(cone(0.015, h, 3), MAT.leafMid(), Math.cos(a) * r, 0.31, Math.sin(a) * r);
+    at(blob(0.05, 0.7, 5), flowerMat, Math.cos(a) * r, 0.31 + h, Math.sin(a) * r);
+  }
+  const g = buildMerged(parts, 'flower-planter');
+  g.add(contactPatchMesh(footprintPatchRadius(0.5, 0.5, 1.05)));
+  return g;
+}
+
+export interface FlowerPotClusterParams {
+  count?: number;
+  seed?: number;
+}
+
+export function createFlowerPotCluster(p: Partial<FlowerPotClusterParams> = {}): THREE.Group {
+  const count = Math.max(2, Math.round(p.count ?? 3));
+  const rng = new Rng(p.seed ?? 1);
+  const g = new THREE.Group();
+  g.name = 'flower-pot-cluster';
+  for (let i = 0; i < count; i++) {
+    const pot = createFlowerPlanter({ seed: (p.seed ?? 1) + i * 13 });
+    const a = rng.range(0, Math.PI * 2);
+    const r = rng.range(0.25, 0.55);
+    pot.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    pot.rotation.y = rng.range(0, Math.PI * 2);
+    g.add(pot);
+  }
+  return g;
+}
+
+export interface WovenBasketParams {
+  seed?: number;
+}
+
+export function createWovenBasket(p: WovenBasketParams = {}): THREE.Group {
+  const rng = new Rng(p.seed ?? 1);
+  const parts: Part[] = [];
+  const at = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, rotation?: readonly [number, number, number]) =>
+    parts.push({ geometry, material, position: [x, y, z], rotation });
+  // Basket body (coir) as stacked torus rings.
+  for (let i = 0; i < 4; i++) {
+    const r = 0.18 + i * 0.015;
+    const ring = new THREE.TorusGeometry(r, 0.04, 4, 12);
+    ring.rotateX(Math.PI / 2);
+    at(ring, MAT.coir(), 0, 0.04 + i * 0.07, 0);
+  }
+  // Base disc.
+  at(new THREE.CylinderGeometry(0.2, 0.18, 0.04, 8), MAT.coir(), 0, 0.02, 0);
+  // Cloth liner / contents.
+  at(blob(0.16, 0.6, 6), rng.chance(0.5) ? MAT.clothWhite() : MAT.tarp(), 0, 0.18, 0);
+  if (rng.chance(0.6)) {
+    at(new THREE.SphereGeometry(0.06, 5, 5), MAT.flowerYellow(), rng.range(-0.08, 0.08), 0.26, rng.range(-0.08, 0.08));
+  }
+  const g = buildMerged(parts, 'woven-basket');
+  return g;
+}
+
+export interface FirewoodStackParams {
+  seed?: number;
+}
+
+export function createFirewoodStack(p: FirewoodStackParams = {}): THREE.Group {
+  const rng = new Rng(p.seed ?? 1);
+  const parts: Part[] = [];
+  const at = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, rotation?: readonly [number, number, number]) =>
+    parts.push({ geometry, material, position: [x, y, z], rotation });
+  // Two layers of logs.
+  for (let layer = 0; layer < 2; layer++) {
+    const count = 3 + (layer % 2);
+    for (let i = 0; i < count; i++) {
+      const log = new THREE.CylinderGeometry(0.055, 0.065, 0.7, 5);
+      log.rotateZ(Math.PI / 2);
+      at(log, layer % 2 === 0 ? MAT.woodDark() : MAT.woodPlank(), (i - (count - 1) / 2) * 0.13, 0.065 + layer * 0.13, rng.range(-0.04, 0.04), [0, 0, rng.range(-0.05, 0.05)]);
+    }
+  }
+  // Twine.
+  at(new THREE.TorusGeometry(0.16, 0.012, 4, 8), MAT.coir(), 0, 0.13, 0, [Math.PI / 2, 0, 0]);
+  const g = buildMerged(parts, 'firewood-stack');
+  return g;
+}
+
+export interface DryingRackParams {
+  seed?: number;
+}
+
+export function createDryingRack(p: DryingRackParams = {}): THREE.Group {
+  const rng = new Rng(p.seed ?? 1);
+  const parts: Part[] = [];
+  const at = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, rotation?: readonly [number, number, number]) =>
+    parts.push({ geometry, material, position: [x, y, z], rotation });
+  const w = 1.6;
+  const h = 1.5;
+  for (const sx of [-1, 1]) {
+    at(box(0.08, h, 0.08, { chamfer: 0.015 }), MAT.woodDark(), sx * (w / 2), 0, 0);
+    at(box(0.08, 0.08, 0.06, { chamfer: 0.01 }), MAT.woodDark(), sx * (w / 2), h, 0);
+  }
+  at(box(w, 0.06, 0.06, { chamfer: 0.01 }), MAT.woodDark(), 0, h - 0.05, 0);
+  // Hanging cloth items.
+  for (let i = 0; i < 4; i++) {
+    const x = -w / 2 + 0.25 + i * 0.35;
+    const clothMat = rng.chance(0.5) ? MAT.clothWhite() : MAT.noren();
+    at(box(0.22, 0.45 + rng.range(-0.08, 0.12), 0.02, { plain: true }), clothMat, x, h - 0.3, 0);
+  }
+  const g = buildMerged(parts, 'drying-rack');
+  return g;
+}
+
+export interface SignpostParams {
+  seed?: number;
+}
+
+export function createSignpost(p: SignpostParams = {}): THREE.Group {
+  const rng = new Rng(p.seed ?? 1);
+  const parts: Part[] = [];
+  const at = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, rotation?: readonly [number, number, number]) =>
+    parts.push({ geometry, material, position: [x, y, z], rotation });
+  at(box(0.08, 1.5, 0.08, { chamfer: 0.015 }), MAT.woodDark(), 0, 0, 0);
+  at(box(0.55, 0.22, 0.04, { chamfer: 0.015 }), MAT.clothWhite(), 0.12, 1.25, 0, [0, rng.range(-0.15, 0.15), 0]);
+  at(box(0.12, 0.06, 0.04, { plain: true }), MAT.woodDark(), 0.38, 1.32, 0);
+  const g = buildMerged(parts, 'signpost');
+  return g;
+}
+
+export interface MarketStallDressingParams {
+  seed?: number;
+}
+
+export function createMarketStallDressing(p: MarketStallDressingParams = {}): THREE.Group {
+  const rng = new Rng(p.seed ?? 1);
+  const parts: Part[] = [];
+  const at = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, rotation?: readonly [number, number, number]) =>
+    parts.push({ geometry, material, position: [x, y, z], rotation });
+  // Crates.
+  for (let i = 0; i < 3; i++) {
+    const s = 0.3 + rng.range(0, 0.12);
+    at(box(s, s, s, { chamfer: 0.02 }), MAT.woodPlank(), (i - 1) * 0.45, 0, rng.range(-0.1, 0.1));
+  }
+  // Awning (cloth plane).
+  at(new THREE.PlaneGeometry(1.6, 0.9), MAT.tarp(), 0, 0.95, 0.2, [-Math.PI / 3, 0, 0]);
+  // Produce piles.
+  for (let i = 0; i < 4; i++) {
+    at(blob(0.08 + rng.range(0, 0.04), 0.8, 5), rng.chance(0.5) ? MAT.flowerYellow() : MAT.flowerPink(), (i - 1.5) * 0.3, 0.32, -0.15 + rng.range(-0.05, 0.05));
+  }
+  // Hanging noren strip.
+  at(box(0.04, 0.5, 0.02, { plain: true }), MAT.noren(), -0.7, 0.7, 0.1);
+  const g = buildMerged(parts, 'market-stall-dressing');
+  return g;
+}
+
+export interface SmallStoneShrineParams {
+  seed?: number;
+}
+
+export function createSmallStoneShrine(p: SmallStoneShrineParams = {}): THREE.Group {
+  void p;
+  const parts: Part[] = [];
+  const at = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, rotation?: readonly [number, number, number]) =>
+    parts.push({ geometry, material, position: [x, y, z], rotation });
+  // Base.
+  at(box(1.4, 0.18, 1.2, { chamfer: 0.025 }), MAT.stone(), 0, 0, 0);
+  at(box(1.0, 0.12, 0.9, { chamfer: 0.02 }), MAT.stoneDark(), 0, 0.18, 0);
+  // Pillars.
+  for (const sx of [-1, 1]) {
+    at(box(0.18, 1.1, 0.18, { chamfer: 0.02 }), MAT.stone(), sx * 0.32, 0.3, 0.15);
+  }
+  // Roof slab.
+  at(box(1.6, 0.12, 1.35, { chamfer: 0.025 }), MAT.stoneDark(), 0, 1.4, 0);
+  // Chamber (glow).
+  at(box(0.4, 0.35, 0.35, { chamfer: 0.02 }), MAT.shojiGlow(), 0, 0.6, 0.05);
+  const g = buildMerged(parts, 'small-stone-shrine');
+  g.add(contactPatchMesh(footprintPatchRadius(1.6, 1.4, 1.05)));
+  return g;
+}
+
+export interface ClothLineParams {
+  length?: number;
+  seed?: number;
+}
+
+export function createClothLine(p: Partial<ClothLineParams> = {}): THREE.Group {
+  const length = Math.max(2, p.length ?? 3.6);
+  const rng = new Rng(p.seed ?? 1);
+  const parts: Part[] = [];
+  const at = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, rotation?: readonly [number, number, number]) =>
+    parts.push({ geometry, material, position: [x, y, z], rotation });
+  for (const sx of [-1, 1]) {
+    at(box(0.08, 1.6, 0.08, { chamfer: 0.015 }), MAT.woodDark(), sx * (length / 2), 0, 0);
+  }
+  at(box(length, 0.03, 0.03, { plain: true }), MAT.coir(), 0, 1.5, 0);
+  const panels = Math.max(2, Math.round(length / 0.9));
+  for (let i = 0; i < panels; i++) {
+    const x = -length / 2 + 0.45 + i * (length / panels);
+    const mat = rng.chance(0.5) ? MAT.clothWhite() : MAT.noren();
+    at(box(0.5, 0.55 + rng.range(-0.08, 0.12), 0.02, { plain: true }), mat, x, 1.15, rng.range(-0.05, 0.05));
+  }
+  const g = buildMerged(parts, 'cloth-line');
+  return g;
+}
+
+export interface PaperLanternParams {
+  hanging?: boolean;
+  seed?: number;
+}
+
+export function createPaperLantern(p: PaperLanternParams = {}): THREE.Group {
+  void p;
+  const parts: Part[] = [];
+  const at = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, rotation?: readonly [number, number, number]) =>
+    parts.push({ geometry, material, position: [x, y, z], rotation });
+  if (p.hanging) {
+    at(box(0.02, 0.6, 0.02, { plain: true }), MAT.coir(), 0, 1.0, 0);
+  } else {
+    at(box(0.04, 1.0, 0.04, { chamfer: 0.01 }), MAT.woodDark(), 0, 0, 0);
+  }
+  const baseY = p.hanging ? 0.4 : 1.05;
+  // Shade (paper) - warm glow.
+  at(new THREE.CylinderGeometry(0.16, 0.12, 0.32, 8), MAT.shojiGlow(), 0, baseY, 0);
+  at(new THREE.CylinderGeometry(0.13, 0.16, 0.06, 8), MAT.shojiGlow(), 0, baseY + 0.19, 0);
+  at(new THREE.CylinderGeometry(0.13, 0.16, 0.06, 8), MAT.shojiGlow(), 0, baseY - 0.19, 0);
+  // Cap.
+  at(new THREE.ConeGeometry(0.18, 0.08, 6), MAT.woodDark(), 0, baseY + 0.28, 0);
+  const g = buildMerged(parts, 'paper-lantern');
   return g;
 }

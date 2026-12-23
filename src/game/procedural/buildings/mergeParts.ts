@@ -13,12 +13,19 @@ export interface Part {
 // mergeGeometries only accepts identical attribute layouts, so every part is
 // normalised to the same three attributes and de-indexed first. After that the
 // only thing left to bucket by is the material, which is what a draw call costs.
+// Scratch transform reused across parts: applyMatrix4 consumes it immediately.
+const scratchMatrix = new THREE.Matrix4();
+const scratchQuat = new THREE.Quaternion();
+const scratchEuler = new THREE.Euler();
+const scratchPos = new THREE.Vector3();
+const scratchScale = new THREE.Vector3(1, 1, 1);
+
 function prepare(part: Part): THREE.BufferGeometry {
   // Cloning before baking: a geometry handed in here may be shared with another
   // mesh, and mutating it in place (as WorldManager does with mesh.matrixWorld)
-  // would silently corrupt the other user.
-  const clone = part.geometry.clone();
-  const flat = clone.index ? clone.toNonIndexed() : clone;
+  // would silently corrupt the other user. toNonIndexed() already returns a
+  // fresh geometry, so indexed parts skip the intermediate clone entirely.
+  const flat = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone();
   // Re-derive normals from the de-indexed triangles: with no shared vertices
   // left, computeVertexNormals writes the face normal to all three of them, so
   // the facets become normals rather than a per-fragment derivative. Costs
@@ -36,12 +43,14 @@ function prepare(part: Part): THREE.BufferGeometry {
     flat.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
   }
   if (part.position || part.rotation) {
-    const matrix = new THREE.Matrix4().compose(
-      new THREE.Vector3(...(part.position ?? [0, 0, 0])),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(...(part.rotation ?? [0, 0, 0]))),
-      new THREE.Vector3(1, 1, 1),
+    const [px, py, pz] = part.position ?? [0, 0, 0];
+    const [rx, ry, rz] = part.rotation ?? [0, 0, 0];
+    scratchMatrix.compose(
+      scratchPos.set(px, py, pz),
+      scratchQuat.setFromEuler(scratchEuler.set(rx, ry, rz)),
+      scratchScale,
     );
-    flat.applyMatrix4(matrix);
+    flat.applyMatrix4(scratchMatrix);
   }
   return flat;
 }

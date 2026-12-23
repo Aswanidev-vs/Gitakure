@@ -61,13 +61,16 @@ const NEST: Point2 = { x: -5.4, z: 8.95 };
 const SHELTER: Point2 = { x: -3.3, z: 9.15 };
 const TROUGH: Point2 = { x: -2.8, z: 6.9 };
 
-const WALK_SPEED: Record<FarmKind, number> = { chicken: 0.75, goat: 0.95, cow: 0.7 };
+const WALK_SPEED: Record<FarmKind, number> = { chicken: 0.75, goat: 0.95, cow: 0.7, sheep: 0.85, duck: 0.8 };
 
 const SPAWNS: readonly { kind: FarmKind; name: string; x: number; z: number }[] = [
   { kind: 'chicken', name: 'Mochi', x: -5.2, z: 6.8 },
   { kind: 'chicken', name: 'Kari', x: -4.4, z: 7.6 },
   { kind: 'goat', name: 'Ammini', x: -3.4, z: 7.4 },
   { kind: 'cow', name: 'Lakshmi', x: -2.9, z: 8.2 },
+  { kind: 'sheep', name: 'Woolly', x: -2.6, z: 7.0 },
+  { kind: 'duck', name: 'Puddle', x: -5.0, z: 8.4 },
+  { kind: 'duck', name: 'Quack', x: -3.8, z: 6.4 },
 ];
 
 const PRODUCT_TAKEN_TEXT: Record<string, string> = {

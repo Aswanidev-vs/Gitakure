@@ -31,7 +31,7 @@ const portraitKind = computed<PortraitKind>(() => {
   <div v-if="open" class="dialogue-overlay" @click="emit('close')">
     <div ref="dialogRef" class="dialogue-stage" role="dialog" aria-label="Conversation" tabindex="-1">
       <div class="dialogue-frame">
-        <!-- Speaker bust, sitting on the card's left behind a 1px seam -->
+        <!-- Speaker portrait medallion, softly framed in brass -->
         <div class="speaker-portrait" aria-hidden="true">
           <CharacterPortrait :kind="portraitKind" />
         </div>
@@ -47,7 +47,7 @@ const portraitKind = computed<PortraitKind>(() => {
           <ellipse class="player-ear" cx="148" cy="104" rx="8" ry="13" />
         </svg>
 
-        <!-- The cloth-white card: the one place the hem appears at display scale -->
+        <!-- Warm parchment card with ink text and a soft brass hem -->
         <div class="dialogue-box">
           <span class="speaker-name">{{ speaker }}</span>
           <p class="dialogue-text">{{ text }}</p>
@@ -70,101 +70,109 @@ const portraitKind = computed<PortraitKind>(() => {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding-bottom: 32px;
+  padding: 0 16px calc(28px + env(safe-area-inset-bottom, 0px));
+  background: radial-gradient(
+    ellipse at 50% 100%,
+    rgba(18, 11, 7, 0.42) 0%,
+    rgba(18, 11, 7, 0.16) 46%,
+    rgba(18, 11, 7, 0) 74%
+  );
   cursor: pointer;
   user-select: none;
 }
 
 .dialogue-stage {
   position: relative;
-  width: min(760px, 92vw);
+  width: min(780px, 94vw);
 }
 
 .dialogue-frame {
   position: relative;
   display: flex;
   align-items: flex-end;
-  min-height: 214px;
+  min-height: 200px;
 }
 
 .speaker-portrait {
   position: relative;
   z-index: 3;
-  flex: 0 0 196px;
-  width: 196px;
-  height: 214px;
-  margin: 0 0 18px 4px;
-  background: var(--n-800);
-  border: 1px solid var(--parchment-border);
-  border-right: none;
-  border-bottom: none;
-  border-radius: 6px 0 0 0;
+  flex: 0 0 172px;
+  width: 172px;
+  height: 192px;
+  margin: 0 0 20px 0;
+  border: 2px solid rgba(246, 207, 125, 0.88);
+  border-radius: 20px;
   overflow: hidden;
+  background: #4a3325;
+  box-shadow: 0 14px 30px rgba(12, 8, 5, 0.45), 0 0 0 1px rgba(46, 29, 18, 0.55);
 }
 
 .player-back {
   position: absolute;
-  right: -14px;
-  bottom: -6px;
-  width: 150px;
-  height: 180px;
+  right: -8px;
+  bottom: 0;
   z-index: 1;
+  width: 132px;
+  height: 158px;
+  opacity: 0.94;
   pointer-events: none;
+  filter: drop-shadow(0 8px 14px rgba(10, 7, 4, 0.3));
 }
 
 .player-cloak {
-  fill: var(--n-950);
+  fill: #2b1d14;
 }
 
 .player-collar {
-  fill: var(--n-800);
+  fill: #3b2a1e;
 }
 
 .player-neck,
 .player-ear {
-  fill: var(--n-950);
+  fill: #241811;
 }
 
 .player-head,
 .player-hair {
-  fill: var(--n-950);
+  fill: #221610;
 }
 
 .dialogue-box {
   position: relative;
   z-index: 2;
   flex: 1;
-  min-height: 112px;
-  margin: 0 92px 18px 0;
-  padding: 16px 24px 24px 40px;
-  background: var(--parchment);
-  border: 1px solid var(--parchment-border);
+  min-height: 118px;
+  margin: 0 70px 16px -12px;
+  padding: 18px 26px 36px 34px;
+  background: radial-gradient(120% 150% at 12% 0%, #fff7e4 0%, #f7e6c2 48%, #ecd3a6 100%);
+  border: 1px solid rgba(255, 234, 196, 0.78);
   border-bottom: 3px solid var(--gk-hem);
-  border-radius: 6px;
-  box-shadow: var(--gk-shadow);
+  border-radius: 20px;
+  box-shadow: 0 16px 38px rgba(12, 8, 5, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.45);
   font-family: var(--font-body);
-  color: var(--ink);
-}
-
-/* 1px laterite rule directly above the brass hem */
-.dialogue-box::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: var(--gk-hem-under);
+  color: #2f2218;
 }
 
 .speaker-name {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 6px;
-  color: #b8452c;
+  color: #9a3f29;
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 600;
   line-height: 1.25;
+}
+
+.speaker-name::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--gk-hem);
+  box-shadow: 0 0 0 2px rgba(242, 178, 60, 0.22);
 }
 
 .dialogue-text {
@@ -173,15 +181,15 @@ const portraitKind = computed<PortraitKind>(() => {
   font-family: var(--font-body);
   font-size: 16px;
   font-weight: 400;
-  line-height: 1.6;
-  color: var(--ink);
+  line-height: 1.65;
+  color: #33261c;
 }
 
-/* Static cue: a keycap and a word. It never moves. */
+/* Static cue: a warm key bead and a word. It never moves. */
 .advance-cue {
   position: absolute;
   right: 20px;
-  bottom: 16px;
+  bottom: 13px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -191,16 +199,17 @@ const portraitKind = computed<PortraitKind>(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 3px;
-  background: var(--n-600);
-  color: var(--n-50);
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #4a3526 0%, #33241a 100%);
+  color: #fff3dc;
   font-family: var(--font-body);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 214, 0.18), 0 1px 2px rgba(40, 24, 14, 0.25);
 }
 
 .advance-word {
@@ -208,14 +217,54 @@ const portraitKind = computed<PortraitKind>(() => {
   font-size: 12px;
   font-weight: 500;
   line-height: 1.3;
-  color: var(--ink);
+  color: #7a5c44;
 }
 
 @media (max-width: 640px) {
-  .speaker-portrait { flex-basis: 128px; width: 128px; height: 150px; }
-  .dialogue-box { margin: 0 58px 12px 0; padding: 12px 16px 20px 28px; }
-  .player-back { width: 104px; height: 130px; }
-  .dialogue-text { font-size: 15px; }
-  .advance-cue { right: 14px; bottom: 12px; }
+  .dialogue-overlay {
+    padding: 0 10px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .dialogue-frame {
+    min-height: 150px;
+  }
+
+  .speaker-portrait {
+    flex-basis: 104px;
+    width: 104px;
+    height: 124px;
+    margin-bottom: 14px;
+    border-radius: 16px;
+  }
+
+  .dialogue-box {
+    min-height: 92px;
+    margin: 0 34px 10px -10px;
+    padding: 13px 16px 34px 24px;
+    border-radius: 16px;
+  }
+
+  .speaker-name {
+    margin-bottom: 4px;
+    font-size: 16px;
+  }
+
+  .dialogue-text {
+    font-size: 14.5px;
+    line-height: 1.55;
+  }
+
+  .player-back {
+    right: -4px;
+    bottom: -2px;
+    width: 86px;
+    height: 108px;
+    opacity: 0.86;
+  }
+
+  .advance-cue {
+    right: 14px;
+    bottom: 10px;
+  }
 }
 </style>

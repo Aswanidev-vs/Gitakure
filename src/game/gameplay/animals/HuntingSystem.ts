@@ -64,10 +64,10 @@ const ARRIVE_RADIUS = 0.6;
 const HOLD_LEASH = 3.4;
 const UNKNOWN_DISTANCE = 999;
 
-const WILD_WALK: Record<WildKind, number> = { hare: 0.85, pheasant: 0.8, deer: 1.15 };
-const WILD_FLEE_SPEED: Record<WildKind, number> = { hare: 4.2, pheasant: 3.4, deer: 5 };
-const NAMES: Record<WildKind, string> = { hare: 'hare', pheasant: 'pheasant', deer: 'deer' };
-const KIND_ORDER: Record<WildKind, string> = { hare: 'Hare', pheasant: 'Pheasant', deer: 'Deer' };
+const WILD_WALK: Record<WildKind, number> = { hare: 0.85, pheasant: 0.8, deer: 1.15, fox: 1.0, boar: 0.9 };
+const WILD_FLEE_SPEED: Record<WildKind, number> = { hare: 4.2, pheasant: 3.4, deer: 5, fox: 4.6, boar: 4.0 };
+const NAMES: Record<WildKind, string> = { hare: 'hare', pheasant: 'pheasant', deer: 'deer', fox: 'fox', boar: 'boar' };
+const KIND_ORDER: Record<WildKind, string> = { hare: 'Hare', pheasant: 'Pheasant', deer: 'Deer', fox: 'Fox', boar: 'Boar' };
 
 interface WildAnimal {
   id: string;

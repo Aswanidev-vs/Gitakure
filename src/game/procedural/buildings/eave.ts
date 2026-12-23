@@ -46,12 +46,15 @@ export interface EaveParams {
   /** How far the roof reaches past the wall — the rafter tail length. */
   overhang: number;
   seed: number;
+  /** Hero detail: extra rafter tails per eave, added after the seeded draw
+   *  so standard buildings keep their exact seeded count. */
+  rafterBonus?: number;
 }
 
 /** A gable roof's two eaves: fascia board, rafter tails and four lifted corners. */
 export function eaveAssembly(p: EaveParams): Part[] {
   const rng = new Rng(p.seed);
-  const count = rng.int(RAFTER_COUNT.min, RAFTER_COUNT.max);
+  const count = rng.int(RAFTER_COUNT.min, RAFTER_COUNT.max) + (p.rafterBonus ?? 0);
   const lift = rng.range(CORNER_LIFT.min, CORNER_LIFT.max);
   const tail = THREE.MathUtils.clamp(p.overhang * 0.95, 0.35, 0.9);
   const xs = rafterPositions(p.width, count);
@@ -76,6 +79,35 @@ export function eaveAssembly(p: EaveParams): Part[] {
   return parts;
 }
 
+/**
+ * A rectangular beam spanning from point a to point b. Handy for hip ridges,
+ * bargeboards, brackets and rope-pole frames where the Euler angles would be
+ * awkward to derive by hand. The beam is centred on the segment.
+ */
+export function orientedBoxPart(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  width: number,
+  thickness: number,
+  material: THREE.Material,
+): Part {
+  const start = new THREE.Vector3(a[0], a[1], a[2]);
+  const end = new THREE.Vector3(b[0], b[1], b[2]);
+  const dir = end.clone().sub(start);
+  const length = Math.max(0.001, dir.length());
+  dir.normalize();
+  const geometry = box(width, thickness, length).translate(0, -thickness / 2, 0);
+  const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+  const euler = new THREE.Euler().setFromQuaternion(quat, 'XYZ');
+  const mid = start.add(end).multiplyScalar(0.5);
+  return {
+    geometry,
+    material,
+    position: [mid.x, mid.y, mid.z],
+    rotation: [euler.x, euler.y, euler.z],
+  };
+}
+
 export interface EaveRingParams {
   /** Half the eave span on both axes — the roof's reach from its centre. */
   halfSpan: number;
@@ -83,6 +115,8 @@ export interface EaveRingParams {
   eaveY: number;
   overhang: number;
   seed: number;
+  /** Hero detail: extra rafter tails per eave (see EaveParams.rafterBonus). */
+  rafterBonus?: number;
 }
 
 /** A hipped or pyramidal roof's four eaves in the same grammar as the gable one. */
@@ -95,7 +129,7 @@ export function eaveRing(p: EaveRingParams): Part[] {
 
   for (let side = 0; side < 4; side++) {
     const yaw = (side * Math.PI) / 2;
-    const count = rng.int(RAFTER_COUNT.min, RAFTER_COUNT.max);
+    const count = rng.int(RAFTER_COUNT.min, RAFTER_COUNT.max) + (p.rafterBonus ?? 0);
     const cos = Math.cos(yaw);
     const sin = Math.sin(yaw);
     // Each side is authored along +z and turned into place, so one set of

@@ -3,7 +3,7 @@ import { onMounted, onBeforeUnmount, ref, watch, nextTick, computed } from 'vue'
 import { Game } from '@/game/core/Game';
 import { gameBridge } from '@/game/core/GameBridge';
 import type { CameraMode, GameSettings, InventoryItem } from '@/types';
-import { plainSettings } from '@/types';
+import { plainSettings, isLegacyBrokenLowGraphics } from '@/types';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { gameStateRepo, settingsRepo } from '@/database/repositories';
 import MainMenu from '@/components/MainMenu.vue';
@@ -329,8 +329,15 @@ onMounted(async () => {
   ]);
   if (saveResult.status === 'fulfilled') hasSave.value = saveResult.value !== null;
   if (settingsResult.status === 'fulfilled' && settingsResult.value) {
-    Object.assign(settings, plainSettings(settingsResult.value));
-    settingsStore.settings = plainSettings(settingsResult.value);
+    let loaded = plainSettings(settingsResult.value);
+    // Pre-fix saves labelled "low" but carrying the full medium preset are
+    // upgraded once so the modal doesn't show "Low" while rendering medium.
+    if (isLegacyBrokenLowGraphics(loaded.graphics)) {
+      loaded = { ...loaded, graphics: { ...loaded.graphics, quality: 'medium' } };
+      void settingsRepo.save(loaded).catch(() => {});
+    }
+    Object.assign(settings, loaded);
+    settingsStore.settings = plainSettings(loaded);
   }
 
   // Boot Three.js 3D engine immediately on page load in menu mode

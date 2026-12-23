@@ -6,6 +6,9 @@ import { createBridge } from '@/game/procedural/buildings/bridge';
 import { createShrineSanctuary } from '@/game/procedural/buildings/shrine';
 import {
   createRock, createStoneLantern, createPaddyPlot, createRiverBoat, createPagoda, createThresholdCluster,
+  createStoneWallSegment, createWoodenFenceSegment, createWoodenGate, createSteppingStones,
+  createFlowerPlanter, createFlowerPotCluster, createWovenBasket, createFirewoodStack, createDryingRack,
+  createSignpost, createMarketStallDressing, createSmallStoneShrine, createClothLine, createPaperLantern,
 } from '@/game/procedural/props';
 import { createChayaKada, createStoneWell, createRiverGhat, createChappals } from '@/game/procedural/dressing';
 import { createGhibliTree } from '@/game/procedural/vegetation/ghibliTree';
@@ -123,6 +126,9 @@ export class VillageGenerator {
         style: spot.style,
         hasSecondFloor: spot.secondFloor ?? false,
         seed: (spot.x * 31 + spot.z) | 0,
+        // All four main village houses sit on the spawn lane: richer roof
+        // sampling, lattice, braces and plinth wear; outer farmhouse stays standard.
+        detail: 'hero',
       });
       house.position.set(spot.x, y, spot.z);
       house.rotation.y = spot.rot;
@@ -145,7 +151,7 @@ export class VillageGenerator {
     // Vermilion torii straddling the main road at the shrine approach.
     const toriiX = -1;
     const toriiZ = -38;
-    const torii = createTorii({ seed: 42, width: 5.2, height: 4.8, postThickness: 0.3 });
+    const torii = createTorii({ seed: 42, width: 5.2, height: 4.8, postThickness: 0.3, detail: 'hero' });
     torii.position.set(toriiX, this.terrain.heightAt(toriiX, toriiZ), toriiZ);
     torii.rotation.y = 0.05;
     this.group.add(torii);
@@ -165,7 +171,7 @@ export class VillageGenerator {
     this.addBoxCollider(pagodaX, this.terrain.heightAt(pagodaX, pagodaZ), pagodaZ, 1.7, 6, 1.7);
 
     // Kavu-Jinja Sacred Sanctuary Pavilion directly behind the main Torii (-1, -48)
-    const shrinePavilion = createShrineSanctuary({ scale: 1.05 });
+    const shrinePavilion = createShrineSanctuary({ scale: 1.05, detail: 'hero' });
     const shrineMainY = this.terrain.heightAt(-1, -48);
     shrinePavilion.position.set(-1, shrineMainY, -48);
     this.group.add(shrinePavilion);
@@ -174,7 +180,7 @@ export class VillageGenerator {
     // Taiko-bashi arch bridge spanning the eastern creek toward the sakura grove.
     const bridgeBaseY = Math.max(0.2, this.terrain.heightAt(18 + 3.4, -2) - 0.1);
     // Span the full 7.6 m creek carve, not just its inner 6.5 m.
-    const bridge = createBridge({ length: 8, width: 2.6, arch: 0.85, seed: 43 });
+    const bridge = createBridge({ length: 8, width: 2.6, arch: 0.85, seed: 43, detail: 'hero' });
     bridge.position.set(18, bridgeBaseY, -2);
     bridge.rotation.y = 0;
     this.group.add(bridge);
@@ -188,7 +194,7 @@ export class VillageGenerator {
       { x: 2.5, z: -35 },
     ];
     for (const spot of lanternSpots) {
-      const lantern = createStoneLantern({ withLight: true });
+      const lantern = createStoneLantern({ withLight: true, detail: 'hero' });
       const lanternY = this.terrain.heightAt(spot.x, spot.z);
       lantern.position.set(spot.x, lanternY, spot.z);
       lantern.rotation.y = Math.atan2(-spot.x, -spot.z); // face the road/village center
@@ -213,7 +219,7 @@ export class VillageGenerator {
     this.addBoxCollider(benchX, benchY, benchZ, 1.05, 0.6, 0.35);
 
     // Iconic stone lantern beside the riverside bench (Image 1 signature)
-    const benchLantern = createStoneLantern({ withLight: true });
+    const benchLantern = createStoneLantern({ withLight: true, detail: 'hero' });
     benchLantern.position.set(benchX + 1.6, benchY, benchZ + 0.5);
     benchLantern.scale.setScalar(0.86);
     this.group.add(benchLantern);
@@ -294,7 +300,7 @@ export class VillageGenerator {
     }
 
     // Ghibli-style cottage and round-canopy trees near the village.
-    const cottage = createGhibliCottage();
+    const cottage = createGhibliCottage({ detail: 'hero' });
     const cottageX = cx + 14;
     const cottageZ = cz - 6;
     const cottageY = this.terrain.heightAt(cottageX, cottageZ);
@@ -308,7 +314,7 @@ export class VillageGenerator {
 
     for (let i = 0; i < 3; i++) {
       const h = 2.8 + i * 0.4;
-      const t = createGhibliTree({ seed: 100 + i, height: h });
+      const t = createGhibliTree({ seed: 100 + i, height: h, detailSegments: 10, leafClusters: 12 });
       const tx = cottageX - 4 + i * 2.5;
       const tz = cottageZ + 3 + i * 1.5;
       const ty = this.terrain.heightAt(tx, tz);
@@ -319,6 +325,11 @@ export class VillageGenerator {
 
     // Rustic wooden fences along the village path (Images 1, 5, 6, 7)
     this.buildVillageFences(cx, cz);
+
+    // Dense lived-in set dressing: retaining walls, gates, planters, baskets,
+    // firewood, drying racks, signposts, cloth lines, paper lanterns, stepping
+    // stones and market dressing. Deterministic from worldSeed.
+    this.buildSetDressing(cx, cz, worldSeed);
 
     // Outer-region landmarks so every quadrant of the world is populated:
     // 1. West Bank Farmstead (-22, 16)
@@ -355,7 +366,7 @@ export class VillageGenerator {
     this.group.add(northPavilion);
     this.addRotatedBoxCollider(shrineX - 1.5, northPavY, shrineZ - 6, 1.9, 3.8, 1.8, 0.3);
 
-    const shrineLantern = createStoneLantern({ withLight: true });
+    const shrineLantern = createStoneLantern({ withLight: true, detail: 'hero' });
     shrineLantern.position.set(shrineX + 2.2, this.terrain.heightAt(shrineX + 2.2, shrineZ + 1), shrineZ + 1);
     this.group.add(shrineLantern);
 
@@ -536,6 +547,98 @@ export class VillageGenerator {
     bench.rotation.y = rotY;
     bench.name = 'bench';
     this.group.add(bench);
+  }
+
+  private placeDressing(
+    factory: () => THREE.Group,
+    x: number,
+    z: number,
+    rotY = 0,
+    scale = 1,
+  ): void {
+    const g = factory();
+    g.position.set(x, this.terrain.heightAt(x, z), z);
+    g.rotation.y = rotY;
+    if (scale !== 1) g.scale.setScalar(scale);
+    this.group.add(g);
+  }
+
+  private buildSetDressing(cx: number, cz: number, seed: number): void {
+    // Retaining walls along the riverbank (east bank near dock).
+    for (let i = 0; i < 6; i++) {
+      const z = -2 + i * 2.2;
+      const x = this.terrain.riverCenterAt(z) + this.terrain.opts.riverHalfWidth + 0.15;
+      this.placeDressing(() => createStoneWallSegment({ length: 2.0, seed: seed + i }), x, z, Math.atan2(1, 0));
+    }
+    // Retaining walls around house pads (low, single segments).
+    for (const spot of [
+      { x: -11, z: 8 }, { x: 10, z: 16 }, { x: -13, z: -14 }, { x: 11, z: -18 },
+    ]) {
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        const rx = spot.x + Math.cos(a) * 5.2;
+        const rz = spot.z + Math.sin(a) * 4.0;
+        this.placeDressing(() => createStoneWallSegment({ length: 1.8, seed: seed + spot.x * 3 + i }), rx, rz, a + Math.PI / 2);
+      }
+    }
+    // Wooden gates at path entrances.
+    this.placeDressing(() => createWoodenGate({ seed: seed + 1 }), cx - 4, cz + 5, 0.2);
+    this.placeDressing(() => createWoodenGate({ seed: seed + 2 }), cx + 6, cz - 6, -0.6);
+    // Extra wooden fence segments along lanes.
+    this.placeDressing(() => createWoodenFenceSegment({ length: 3.2 }), cx - 8, cz + 3, 0.1);
+    this.placeDressing(() => createWoodenFenceSegment({ length: 2.6 }), cx + 4, cz + 10, -0.4);
+    this.placeDressing(() => createWoodenFenceSegment({ length: 2.8 }), cx - 2, cz - 12, 0.3);
+    // Stepping stones along the lane between houses and shrine.
+    this.placeDressing(() => createSteppingStones({ count: 6, span: 3.6, seed: seed + 3 }), cx - 6, cz - 4, 0.5);
+    this.placeDressing(() => createSteppingStones({ count: 5, span: 3.0, seed: seed + 4 }), cx + 3, cz + 2, -0.3);
+    // Flower planters at thresholds (extra clusters).
+    for (const spot of [
+      { x: -9, z: 6 }, { x: 12, z: 14 }, { x: -11, z: -12 }, { x: 13, z: -16 },
+      { x: cx + 14, z: cz - 6 + 2 },
+    ]) {
+      this.placeDressing(() => createFlowerPlanter({ seed: seed + spot.x * 5 + spot.z }), spot.x + 0.6, spot.z + 0.6, 0.3);
+    }
+    this.placeDressing(() => createFlowerPotCluster({ count: 3, seed: seed + 5 }), cx + 5, cz + 1, 0.2);
+    this.placeDressing(() => createFlowerPotCluster({ count: 4, seed: seed + 6 }), cx - 3, cz + 6, -0.2);
+    // Baskets near houses and chaya.
+    for (const spot of [{ x: -10, z: 9 }, { x: 11, z: 17 }, { x: 4.9, z: 0.1 }, { x: cx + 14, z: cz - 4 }]) {
+      this.placeDressing(() => createWovenBasket({ seed: seed + spot.x + spot.z }), spot.x + 1.2, spot.z - 0.8, 0.4);
+    }
+    // Firewood stacks near campfire and chaya.
+    this.placeDressing(() => createFirewoodStack({ seed: seed + 7 }), cx - 12 + 1.6, cz + 8 - 0.6, 0.6);
+    this.placeDressing(() => createFirewoodStack({ seed: seed + 8 }), 4.9 + 1.2, 0.1 + 0.8, -0.3);
+    // Drying racks near houses.
+    this.placeDressing(() => createDryingRack({ seed: seed + 9 }), -10, 10, 0.3);
+    this.placeDressing(() => createDryingRack({ seed: seed + 10 }), 12, -16, -0.4);
+    // Signposts along the road.
+    for (const [sx, sz] of [[-6, -2], [2, -12], [7, -6], [cx - 10, cz + 4]] as const) {
+      this.placeDressing(() => createSignpost({ seed: seed + sx + sz }), sx, sz, 0.1);
+    }
+    // Cloth lines between houses.
+    this.placeDressing(() => createClothLine({ length: 3.4, seed: seed + 11 }), -5, 4, 0.4);
+    this.placeDressing(() => createClothLine({ length: 3.0, seed: seed + 12 }), 8, -14, -0.3);
+    // Paper lanterns along lanes (standing).
+    for (const [lx, lz] of [[-4, 2], [1, -6], [-2, -20], [5, -4], [cx - 4, cz + 1], [cx + 6, cz - 3]] as const) {
+      this.placeDressing(() => createPaperLantern({ hanging: false, seed: seed + lx + lz }), lx, lz, 0);
+    }
+    // Hanging paper lanterns at eaves (near houses).
+    this.placeDressing(() => createPaperLantern({ hanging: true, seed: seed + 13 }), -10, 9, 0.2);
+    this.placeDressing(() => createPaperLantern({ hanging: true, seed: seed + 14 }), 10, 15, -0.2);
+    // Extra stone lanterns along lanes.
+    for (const spot of [{ x: -7, z: -6 }, { x: 4, z: -14 }, { x: 9, z: 4 }]) {
+      const lantern = createStoneLantern({ withLight: true, detail: 'hero' });
+      const lanternY = this.terrain.heightAt(spot.x, spot.z);
+      lantern.position.set(spot.x, lanternY, spot.z);
+      lantern.rotation.y = Math.atan2(-spot.x, -spot.z);
+      this.group.add(lantern);
+      this.addBoxCollider(spot.x, lanternY, spot.z, 0.32, 1.7, 0.32);
+    }
+    // Small stone shrine near the north hilltop shrine.
+    this.placeDressing(() => createSmallStoneShrine({ seed: seed + 15 }), -12, -28, 0.3);
+    // Market stall dressing near chaya kada.
+    this.placeDressing(() => createMarketStallDressing({ seed: seed + 16 }), 4.9 + 0.6, 0.1 + 1.4, -Math.PI / 2);
+    // Market stall dressing near village square.
+    this.placeDressing(() => createMarketStallDressing({ seed: seed + 17 }), cx - 2, cz + 2, 0.4);
   }
 
   dispose(): void {

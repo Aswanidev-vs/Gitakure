@@ -19,7 +19,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>();
 
-const KIND_LABEL: Record<WildKind, string> = { hare: 'Hare', pheasant: 'Pheasant', deer: 'Deer' };
+const KIND_LABEL: Record<WildKind, string> = { hare: 'Hare', pheasant: 'Pheasant', deer: 'Deer', fox: 'Fox', boar: 'Boar' };
 
 const selectedId = ref<string | null>(null);
 

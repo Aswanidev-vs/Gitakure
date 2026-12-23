@@ -6,11 +6,11 @@ import type { Season } from '@/types';
 // so `tests/animals.test.ts` can drive the whole progression headless. The two
 // systems add meshes and the DOM layer reads the view types below.
 
-export type FarmKind = 'chicken' | 'goat' | 'cow';
-export type WildKind = 'hare' | 'pheasant' | 'deer';
+export type FarmKind = 'chicken' | 'goat' | 'cow' | 'sheep' | 'duck';
+export type WildKind = 'hare' | 'pheasant' | 'deer' | 'fox' | 'boar';
 
-export const FARM_KINDS: readonly FarmKind[] = ['chicken', 'goat', 'cow'];
-export const WILD_KINDS: readonly WildKind[] = ['hare', 'pheasant', 'deer'];
+export const FARM_KINDS: readonly FarmKind[] = ['chicken', 'goat', 'cow', 'sheep', 'duck'];
+export const WILD_KINDS: readonly WildKind[] = ['hare', 'pheasant', 'deer', 'fox', 'boar'];
 
 export interface Point2 {
   x: number;
@@ -84,7 +84,7 @@ export const FORAGE_FLOOR = 0.25;
 export const TRUST_DECAY_PER_DAY = 0.5;
 
 /** What a well-kept animal gives on a day. */
-export const PRODUCE_ITEM: Record<FarmKind, string> = { chicken: 'egg', goat: 'milk', cow: 'milk' };
+export const PRODUCE_ITEM: Record<FarmKind, string> = { chicken: 'egg', goat: 'milk', cow: 'milk', sheep: 'wool', duck: 'egg' };
 /** Trust at which keeping up with the daily round is enough. */
 export const TRUST_FOR_DAILY = 2;
 /** Days of keeping between products: one, plus one per unmet need. */
@@ -234,6 +234,8 @@ export function animalLabel(kind: FarmKind, product: string | null): string {
     if (product === 'wool') return 'Comb the goat';
     return 'Feed the goat';
   }
+  if (kind === 'sheep') return product ? 'Shear the sheep' : 'Feed the sheep';
+  if (kind === 'duck') return product ? 'Collect the duck egg' : 'Feed the duck';
   return 'Feed the hen';
 }
 
@@ -257,9 +259,9 @@ export type WildState = 'graze' | 'rest' | 'alert' | 'flee' | 'winded';
 export const WILD_STATES: readonly WildState[] = ['graze', 'rest', 'alert', 'flee', 'winded'];
 
 /** Scent reach in metres with the wind dead against you and the player still. */
-export const SMELL_RADIUS: Record<WildKind, number> = { hare: 7, pheasant: 9, deer: 14 };
+export const SMELL_RADIUS: Record<WildKind, number> = { hare: 7, pheasant: 9, deer: 14, fox: 11, boar: 16 };
 /** Sound reach in metres at a full run. */
-export const SOUND_RADIUS: Record<WildKind, number> = { hare: 5, pheasant: 6, deer: 9 };
+export const SOUND_RADIUS: Record<WildKind, number> = { hare: 5, pheasant: 6, deer: 9, fox: 7, boar: 10 };
 /** A following wind carries a scent this much further. */
 export const WIND_LEEWAY = 0.6;
 /** At or above this, the wind is carrying your scent to the animal. */
@@ -369,7 +371,7 @@ export const HUNT_RANGE = 2.2;
 export const HUNT_HOLD_SECONDS = 2.6;
 
 /** A clean catch from a standing start against a grazing animal. */
-export const CATCH_BASE: Record<WildKind, number> = { hare: 0.55, pheasant: 0.5, deer: 0.3 };
+export const CATCH_BASE: Record<WildKind, number> = { hare: 0.55, pheasant: 0.5, deer: 0.3, fox: 0.4, boar: 0.25 };
 export const CATCH_MIN = 0.08;
 export const CATCH_MAX = 0.95;
 /** What its temper does to the odds. */
@@ -420,6 +422,8 @@ export const HUNT_YIELDS: Record<WildKind, Readonly<Record<string, number>>> = {
   hare: { meat: 1, hide: 1 },
   pheasant: { meat: 1, feather: 2 },
   deer: { meat: 2, hide: 2 },
+  fox: { meat: 1, hide: 1 },
+  boar: { meat: 3, hide: 1 },
 };
 
 /** The line said over a clean catch: thanks, nothing grisly. */
@@ -427,6 +431,8 @@ export const HUNT_THANKS: Record<WildKind, string> = {
   hare: 'You thank the hare for the small gift of its life.',
   pheasant: 'You thank the pheasant and tuck the long feathers away.',
   deer: 'You thank the deer and leave the clearing quiet.',
+  fox: 'You thank the fox and leave its brush to the wind.',
+  boar: 'You thank the boar and step back from the thicket.',
 };
 
 export function huntYield(kind: WildKind): Record<string, number> {
@@ -449,7 +455,7 @@ export function signWord(distance: number): 'fresh' | 'warm' | 'cold' {
 }
 
 /** How many of each are around at the best of times. */
-export const WILD_SOFT_CAP: Record<WildKind, number> = { hare: 4, pheasant: 3, deer: 2 };
+export const WILD_SOFT_CAP: Record<WildKind, number> = { hare: 4, pheasant: 3, deer: 2, fox: 3, boar: 2 };
 /** A species is never emptied: one always finds its way back. */
 export const MIN_POPULATION = 1;
 /** Days before a caught animal's place fills again. */
@@ -462,11 +468,11 @@ export const SEASONS: readonly Season[] = ['spring', 'summer', 'monsoon', 'autum
 // rounding still moves it: does lie up with their fawns in spring, the rut
 // makes them bold in autumn.
 export const SEASON_DENSITY: Record<Season, Record<WildKind, number>> = {
-  spring: { hare: 1.2, pheasant: 1, deer: 0.7 },
-  summer: { hare: 1, pheasant: 1.2, deer: 1 },
-  monsoon: { hare: 0.8, pheasant: 0.7, deer: 1 },
-  autumn: { hare: 1, pheasant: 1.3, deer: 1.3 },
-  winter: { hare: 0.8, pheasant: 1.1, deer: 0.9 },
+  spring: { hare: 1.2, pheasant: 1, deer: 0.7, fox: 1.1, boar: 0.9 },
+  summer: { hare: 1, pheasant: 1.2, deer: 1, fox: 1, boar: 1 },
+  monsoon: { hare: 0.8, pheasant: 0.7, deer: 1, fox: 0.8, boar: 1.1 },
+  autumn: { hare: 1, pheasant: 1.3, deer: 1.3, fox: 1.2, boar: 1.2 },
+  winter: { hare: 0.8, pheasant: 1.1, deer: 0.9, fox: 0.9, boar: 0.8 },
 };
 
 /** How many of a species this season keeps around, never fewer than one. */
