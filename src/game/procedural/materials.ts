@@ -26,14 +26,15 @@ export const PALETTE = {
   brass: 0xd9a441,
   brassWorn: 0xb4872f,
   iron: 0x3e4a50,
-  // Ground
-  paddyGreen: 0x7c9a45,
-  youngPaddy: 0xa8be62,
-  wetEarth: 0x6b4a32,
-  lateritePath: 0xa55b3e,
-  backwater: 0x3e6e74,
-  deepChannel: 0x2a5158,
-  sand: 0xd6c293,
+  // Ground — slightly richer, warmer greens so the meadow reads lush and
+  // sunlit under the golden-hour haze (all keys kept recognisable).
+  paddyGreen: 0x7fa246,
+  youngPaddy: 0xb0c668,
+  wetEarth: 0x6c4a31,
+  lateritePath: 0xb06644,
+  backwater: 0x3e767c,
+  deepChannel: 0x2a5760,
+  sand: 0xdcc998,
   // Planting
   elephantEar: 0x3e7f5e,
   bamboo: 0x8fb34a,
@@ -53,27 +54,35 @@ export const PALETTE = {
 } as const;
 
 const gradientMap = (() => {
-  // Five-band toon ramp floored at 128/255. The old eight-band ramp bottomed out
-  // at 40/255, which killed the local colour of anything turned from the key; a
-  // 50% floor keeps half of it so form reads without a black terminator.
-  const bands = [128, 160, 192, 224, 255];
-  const data = new Uint8Array(bands.length * 4);
-  for (let i = 0; i < bands.length; i++) {
-    const v = bands[i]!;
+  // Soft painterly shading ramp: 32 smooth samples floored at 126/255 instead
+  // of a handful of hard cel bands. A LinearFilter, 32-step DataTexture keeps
+  // the form readable (nothing turns black on the shade side) while replacing
+  // the hard toon terminator with a gentle watercolour-like roll-off. The
+  // ramp is still a 1D DataTexture sampled on the red channel by Three's toon
+  // lighting chunk, so every MeshToonMaterial sharing it keeps working.
+  const steps = 32;
+  const data = new Uint8Array(steps * 4);
+  for (let i = 0; i < steps; i++) {
+    const t = i / (steps - 1);
+    const smooth = t * t * (3 - 2 * t);
+    const v = Math.round(126 + (255 - 126) * (smooth * 0.55 + t * 0.45));
     data[i * 4] = v;
     data[i * 4 + 1] = v;
     data[i * 4 + 2] = v;
     data[i * 4 + 3] = 255;
   }
-  const tex = new THREE.DataTexture(data, bands.length, 1, THREE.RGBAFormat);
+  const tex = new THREE.DataTexture(data, steps, 1, THREE.RGBAFormat);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.NoColorSpace;
   tex.needsUpdate = true;
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
   return tex;
 })();
 
-// Shared toon ramp, also used by character materials (kept a NearestFilter
-// DataTexture per three.js guidance; colour space is non-color data).
+// Shared soft shading ramp, also used by character and crop materials.
 export const TOON_GRADIENT_MAP = gradientMap;
 
 const palette: Record<string, THREE.MeshToonMaterial> = {};
@@ -91,7 +100,7 @@ function mat(
     side?: THREE.Side;
   } = {},
 ): THREE.MeshToonMaterial {
-  const key = `${color}-${opts.roughness ?? 0.9}-${opts.flat ?? true}-${opts.emissive ?? 0}-${opts.emissiveIntensity ?? 0}-${opts.texture ?? 'none'}-${opts.side ?? 0}`;
+  const key = `${color}-${opts.roughness ?? 0.9}-${opts.flat ?? true}-${opts.emissive ?? 0}-${opts.emissiveIntensity ?? 0}-${opts.texture ?? 'none'}-${opts.bumpScale ?? ''}-${opts.side ?? 0}`;
   const existing = palette[key];
   if (existing) return existing;
   const m = new THREE.MeshToonMaterial({
@@ -163,9 +172,10 @@ export const MAT = {
   leafMapleLight: () => mat(0xe06a3a, { emissive: 0x331108 }),
   leafMapleDeep: () => mat(0x9e2b25, { emissive: 0x1c0605 }),
 
-  // Wood / bark (§7 timber: pale cedar, structural, exposed rafter end)
-  bark: () => mat(PALETTE.paleCedar, { roughness: 1, texture: 'woodPlank', bumpScale: 0.05 }),
-  barkDark: () => mat(PALETTE.timber, { roughness: 1, texture: 'woodPlank', bumpScale: 0.05 }),
+  // Wood / bark (§7 timber: pale cedar, structural, exposed rafter end).
+  // Foliage textures stay neutral detail maps so the palette hue still leads.
+  bark: () => mat(PALETTE.paleCedar, { roughness: 1, texture: 'woodGrain', bumpScale: 0.06 }),
+  barkDark: () => mat(PALETTE.timber, { roughness: 1, texture: 'woodGrain', bumpScale: 0.06 }),
   woodPlank: () => mat(PALETTE.paleCedar, { roughness: 0.85, texture: 'woodPlank', bumpScale: 0.045 }),
   woodDark: () => mat(PALETTE.timber, { roughness: 0.9, texture: 'woodPlank', bumpScale: 0.035 }),
   rafter: () => mat(PALETTE.rafterEnd, { roughness: 0.95 }),
@@ -173,13 +183,13 @@ export const MAT = {
   shojiPaper: () => mat(PALETTE.shojiPaper, { roughness: 1 }),
 
   // Stone / ground
-  stone: () => mat(0x8c887e, { roughness: 1, texture: 'stone', bumpScale: 0.05 }),
-  stoneDark: () => mat(0x59554f, { roughness: 1, texture: 'stone', bumpScale: 0.05 }),
-  groundGrass: () => mat(PALETTE.paddyGreen, { roughness: 1 }),
-  youngPaddy: () => mat(PALETTE.youngPaddy, { roughness: 1 }),
-  dirt: () => mat(PALETTE.wetEarth, { roughness: 1 }),
-  lateritePath: () => mat(PALETTE.lateritePath, { roughness: 1 }),
-  sand: () => mat(PALETTE.sand, { roughness: 1 }),
+  stone: () => mat(0x8c887e, { roughness: 1, texture: 'rock', bumpScale: 0.06 }),
+  stoneDark: () => mat(0x59554f, { roughness: 1, texture: 'rock', bumpScale: 0.06 }),
+  groundGrass: () => mat(PALETTE.paddyGreen, { roughness: 1, texture: 'grass', bumpScale: 0.035 }),
+  youngPaddy: () => mat(PALETTE.youngPaddy, { roughness: 1, texture: 'grass', bumpScale: 0.035 }),
+  dirt: () => mat(PALETTE.wetEarth, { roughness: 1, texture: 'dirtPath', bumpScale: 0.045 }),
+  lateritePath: () => mat(PALETTE.lateritePath, { roughness: 1, texture: 'dirtPath', bumpScale: 0.045 }),
+  sand: () => mat(PALETTE.sand, { roughness: 1, texture: 'sand', bumpScale: 0.035 }),
 
   // Plaster / walls
   // `plaster` is the near-white used for shide paper and kolam inlay; walls use

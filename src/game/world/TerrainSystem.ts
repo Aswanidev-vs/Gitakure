@@ -1,22 +1,35 @@
 import * as THREE from 'three';
 import { fbm2, clamp, lerp } from '@/utils/math';
 import { Rng } from '@/utils/rng';
+import { getGroundDetailTextures, GROUND_DETAIL_UV_METERS } from '@/game/procedural/textures';
 
 const GROUND_PALETTE = {
-  // Backwater Dusk ground palette (DIRECTION.md §7) plus derived shades:
-  // lush paddy greens, wet earth, laterite paths/banks and warm wet sand.
-  paddyGreen: new THREE.Color(0x7c9a45), // #7C9A45 base paddy green
-  youngPaddy: new THREE.Color(0xa8be62), // #A8BE62 young paddy shoots
-  grassShade: new THREE.Color(0x587a30), // #587A30 deeper grass shade
-  wetEarth: new THREE.Color(0x6b4a32), // #6B4A32 wet earth / paddy mud / damp bank
-  lateritePath: new THREE.Color(0xa55b3e), // #A55B3E laterite path centre & bank band
-  lateriteEdge: new THREE.Color(0x8e4a32), // #8E4A32 darker laterite path edge
-  sand: new THREE.Color(0xd6c293), // #D6C293 wet waterline sand
-  dryGrass: new THREE.Color(0x93a04c), // #93A04C sunlit / dry olive-gold meadow tint
-  clearing: new THREE.Color(0x805a3f), // packed earth between wet earth and laterite
-  rock: new THREE.Color(0x7c786e),
-  rockMoss: new THREE.Color(0x53693c),
+  // Painterly golden-hour ground palette derived from the Backwater Dusk dye
+  // lot: vivid layered meadow/paddy greens, warm/cool variation, pebbled
+  // laterite paths, dark soaked soil at the banks and mossy rock.
+  paddyGreen: new THREE.Color(0x7fa246), // base paddy green
+  youngPaddy: new THREE.Color(0xb2c86a), // sunlit young shoots
+  lushGreen: new THREE.Color(0x5f9c41), // vivid sunlit meadow green
+  coolGrass: new THREE.Color(0x5a8f52), // cool blue-green meadow swathe
+  grassShade: new THREE.Color(0x4f7b37), // deeper grass shade
+  wetEarth: new THREE.Color(0x6c4a31), // paddy mud / damp bank
+  darkWetSoil: new THREE.Color(0x463126), // soaked soil near the waterline
+  lateritePath: new THREE.Color(0xb36745), // laterite path centre
+  lateriteEdge: new THREE.Color(0x8c4a31), // darker laterite path shoulder
+  pathPebble: new THREE.Color(0xd0a57e), // pale embedded pebbles
+  pathRut: new THREE.Color(0x7a422d), // worn ruts / damp compacted dirt
+  sand: new THREE.Color(0xdfcc9c), // warm wet waterline sand
+  dryGrass: new THREE.Color(0xa9ae56), // sun-dried olive-gold meadow
+  goldenGrass: new THREE.Color(0xc4b866), // golden straw highlights
+  clearing: new THREE.Color(0x8a6442), // packed earth around the clearing
+  rock: new THREE.Color(0x7d786d),
+  rockMoss: new THREE.Color(0x526d3e),
+  rockDark: new THREE.Color(0x57534c), // shaded cliff strata
 };
+
+// Scratch colour for blending grass into road / clearing edges without
+// allocating inside the per-vertex sampler.
+const scratchGroundColor = new THREE.Color();
 
 const CREEK_HALF_WIDTH = 3.8; // matches the creek carve in sampleHeight
 const BANK_SPREAD = 2.8; // metres of bank colour beyond the carved channel edge
@@ -84,21 +97,35 @@ export class TerrainSystem {
     const count = (segments + 1) * (segments + 1);
     this.heights = new Float32Array(count);
     const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
     for (let i = 0; i < count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
       const h = this.sampleHeight(x, z);
       this.heights[i] = h;
       pos.setY(i, h);
+      // World-aligned UVs on the streamed-chunk grid (32 m per UV unit) so the
+      // shared ground detail texture tiles continuously from the home valley
+      // into the wilderness tiles (whose local UVs span 0..1 per 32 m chunk).
+      uv.setXY(i, (x + size / 2) / GROUND_DETAIL_UV_METERS, (z + size / 2) / GROUND_DETAIL_UV_METERS);
     }
+    uv.needsUpdate = true;
     geo.computeVertexNormals();
 
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.95,
-      metalness: 0.05,
+      roughness: 0.96,
+      metalness: 0,
       flatShading: false,
     });
+    const groundDetail = getGroundDetailTextures();
+    if (groundDetail) {
+      // Neutral painterly detail map + low bump: the vertex-colour bands stay
+      // readable while meadow, path and bank gain tactile grain and pebbles.
+      mat.map = groundDetail.map;
+      mat.bumpMap = groundDetail.bumpMap;
+      mat.bumpScale = 0.035;
+    }
     this.paintVertexColors(geo);
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.receiveShadow = true;
@@ -247,8 +274,10 @@ export class TerrainSystem {
 
   /**
    * Lush grass base: low-frequency fbm patchwork drifting between paddy green,
-   * young shoots and deeper shade, plus biome tinting. Writes into `color` so
-   * the per-vertex caller allocates nothing.
+   * vivid sunlit meadow, young shoots and cool/deep shade, plus warm golden
+   * sun-dried swathes and medium-scale tuft light/dark mottling. Biome tinting
+   * and terrace greens ride on top. Writes into `color` so the per-vertex
+   * caller allocates nothing.
    */
   private grassColorAt(x: number, z: number, color: THREE.Color): void {
     const seed = this.opts.seed;
@@ -259,26 +288,42 @@ export class TerrainSystem {
     const patch = fbm2(x * 0.032 + 11.3, z * 0.032 + 7.1, 3, seed + 101);
     const drift = fbm2(x * 0.095 + 4.7, z * 0.095 + 9.2, 2, seed + 211);
     const sun = fbm2(x * 0.04 + 23.9, z * 0.04 + 17.4, 2, seed + 317);
+    const cool = fbm2(x * 0.058 + 31.7, z * 0.058 + 12.9, 2, seed + 419);
+    const tuft = fbm2(x * 0.26 + 3.1, z * 0.26 + 8.3, 2, seed + 401);
     // Re-centre the patch noise on its actual median (~0.44 at this scale) and
     // gain it so both ends saturate inside the normal [0.28, 0.60] range:
     // otherwise the outer ring skewed dark and only the shade side ever showed.
     const patchT = (patch - 0.44) / 0.16;
     color.copy(GROUND_PALETTE.paddyGreen);
     if (patchT < 0) {
-      color.lerp(GROUND_PALETTE.grassShade, THREE.MathUtils.smoothstep(-patchT, 0, 1) * 0.95);
+      color.lerp(GROUND_PALETTE.grassShade, THREE.MathUtils.smoothstep(-patchT, 0, 1) * 0.92);
     } else {
-      color.lerp(GROUND_PALETTE.youngPaddy, THREE.MathUtils.smoothstep(patchT, 0, 1));
+      // Vivid sunlit meadow green first, then young-shoot yellow-green at the
+      // brightest end of each swathe.
+      color.lerp(GROUND_PALETTE.lushGreen, THREE.MathUtils.smoothstep(patchT, 0, 0.55) * 0.62);
+      color.lerp(GROUND_PALETTE.youngPaddy, THREE.MathUtils.smoothstep(patchT, 0.35, 1) * 0.85);
     }
     // Occasional warm, sun-dried meadow patches (olive-gold on high noise) so
     // the hills pick up light, warm fields between the deeper greens.
     if (sun > 0.55) {
-      color.lerp(GROUND_PALETTE.dryGrass, THREE.MathUtils.smoothstep(sun, 0.55, 0.7) * 0.75);
+      color.lerp(GROUND_PALETTE.dryGrass, THREE.MathUtils.smoothstep(sun, 0.55, 0.7) * 0.72);
+      color.lerp(GROUND_PALETTE.goldenGrass, THREE.MathUtils.smoothstep(sun, 0.66, 0.8) * 0.34);
+    }
+    // Cool blue-green swathes in low-lying shade.
+    if (cool < 0.46) {
+      color.lerp(GROUND_PALETTE.coolGrass, THREE.MathUtils.smoothstep(0.46 - cool, 0, 0.16) * 0.44);
     }
     if (drift < 0.5) color.lerp(GROUND_PALETTE.grassShade, (0.5 - drift) * 0.85);
     else color.lerp(GROUND_PALETTE.youngPaddy, (drift - 0.5) * 0.85);
+    // Medium-scale tufts: sunlit blade clumps brightened, hollows deepened.
+    if (tuft > 0.54) {
+      color.lerp(GROUND_PALETTE.youngPaddy, THREE.MathUtils.smoothstep(tuft, 0.54, 0.68) * 0.36);
+    } else if (tuft < 0.44) {
+      color.lerp(GROUND_PALETTE.grassShade, THREE.MathUtils.smoothstep(0.44 - tuft, 0, 0.14) * 0.34);
+    }
 
     const biome = this.biomeAt(x, z);
-    if (biome === 'grove') color.lerp(GROUND_PALETTE.grassShade, 0.35);
+    if (biome === 'grove') color.lerp(GROUND_PALETTE.grassShade, 0.32);
     else if (biome === 'terrace') color.lerp(GROUND_PALETTE.youngPaddy, 0.18);
   }
 
@@ -304,28 +349,58 @@ export class TerrainSystem {
     if (slope > 0.72 && bankOff > BANK_SPREAD && !isTerrace) {
       // Only open hill slopes turn to rock; banks stay laterite and wet earth,
       // and steep paddy risers read as earth bunds rather than stone walls.
+      // Steeper faces darken into shaded strata so cliffs gain volume.
       const moss = clamp((fbm2(x * 0.11, z * 0.11, 2, seed + 5) - 0.45) * 2, 0, 0.6);
-      color.copy(GROUND_PALETTE.rock).lerp(GROUND_PALETTE.rockMoss, moss);
+      const strata = fbm2(x * 0.21 + 6.3, z * 0.21 + 2.7, 2, seed + 13);
+      color.copy(GROUND_PALETTE.rock).lerp(GROUND_PALETTE.rockMoss, moss * (0.45 + strata * 0.55));
+      color.lerp(GROUND_PALETTE.rockDark, clamp((slope - 0.85) / 0.9, 0, 0.7) * (0.55 + strata * 0.45));
     } else if (clearingDist < 2.1) {
       const edge = clearingDist / 2.1;
       color.copy(GROUND_PALETTE.clearing).lerp(GROUND_PALETTE.lateritePath, (Math.sin(x * 2.4 + z * 1.7) + 1) * 0.18);
-      if (edge > 0.7) color.lerp(GROUND_PALETTE.paddyGreen, (edge - 0.7) / 0.3);
+      // Packed-earth blotches and scattered pale pebbles.
+      const grit = fbm2(x * 0.9 + 3.4, z * 0.9 + 7.6, 2, seed + 97);
+      color.lerp(GROUND_PALETTE.pathRut, THREE.MathUtils.smoothstep(grit, 0.55, 0.72) * 0.22);
+      color.lerp(GROUND_PALETTE.pathPebble, (1 - THREE.MathUtils.smoothstep(grit, 0.2, 0.38)) * 0.28);
+      if (edge > 0.7) {
+        this.grassColorAt(x, z, scratchGroundColor);
+        color.lerp(scratchGroundColor, (edge - 0.7) / 0.3);
+      }
     } else if (roadW < 0.85) {
-      // Laterite road: warm centre, darker packed edge, ragged grass fringe.
+      // Laterite road: warm centre, darker packed shoulder, two worn ruts,
+      // pebbled grit and a ragged fringe that blends into real grass colour.
       // Checked before the channel bed so the road stays continuous across
       // fords and bridges instead of breaking into sand.
-      const centerMix = clamp(this.roadDistanceAt(x, z) / 3.4, 0, 1);
+      const dRoad = this.roadDistanceAt(x, z);
+      const centerMix = clamp(dRoad / 3.4, 0, 1);
       color.copy(GROUND_PALETTE.lateritePath).lerp(GROUND_PALETTE.lateriteEdge, centerMix * 0.85);
-      if (roadW > 0) color.lerp(GROUND_PALETTE.paddyGreen, roadW);
+      // Sun-bleached crown between the wheel/foot ruts.
+      color.lerp(GROUND_PALETTE.pathPebble, (1 - centerMix) * 0.14);
+      const rut = Math.exp(-((dRoad - 1.05) ** 2) / 0.18);
+      color.lerp(GROUND_PALETTE.pathRut, rut * 0.26);
+      const mottle = fbm2(x * 0.42 + 7.7, z * 0.42 + 3.3, 2, seed + 83);
+      color.lerp(GROUND_PALETTE.pathRut, THREE.MathUtils.smoothstep(mottle, 0.5, 0.72) * (0.18 + centerMix * 0.22));
+      // Pebbled variation: pale embedded stones over darker damp grit.
+      const pebble = fbm2(x * 1.15 + 1.2, z * 1.15 + 6.4, 2, seed + 89);
+      if (pebble > 0.58) {
+        color.lerp(GROUND_PALETTE.pathPebble, THREE.MathUtils.smoothstep(pebble, 0.58, 0.74) * 0.5);
+      } else if (pebble < 0.4) {
+        color.lerp(GROUND_PALETTE.pathRut, THREE.MathUtils.smoothstep(0.4 - pebble, 0, 0.14) * 0.26);
+      }
+      if (roadW > 0) {
+        this.grassColorAt(x, z, scratchGroundColor);
+        color.lerp(scratchGroundColor, roadW);
+      }
     } else if (isTerrace && bankOff > 0.6 && h < 6.5) {
-      // Paddy terraces: young shoots with deeper paddy-green drifts and
-      // occasional tilled mud; step lips and steep risers stay wet-earth bunds.
+      // Paddy terraces: young shoots with vivid sunlit and deeper paddy-green
+      // drifts, occasional ripening gold panels and tilled mud; step lips and
+      // steep risers stay wet-earth bunds.
       // (The old modulo test never reached the shoot branch on the home mesh:
       // the flattened step ramp tops out at a step fraction of 0.15, and the
       // low level fell below the old sand cutoff, so every terrace vertex
       // painted mud or sand.)
       const field = fbm2(x * 0.06 + 13.1, z * 0.06 + 29.7, 2, seed + 61);
       const tilled = fbm2(x * 0.041 + 41.3, z * 0.041 + 3.7, 2, seed + 67);
+      const terraceTuft = fbm2(x * 0.24 + 8.4, z * 0.24 + 1.9, 2, seed + 73);
       // Normalise the modulo: h is often negative on the terraces, and JS %
       // would return a negative fraction that never reads as a step floor.
       const stepFrac = (((h % TERRACE_STEP) + TERRACE_STEP) % TERRACE_STEP) / TERRACE_STEP;
@@ -335,16 +410,24 @@ export class TerrainSystem {
       );
       color.copy(GROUND_PALETTE.paddyGreen);
       if (field < 0.5) {
-        color.lerp(GROUND_PALETTE.grassShade, THREE.MathUtils.smoothstep(0.5 - field, 0.02, 0.26) * 0.5);
+        color.lerp(GROUND_PALETTE.lushGreen, THREE.MathUtils.smoothstep(0.5 - field, 0, 0.2) * 0.55);
+        color.lerp(GROUND_PALETTE.grassShade, THREE.MathUtils.smoothstep(0.5 - field, 0.14, 0.3) * 0.45);
       } else {
         color.lerp(GROUND_PALETTE.youngPaddy, THREE.MathUtils.smoothstep(field - 0.5, 0, 0.22) * 0.95);
+      }
+      // Ripening golden paddy patches.
+      if (tilled > 0.66) color.lerp(GROUND_PALETTE.dryGrass, THREE.MathUtils.smoothstep(tilled, 0.66, 0.78) * 0.4);
+      if (terraceTuft > 0.55) {
+        color.lerp(GROUND_PALETTE.youngPaddy, THREE.MathUtils.smoothstep(terraceTuft, 0.55, 0.7) * 0.3);
+      } else if (terraceTuft < 0.43) {
+        color.lerp(GROUND_PALETTE.grassShade, THREE.MathUtils.smoothstep(0.43 - terraceTuft, 0, 0.13) * 0.28);
       }
       const mud = Math.max(bund, THREE.MathUtils.smoothstep(0.36 - tilled, 0, 0.07));
       color.lerp(GROUND_PALETTE.wetEarth, mud);
     } else if (bankOff < BANK_SPREAD) {
       // River and creek banks and beds: grass gives way to a damp wet-earth
-      // halo, a hand-cut laterite band, dark wet earth on low ground, and sand
-      // right at the waterline (deepening to damp sand in the submerged bed).
+      // halo, a hand-cut laterite band, dark soaked soil on low ground, and
+      // sand right at the waterline (deepening to damp sand in the submerged bed).
       // Low hollows far from any channel stay grass, not stray sand.
       this.grassColorAt(x, z, color);
       // Ragged, hand-dug edge so the band never reads as a ruled stripe.
@@ -358,12 +441,23 @@ export class TerrainSystem {
       color.lerp(GROUND_PALETTE.lateriteEdge, shoulder * 0.92);
       const core = 1 - THREE.MathUtils.smoothstep(off, -0.1, 0.85);
       color.lerp(GROUND_PALETTE.lateritePath, core * 0.72);
+      // Pebbled laterite band with damp grit pockets.
+      const bankGrit = fbm2(x * 0.85 + 4.1, z * 0.85 + 9.3, 2, seed + 311);
+      color.lerp(GROUND_PALETTE.pathPebble, THREE.MathUtils.smoothstep(bankGrit, 0.6, 0.76) * core * 0.34);
+      color.lerp(GROUND_PALETTE.pathRut, (1 - THREE.MathUtils.smoothstep(bankGrit, 0.28, 0.44)) * shoulder * 0.24);
       // Low ground near the channel darkens to wet earth...
       const damp = THREE.MathUtils.smoothstep(0.42 - h, 0, 0.7);
       color.lerp(GROUND_PALETTE.wetEarth, damp * 0.86);
+      // ...then to dark soaked soil right above the water...
+      const soaked = THREE.MathUtils.smoothstep(0.06 - h, 0, 0.34);
+      color.lerp(GROUND_PALETTE.darkWetSoil, soaked * 0.7);
       // ...and the last handspan above the water turns to wet sand.
       const waterline = THREE.MathUtils.smoothstep(-0.2 - h, 0, 0.36);
       color.lerp(GROUND_PALETTE.sand, waterline * 0.94);
+      // Submerged bed deepens to silty dark soil.
+      if (h < -0.45) {
+        color.lerp(GROUND_PALETTE.darkWetSoil, THREE.MathUtils.smoothstep(-0.45 - h, 0, 1.1) * 0.34);
+      }
     } else {
       this.grassColorAt(x, z, color);
     }
@@ -402,49 +496,132 @@ export class TerrainSystem {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   }
 
-  /** Generate distant mountain ridge silhouettes for Ghibli background depth */
+  /**
+   * Layered distant ridgelines around the valley for painterly horizon depth:
+   * near green foothills, mid blue-green ridges and far blue-violet peaks.
+   * All three layers are merged into one vertex-coloured, fogged mesh (one draw
+   * call) so they sit in atmospheric haze and never touch the heightfield.
+   */
   private createMountainBackdrop(): THREE.Mesh {
-    const segments = 64;
-    const radius = 300;
-    const geo = new THREE.CylinderGeometry(radius, radius + 20, 34, segments, 4, true);
-    const pos = geo.attributes.position;
-    const colors = new Float32Array(pos.count * 3);
+    interface RidgeLayer {
+      radius: number;
+      segments: number;
+      baseY: number;
+      minHeight: number;
+      maxHeight: number;
+      peakiness: number;
+      phase: number;
+      radialWobble: number;
+      topColor: THREE.Color;
+      baseColor: THREE.Color;
+    }
 
-    const mountainTop = new THREE.Color(0x65858f);  // misty slate blue
-    const mountainBase = new THREE.Color(0x4a695b); // rich mountain pine green
+    const layers: RidgeLayer[] = [
+      {
+        // Near rolling foothills: muted forest green-teal, lightly fogged.
+        radius: 200,
+        segments: 64,
+        baseY: -16,
+        minHeight: 10,
+        maxHeight: 24,
+        peakiness: 1.5,
+        phase: 1.7,
+        radialWobble: 9,
+        topColor: new THREE.Color(0x4f8072),
+        baseColor: new THREE.Color(0x86a996),
+      },
+      {
+        // Mid ridges: cooler blue-green, deeper in the haze.
+        radius: 262,
+        segments: 64,
+        baseY: -20,
+        minHeight: 18,
+        maxHeight: 44,
+        peakiness: 2.3,
+        phase: 4.3,
+        radialWobble: 12,
+        topColor: new THREE.Color(0x5c7e99),
+        baseColor: new THREE.Color(0x9ab1c1),
+      },
+      {
+        // Far peaks: muted blue-violet silhouettes dissolving into the sky.
+        radius: 328,
+        segments: 64,
+        baseY: -26,
+        minHeight: 28,
+        maxHeight: 68,
+        peakiness: 3.0,
+        phase: 8.1,
+        radialWobble: 15,
+        topColor: new THREE.Color(0x6c7ca6),
+        baseColor: new THREE.Color(0xb2bbd1),
+      },
+    ];
+
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
     const tmp = new THREE.Color();
 
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const y = pos.getY(i);
-      const z = pos.getZ(i);
-      const angle = Math.atan2(z, x);
+    for (const layer of layers) {
+      const n = layer.segments;
+      const start = positions.length / 3;
+      const peakFreq = 3 + (Math.round(layer.phase) % 2);
+      for (let i = 0; i <= n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        // Periodic ridge profile: slow valley swells, rolling hills and
+        // ridged peaks whose sharpness grows with distance.
+        const swell =
+          Math.sin(a * 2 + layer.phase) * 0.3 + Math.sin(a * 3 - layer.phase * 1.4 + 0.8) * 0.22;
+        const hills =
+          Math.sin(a * 5 + layer.phase * 2.1 + 1.3) * 0.13 + Math.sin(a * 9 - layer.phase * 0.7) * 0.06;
+        const peaks =
+          Math.pow(Math.abs(Math.sin(a * peakFreq + layer.phase * 1.7)), layer.peakiness) * 0.3 +
+          Math.pow(Math.abs(Math.sin(a * 7 - layer.phase * 2.3)), layer.peakiness * 1.35) * 0.13;
+        const profile = clamp(0.5 + swell + hills + peaks, 0, 1);
+        const height = layer.minHeight + (layer.maxHeight - layer.minHeight) * profile;
+        const r =
+          layer.radius +
+          Math.sin(a * 4 + layer.phase) * layer.radialWobble +
+          Math.sin(a * 7 - layer.phase * 0.6) * layer.radialWobble * 0.4;
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * r;
 
-      // Multi-frequency jagged mountain peaks
-      const peakNoise = Math.sin(angle * 5) * 8 + Math.sin(angle * 13) * 4 + Math.cos(angle * 3) * 10;
-      if (y > 0) {
-        pos.setY(i, y + peakNoise);
-        tmp.copy(mountainTop);
-      } else {
-        pos.setY(i, -10);
-        tmp.copy(mountainBase);
+        // Foot of the ridge: pale mist-heavy base colour.
+        positions.push(x, layer.baseY, z);
+        tmp.copy(layer.baseColor);
+        colors.push(tmp.r, tmp.g, tmp.b);
+
+        // Ridge crest: slightly hazed top colour catching the warm sky.
+        positions.push(x, height, z);
+        tmp.copy(layer.topColor).lerp(layer.baseColor, 0.16);
+        colors.push(tmp.r, tmp.g, tmp.b);
       }
-
-      colors[i * 3] = tmp.r;
-      colors[i * 3 + 1] = tmp.g;
-      colors[i * 3 + 2] = tmp.b;
+      for (let i = 0; i < n; i++) {
+        const b0 = start + i * 2;
+        const t0 = b0 + 1;
+        const b1 = b0 + 2;
+        const t1 = b0 + 3;
+        indices.push(b0, b1, t0, b1, t1, t0);
+      }
     }
-    geo.computeVertexNormals();
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
 
     const mat = new THREE.MeshBasicMaterial({
       vertexColors: true,
       fog: true,
-      side: THREE.BackSide,
+      side: THREE.DoubleSide,
+      depthWrite: true,
     });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.y = 3;
     mesh.name = 'mountain-backdrop';
+    mesh.renderOrder = -5;
     return mesh;
   }
 

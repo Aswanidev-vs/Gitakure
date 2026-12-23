@@ -12,6 +12,7 @@ import { SeasonalFoliage } from '@/game/systems/SeasonalFoliage';
 import type { SeasonSystem } from '@/game/systems/SeasonSystem';
 import type { WalkableArch } from '@/game/systems/MovementSystem';
 import { MAT } from '@/game/procedural/materials';
+import { getGroundDetailTextures } from '@/game/procedural/textures';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { WildernessSystem, WILDERNESS_CHUNK_SIZE } from './WildernessSystem';
 
@@ -67,6 +68,7 @@ export class WorldManager {
     this.props = new InstancedProps(this.terrain);
     this.village = new VillageGenerator(this.terrain);
     this.wilderness = new WildernessSystem(this.terrain);
+    this.applyWildernessGroundDetail();
 
     this.group.add(this.wilderness.group);
     this.group.add(this.vegetation.group);
@@ -159,6 +161,22 @@ export class WorldManager {
     this.seasonal.apply(true);
   }
 
+  /**
+   * Streamed wilderness ground shares the home terrain's painterly detail
+   * map: chunk UVs span 0..1 over one 32 m chunk and the shared texture pair
+   * repeats 8 times per chunk, matching the terrain's world-aligned UVs at
+   * ~4 m per tile so the seam is invisible.
+   */
+  private applyWildernessGroundDetail(): void {
+    const detail = getGroundDetailTextures();
+    if (!detail) return;
+    const mat = this.wilderness.groundMaterial;
+    mat.map = detail.map;
+    mat.bumpMap = detail.bumpMap;
+    mat.bumpScale = 0.035;
+    mat.needsUpdate = true;
+  }
+
   heightAt(x: number, z: number): number {
     return this.terrain.heightAt(x, z);
   }
@@ -167,6 +185,15 @@ export class WorldManager {
   setWaterMood(horizon: THREE.Color, sun: THREE.Color, sunDir: THREE.Vector3): void {
     this.water.setMood(horizon, sun, sunDir);
     this.creekWater.setMood(horizon, sun, sunDir);
+  }
+
+  /**
+   * Quality gate for the planar water reflection passes (both river and creek).
+   * Enabled by default; low quality presets can switch them off.
+   */
+  setWaterReflection(enabled: boolean): void {
+    this.water.setReflectionEnabled(enabled);
+    this.creekWater.setReflectionEnabled(enabled);
   }
 
   /** Make a request's consequence visible: three seeded beds by the paddy.

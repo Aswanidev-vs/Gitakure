@@ -1,25 +1,66 @@
 import * as THREE from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 
-// Stylized backwater water ("Backwater Dusk") shared by the Kerala backwater
-// river and the Japanese village creek: muted teal #3E6E74 at the banks
-// stepping down to the deep channel #2A5158 (shifting deeper under dim /
-// monsoon light), a slow #6FA0A0 sheen strip, quiet flowing current layers,
-// faint teal caustics, a thin soft bank foam line, and live ripple rings from
-// bobbers, boats and rain. No planar reflection and no orbiting specular.
+// Painterly golden-hour water shared by the Kerala backwater river and the
+// Japanese village creek: a turquoise-to-deep-teal gradient, warm sun-lit
+// shallows, animated caustics and flowing current streaks, a soft twin bank
+// foam line, a golden sun path and sparkling glints driven by uSunDir, and a
+// cheap 256 px planar reflection rendered with Three's Reflector addon.
 //
 // The sky-facing uniforms follow the same clock as the dome, so the water
 // never disagrees with the horizon behind it. All colour uniforms are
 // THREE.Color values, i.e. linear working space, matching the linear output
 // the renderer tone-maps and converts to sRGB in OutputPass.
+//
+// Reflection pipeline: a Reflector mesh (custom no-op shader, colorWrite and
+// depthWrite off) lives just below the water surface as a child of the water
+// mesh. During the opaque pass its onBeforeRender renders the scene into a
+// small 256 px HalfFloat target from the mirrored camera; the water shader then
+// samples that target through the Reflector's live textureMatrix, waving the
+// projection with the ripple normal. The reflector object itself draws nothing
+// and is hidden on low quality via setReflectionEnabled(false).
 
 const MAX_RIPPLES = 24;
+/** Planar reflection render-target edge in pixels (kept tiny for iGPUs). */
+const REFLECTION_SIZE = 256;
+/** Vertical gap between the animated water plane and the mirror plane. */
+const REFLECTION_PLANE_OFFSET = 0.05;
+/**
+ * Depth of an in-flight reflection render. While one water body renders its
+ * mirror pass, nested reflector passes are skipped and the owning water mesh is
+ * hidden so the target texture is never bound while it is being rendered to.
+ */
+let reflectionPassDepth = 0;
+
+// Reflector only needs the three uniforms it rewrites; the shader itself is a
+// clipped no-op so the mirror pass never draws over the real water surface.
+const WATER_REFLECTOR_PASS_SHADER = {
+  name: 'WaterReflectorPass',
+  uniforms: {
+    color: { value: null },
+    tDiffuse: { value: null },
+    textureMatrix: { value: null },
+  },
+  vertexShader: /* glsl */ `
+    void main() {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    void main() {
+      gl_FragColor = vec4(0.0);
+    }
+  `,
+};
 
 const vertexShader = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec2 vUv;
+  varying vec4 vReflectUv;
   uniform float uTime;
   uniform float uMeanderFreq;
   uniform float uMeanderAmp;
+  uniform mat4 uReflectionMatrix;
   void main() {
     vUv = uv;
     vec3 pos = position;
@@ -29,6 +70,13 @@ const vertexShader = /* glsl */ `
     vec4 world = modelMatrix * vec4(pos, 1.0);
     world.x += sin(world.z * uMeanderFreq) * uMeanderAmp;
     vWorldPos = world.xyz;
+
+    // Reflection projection uses the un-bobbed, meandered surface position so
+    // it lines up with the flat Reflector mirror plane below the waves.
+    vec4 flatWorld = modelMatrix * vec4(position, 1.0);
+    flatWorld.x += sin(flatWorld.z * uMeanderFreq) * uMeanderAmp;
+    vReflectUv = uReflectionMatrix * flatWorld;
+
     gl_Position = projectionMatrix * viewMatrix * world;
   }
 `;
@@ -36,6 +84,7 @@ const vertexShader = /* glsl */ `
 const fragmentShader = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec2 vUv;
+  varying vec4 vReflectUv;
   uniform float uTime;
   uniform vec3 uHorizonColor;
   uniform vec3 uSunColor;
@@ -44,6 +93,9 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uDeepColor;
   uniform vec3 uSheenColor;
   uniform float uOpacity;
+  uniform float uReflectionStrength;
+  uniform float uReflectionEnabled;
+  uniform sampler2D tReflection;
 
   float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -58,65 +110,121 @@ const fragmentShader = /* glsl */ `
     float d = hash(i + vec2(1.0, 1.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
   }
+  float fbm2d(vec2 p) {
+    return noise(p) * 0.6 + noise(p * 2.13 + 7.1) * 0.4;
+  }
 
-  // Stylized Ghibli water caustics interference pattern.
+  // Stylized Ghibli water caustics: domain-warped interference ridges.
   float caustic(vec2 p, float t) {
-    float c1 = sin(p.x * 3.1 + t * 1.2 + sin(p.y * 2.4 - t * 0.9));
-    float c2 = cos(p.y * 3.4 - t * 1.1 + cos(p.x * 2.1 + t * 0.8));
-    return smoothstep(0.65, 0.98, abs(c1 * c2));
+    float w = sin(p.y * 1.8 + t * 0.7) * 0.55;
+    float c1 = sin(p.x * 3.1 + w + t * 1.15 + sin(p.y * 2.4 - t * 0.9));
+    float c2 = cos(p.y * 3.4 - t * 1.05 + cos(p.x * 2.1 + w * 0.6 + t * 0.8));
+    float c3 = sin((p.x + p.y) * 2.2 - t * 0.6 + w);
+    float ridge = abs(c1 * c2) * 0.75 + abs(c3) * 0.25;
+    return smoothstep(0.58, 0.96, ridge);
   }
 
   void main() {
     vec2 uv = vWorldPos.xz * 0.22;
     float edgeDist = abs(vUv.x - 0.5) * 2.0; // 0 center .. 1 banks
+    vec3 viewDir = normalize(cameraPosition - vWorldPos);
 
-    // Two flowing ripple layers moving downstream (+Z).
+    // Three flowing ripple layers drifting downstream (+Z).
     float n1 = noise(uv * vec2(1.6, 0.85) + vec2(uTime * 0.14, -uTime * 0.55));
     float n2 = noise(uv * vec2(2.6, 1.25) + vec2(-uTime * 0.18, -uTime * 0.42));
+    float n3 = noise(uv * vec2(5.0, 2.9) + vec2(uTime * 0.20, -uTime * 0.90));
     vec3 normal = normalize(vec3(
-      (n1 - 0.5) * 0.42 + (n2 - 0.5) * 0.24,
+      (n1 - 0.5) * 0.50 + (n2 - 0.5) * 0.30 + (n3 - 0.5) * 0.16,
       1.0,
-      (n2 - 0.5) * 0.42 - (n1 - 0.5) * 0.24
+      (n2 - 0.5) * 0.46 - (n1 - 0.5) * 0.26 + (n3 - 0.5) * 0.18
     ));
 
-    // Backwater shallows (#3E6E74) stepping into the deep channel (#2A5158).
-    // Under dim or monsoon light the shallow state pulls toward the deep
-    // channel so the body reads as one colour in two states.
+    // Painterly turquoise shallows stepping down into the deep channel. Under
+    // dim or monsoon light the shallow state pulls toward the deep channel so
+    // the body still reads as one colour in two states.
     float horizonLum = dot(uHorizonColor, vec3(0.2126, 0.7152, 0.0722));
     float sunLum = dot(uSunColor, vec3(0.2126, 0.7152, 0.0722));
     float daylight = smoothstep(0.05, 0.52, horizonLum) * smoothstep(0.30, 0.85, sunLum);
     vec3 bankCol = mix(uDeepColor, uShallowColor, daylight);
     float depthFactor = 1.0 - smoothstep(0.15, 0.92, edgeDist);
-    vec3 waterBase = mix(bankCol, uDeepColor, clamp(depthFactor * 0.8 + n1 * 0.15, 0.0, 1.0));
+    float depthMix = clamp(
+      depthFactor * 0.78 + (n1 - 0.5) * 0.22 + (fbm2d(uv * 0.7 + vec2(0.0, uTime * 0.05)) - 0.5) * 0.2,
+      0.0,
+      1.0
+    );
+    vec3 waterBase = mix(bankCol, uDeepColor, depthMix);
 
-    // Underwater caustics calmed to a faint lighter-teal shimmer, a touch
-    // stronger in the shallows.
-    float caust = caustic(vWorldPos.xz * 0.55, uTime);
-    waterBase += uSheenColor * caust * 0.065 * (1.0 - depthFactor * 0.45);
+    // Sunlit turquoise glow hugging the shallows.
+    float shallowGlow = (1.0 - smoothstep(0.55, 1.0, edgeDist)) * (0.6 + 0.4 * n2);
+    waterBase += uShallowColor * shallowGlow * 0.10 * daylight;
 
-    // Grazing Fresnel reflection of the live sky, kept low so the water stays
-    // backwater-teal at midday instead of flipping to sky-aqua.
-    vec3 viewDir = normalize(cameraPosition - vWorldPos);
-    float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), 2.8);
-    vec3 col = mix(waterBase, uHorizonColor * 0.72, fresnel * 0.24);
+    // Visible flowing current streaks sliding downstream (+Z).
+    float streakField = noise(vec2(
+      vWorldPos.x * 0.55 + sin(vWorldPos.z * 0.18 + uTime * 0.2) * 0.8,
+      vWorldPos.z * 0.13 + uTime * 0.42
+    ));
+    float streakFine = noise(vec2(vWorldPos.x * 1.4, vWorldPos.z * 0.32 + uTime * 0.75));
+    float streak = smoothstep(0.58, 0.9, streakField) * smoothstep(0.35, 0.8, streakFine);
+    waterBase += mix(uSheenColor, uSunColor, 0.25) * streak * 0.16 * (0.5 + 0.5 * daylight);
 
-    // Slow sheen strip: one broad, soft band drifting along the channel,
-    // tinted by the sheen colour and the live sun hue. No sharp specular.
+    // Stronger painterly caustics, strongest in the shallower water.
+    float caust = caustic(vWorldPos.xz * 0.62 + vec2(0.0, uTime * 0.05), uTime);
+    float caust2 = caustic(vWorldPos.xz * 0.95 + vec2(3.7, -uTime * 0.08), uTime * 1.15);
+    waterBase += uSheenColor * (caust * 0.17 + caust2 * 0.09) * (1.0 - depthFactor * 0.4);
+
+    // Fresnel-weighted planar scene reflection (or live-sky fallback when the
+    // reflection pass is disabled on low quality).
+    float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), 3.0);
+    vec3 col = waterBase;
+    if (uReflectionEnabled > 0.5) {
+      float w = max(vReflectUv.w, 0.0001);
+      vec2 ruv = vReflectUv.xy / w + normal.xz * 0.045 + vec2(n2 - 0.5, 0.0) * 0.012;
+      ruv = clamp(ruv, vec2(0.003), vec2(0.997));
+      vec3 sampled = texture2D(tReflection, ruv).rgb;
+      vec3 reflCol = mix(sampled, uHorizonColor, 0.08) * 0.94;
+      // Fresnel-weighted so the turquoise body stays visible when looking
+      // down steeply, while grazing views pick up the sky, treeline and lanterns.
+      float planarMix = clamp((0.14 + fresnel * 0.85) * uReflectionStrength, 0.0, 0.55);
+      col = mix(waterBase, reflCol + reflCol * 0.06, planarMix);
+    } else {
+      float skyMix = clamp(0.04 + fresnel * 0.42, 0.0, 0.5);
+      col = mix(waterBase, uHorizonColor * 0.85, skyMix);
+    }
+
+    // Slow sheen band drifting diagonally along the channel.
     float stripWave = vWorldPos.x * 0.24 + sin(vWorldPos.z * 0.09 + uTime * 0.10) * 0.9 - uTime * 0.12;
     float strip = smoothstep(0.62, 1.0, sin(stripWave) * 0.5 + 0.5);
     float sheen = strip * (0.55 + 0.45 * smoothstep(0.35, 0.8, n2));
     float sunUp = clamp(uSunDir.y * 1.6 + 0.35, 0.15, 1.0);
-    vec3 sheenTint = mix(uSheenColor, uSunColor, 0.2);
-    col += sheenTint * sheen * 0.22 * sunUp;
+    col += mix(uSheenColor, uSunColor, 0.2) * sheen * 0.16 * sunUp;
 
-    // Thin soft shoreline foam hugging the banks, teal-white rather than pure white.
+    // Warm golden sun path + sparkling glints driven by the live sun direction.
+    vec3 sunDirN = normalize(uSunDir);
+    vec3 reflRay = reflect(-viewDir, normal);
+    float sunSpec = max(dot(reflRay, sunDirN), 0.0);
+    float glintMask = smoothstep(0.42, 0.82, n3 * 0.55 + n2 * 0.55);
+    float glints = (pow(sunSpec, 46.0) * 1.05 * (0.4 + 0.6 * glintMask) + pow(sunSpec, 180.0) * 1.6) * sunUp;
+    col += uSunColor * glints * (0.45 + 0.55 * daylight);
+    float sunPath = pow(sunSpec, 5.0) * 0.30 * sunUp * daylight;
+    col += mix(uSunColor, vec3(1.0, 0.74, 0.40), 0.4) * sunPath;
+
+    // Soft twin-line shoreline foam hugging the banks.
     float foamNoise = noise(vWorldPos.xz * 1.4 + vec2(0.0, -uTime * 0.5));
-    float foam = smoothstep(0.86, 0.99, edgeDist + (foamNoise - 0.5) * 0.12);
-    vec3 foamCol = mix(uSheenColor, vec3(1.0), 0.6);
-    col = mix(col, foamCol, foam * 0.25);
+    float foamDetail = noise(vWorldPos.xz * 3.2 + vec2(uTime * 0.22, -uTime * 0.85));
+    float foamEdge = edgeDist + (foamNoise - 0.5) * 0.12 + (foamDetail - 0.5) * 0.05;
+    float foam = smoothstep(0.82, 0.985, foamEdge) * (0.62 + 0.38 * smoothstep(0.3, 0.75, foamDetail));
+    float innerFoam =
+      smoothstep(0.76, 0.80, foamEdge) *
+      (1.0 - smoothstep(0.80, 0.86, foamEdge)) *
+      smoothstep(0.55, 0.85, foamNoise) *
+      0.35;
+    vec3 foamCol = mix(uSheenColor, vec3(1.0, 0.98, 0.94), 0.66);
+    col = mix(col, foamCol, clamp(foam * 0.42 + innerFoam, 0.0, 0.6));
 
-    float alpha = clamp(uOpacity + fresnel * 0.08 + foam * 0.08 - (1.0 - depthFactor) * 0.06, 0.78, 0.96);
+    float alpha = clamp(uOpacity + fresnel * 0.06 + foam * 0.10 - (1.0 - depthFactor) * 0.02, 0.80, 0.97);
     gl_FragColor = vec4(col, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -126,6 +234,9 @@ export class WaterSystem {
   readonly group = new THREE.Group();
   private material: THREE.ShaderMaterial;
   private readonly rings: Array<{ mesh: THREE.Mesh; age: number; life: number }> = [];
+  private reflector: Reflector | null = null;
+  private reflectionOn = true;
+  private readonly inverseReflectorWorld = new THREE.Matrix4();
 
   constructor(width: number, length: number, y = -0.6, meanderFreq = 0.045, meanderAmp = 7.5) {
     const geo = new THREE.PlaneGeometry(width, length, 16, 160);
@@ -142,13 +253,17 @@ export class WaterSystem {
         uHorizonColor: { value: new THREE.Color(0xffd7a8) },
         uSunColor: { value: new THREE.Color(0xfff3d6) },
         uSunDir: { value: new THREE.Vector3(0.5, 0.65, 0.4).normalize() },
-        // Backwater Dusk palette. THREE.Color hex setters convert sRGB hex to
-        // the renderer's linear working colour space, so the shader receives
-        // linear values and OutputPass tone-maps / encodes them once.
-        uShallowColor: { value: new THREE.Color(0x3e6e74) }, // backwater
-        uDeepColor: { value: new THREE.Color(0x2a5158) }, // deep channel
-        uSheenColor: { value: new THREE.Color(0x6fa0a0) }, // slow sheen strip
+        // Painterly turquoise backwater: sunlit shallows, deep teal channel and
+        // a pale aqua sheen. THREE.Color converts sRGB hex to linear working
+        // space, matching the linear output the composer tone-maps once.
+        uShallowColor: { value: new THREE.Color(0x3a9a98) },
+        uDeepColor: { value: new THREE.Color(0x1f5a6a) },
+        uSheenColor: { value: new THREE.Color(0x9adbd0) },
         uOpacity: { value: 0.9 },
+        uReflectionStrength: { value: 0.48 },
+        uReflectionEnabled: { value: 1 },
+        uReflectionMatrix: { value: new THREE.Matrix4() },
+        tReflection: { value: null },
       },
     });
 
@@ -156,6 +271,100 @@ export class WaterSystem {
     this.mesh.position.y = y;
     this.mesh.name = 'water';
     this.group.name = 'water-ripples';
+
+    this.attachReflector();
+  }
+
+  /**
+   * Build the 256 px Reflector pass beneath the water surface. Failure is
+   * non-fatal (headless or restricted contexts simply fall back to the live-sky
+   * reflection in the water shader).
+   */
+  private attachReflector(): void {
+    try {
+      const reflector = new Reflector(new THREE.PlaneGeometry(1, 1), {
+        textureWidth: REFLECTION_SIZE,
+        textureHeight: REFLECTION_SIZE,
+        clipBias: 0.003,
+        multisample: 0,
+        color: 0xffffff,
+        shader: WATER_REFLECTOR_PASS_SHADER,
+      });
+      reflector.name = 'water-reflection-pass';
+      // Reflector expects geometry in XY with local normal +Z; lay it flat so
+      // the mirror plane normal points up (+Y), just under the water surface.
+      reflector.rotation.x = -Math.PI / 2;
+      reflector.position.y = -REFLECTION_PLANE_OFFSET;
+      reflector.frustumCulled = false;
+      reflector.renderOrder = -10;
+      const passMaterial = reflector.material as THREE.ShaderMaterial;
+      passMaterial.colorWrite = false;
+      passMaterial.depthWrite = false;
+      passMaterial.depthTest = false;
+      passMaterial.toneMapped = false;
+      this.mesh.add(reflector);
+      this.reflector = reflector;
+      this.material.uniforms.tReflection!.value = reflector.getRenderTarget().texture;
+      this.material.uniforms.uReflectionEnabled!.value = this.reflectionOn ? 1 : 0;
+      reflector.visible = this.reflectionOn;
+      // The Reflector refreshes its textureMatrix during the opaque pass; just
+      // before the transparent water draws, fold that matrix into water world
+      // space so the projection matches the meandered surface exactly.
+      this.mesh.onBeforeRender = () => this.syncReflectionMatrix();
+
+      // Guard the nested scene render: hide this water mesh (its shader samples
+      // the very target being rendered, which WebGL flags as a feedback loop
+      // even for culled back faces) and skip any other reflector pass that the
+      // mirrored camera happens to trigger until this one finishes.
+      const renderPass = reflector.onBeforeRender as (
+        renderer: THREE.WebGLRenderer,
+        scene: THREE.Scene,
+        camera: THREE.Camera,
+      ) => void;
+      reflector.onBeforeRender = (renderer, scene, camera) => {
+        if (reflectionPassDepth > 0) return;
+        const wasVisible = this.mesh.visible;
+        this.mesh.visible = false;
+        reflectionPassDepth++;
+        try {
+          // Reflector's pass uses `this` for getReflectionCamera, so bind it.
+          renderPass.call(reflector, renderer, scene, camera);
+        } finally {
+          reflectionPassDepth--;
+          this.mesh.visible = wasVisible;
+        }
+      };
+    } catch {
+      this.reflector = null;
+      this.material.uniforms.uReflectionEnabled!.value = 0;
+    }
+  }
+
+  private syncReflectionMatrix(): void {
+    const reflector = this.reflector;
+    if (!reflector || !this.reflectionOn) return;
+    const src = reflector.material as THREE.ShaderMaterial;
+    const textureMatrix = src.uniforms.textureMatrix?.value as THREE.Matrix4 | undefined;
+    if (!textureMatrix) return;
+    reflector.updateWorldMatrix(true, false);
+    this.inverseReflectorWorld.copy(reflector.matrixWorld).invert();
+    (this.material.uniforms.uReflectionMatrix!.value as THREE.Matrix4)
+      .copy(textureMatrix)
+      .multiply(this.inverseReflectorWorld);
+  }
+
+  /**
+   * Toggle the planar reflection pass (quality gate). Disabled keeps the water
+   * look intact using the live-sky fallback with no extra scene render.
+   */
+  setReflectionEnabled(enabled: boolean): void {
+    this.reflectionOn = enabled;
+    this.material.uniforms.uReflectionEnabled!.value = enabled && this.reflector ? 1 : 0;
+    if (this.reflector) this.reflector.visible = enabled;
+  }
+
+  get reflectionEnabled(): boolean {
+    return this.reflectionOn;
   }
 
   /** Match the water to the sky it reflects. */
@@ -225,6 +434,13 @@ export class WaterSystem {
       ring.mesh.geometry.dispose();
     }
     this.rings.length = 0;
+    this.mesh.onBeforeRender = () => {};
+    if (this.reflector) {
+      this.reflector.removeFromParent();
+      this.reflector.geometry.dispose();
+      this.reflector.dispose();
+      this.reflector = null;
+    }
     this.mesh.geometry.dispose();
     this.material.dispose();
   }
