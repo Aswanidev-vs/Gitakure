@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Rng } from '@/utils/rng';
 import { MAT, variantMaterial } from '../materials';
-import { bakeGroundShade, blob, cone, taperedCylinder } from '../geometry';
+import { bakeGroundShade, blob, taperedCylinder } from '../geometry';
+import { curvedFrondGeometry } from './foliage';
 
 export interface ArecaParams {
   /** Overall height in metres. */
@@ -17,13 +18,14 @@ export const ARECA_HEIGHT_BAND = { min: 5, max: 8 } as const;
 
 export const DEFAULT_ARECA: ArecaParams = {
   height: 6.5,
-  frondCount: 8,
+  frondCount: 10,
   seed: 11,
 };
 
 /**
  * Areca / betel palm (kavungu): a slender ringed trunk, a green crownshaft and
- * a short crown of arching fronds. Deterministic per seed.
+ * a full crown of arching fronds with a pair of young upright leaves above.
+ * Deterministic per seed.
  */
 export function createAreca(p: Partial<ArecaParams> = {}): THREE.Group {
   const params = { ...DEFAULT_ARECA, ...p };
@@ -45,41 +47,52 @@ export function createAreca(p: Partial<ArecaParams> = {}): THREE.Group {
 
   // Thin trunk: 9-12 cm at the base, barely tapering. The baked contact
   // darkening at the foot is what keeps it from floating on the terrain.
-  const trunk = taperedCylinder(0.11 * rng.range(0.9, 1.1), 0.085, trunkH, 6);
+  const trunk = taperedCylinder(0.11 * rng.range(0.9, 1.1), 0.085, trunkH, 4);
   bakeGroundShade(trunk);
   const trunkMesh = new THREE.Mesh(trunk, variantMaterial(MAT.bark()));
   trunkMesh.castShadow = true;
   tree.add(trunkMesh);
 
   // Green crownshaft above the trunk: the sheath the fronds push out of.
-  const shaft = new THREE.Mesh(taperedCylinder(0.09, 0.06, crownH * 0.55, 6), MAT.bananaStem());
+  const shaft = new THREE.Mesh(taperedCylinder(0.09, 0.06, crownH * 0.62, 4), MAT.bananaStem());
   shaft.position.y = trunkH;
   shaft.castShadow = true;
   tree.add(shaft);
 
-  const crownY = trunkH + crownH * 0.5;
-  for (let i = 0; i < params.frondCount; i++) {
-    const angle = (i / params.frondCount) * Math.PI * 2 + rng.range(-0.22, 0.22);
-    const droop = rng.range(0.55, 1.05);
-    const len = rng.range(1.7, 2.3);
-    // Same trick as the coconut: a flattened cone angled out and drooping.
-    const frond = cone(0.34, len, 4);
-    frond.scale(1, 1, 0.2);
-    frond.rotateX(Math.PI / 2 - droop);
-    frond.rotateY(angle);
-    frond.translate(Math.cos(angle) * 0.06, crownY, Math.sin(angle) * 0.06);
-    const frondMesh = new THREE.Mesh(frond, MAT.palmFrond());
+  const crownY = trunkH + crownH * 0.56;
+  const frondCount = Math.max(4, Math.round(params.frondCount));
+  for (let i = 0; i < frondCount; i++) {
+    const young = i < 2;
+    const angle = (i / frondCount) * Math.PI * 2 + rng.range(-0.24, 0.24);
+    const len = young ? rng.range(1.0, 1.26) : rng.range(1.58, 2.06);
+    const tilt = young ? rng.range(0.45, 0.65) : rng.range(0.95, 1.28);
+    const droop = young ? rng.range(0.2, 0.34) : rng.range(0.42, 0.68);
+    const width = (young ? 0.48 : 0.74) * rng.range(0.88, 1.06);
+    const frond = curvedFrondGeometry({
+      length: len,
+      width,
+      tilt,
+      droop,
+      yaw: angle,
+      fold: 0.36,
+      serration: 0.28,
+      lengthSegments: 5,
+      widthSegments: 4,
+    });
+    frond.translate(Math.cos(angle) * 0.05, crownY, Math.sin(angle) * 0.05);
+    const material = young ? MAT.leafLight() : i % 3 === 1 ? MAT.leafMid() : MAT.palmFrond();
+    const frondMesh = new THREE.Mesh(frond, material);
     frondMesh.castShadow = true;
     tree.add(frondMesh);
   }
 
   // Betel-nut clusters hang just under the crown.
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     const a = rng.range(0, Math.PI * 2);
-    const r = rng.range(0.08, 0.16);
-    const nut = blob(0.09, 1.15, 5);
-    nut.translate(Math.cos(a) * r, crownY - rng.range(0.15, 0.35), Math.sin(a) * r);
-    tree.add(new THREE.Mesh(nut, MAT.leafAutumn()));
+    const r = rng.range(0.08, 0.17);
+    const nut = blob(0.085, 1.2, 4);
+    nut.translate(Math.cos(a) * r, crownY - rng.range(0.18, 0.4), Math.sin(a) * r);
+    tree.add(new THREE.Mesh(nut, i === 0 ? MAT.bananaFruit() : MAT.leafAutumn()));
   }
 
   return tree;
