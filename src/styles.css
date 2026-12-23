@@ -37,6 +37,20 @@
   --gk-motion-state: 120ms;
   --gk-motion-enter: 180ms;
   --gk-motion-modal: 260ms;
+
+  /* Cozy HUD glass: warm umber translucency, cream light, muted brass.
+     Shared by the HUD, minimap, toast, dialogue, prompts and touch controls. */
+  --hud-glass: rgba(28, 20, 16, 0.62);
+  --hud-glass-strong: rgba(22, 15, 11, 0.74);
+  --hud-border: rgba(255, 226, 178, 0.18);
+  --hud-border-strong: rgba(255, 226, 178, 0.32);
+  --hud-cream: #fff3dc;
+  --hud-cream-soft: rgba(255, 243, 220, 0.86);
+  --hud-cream-muted: rgba(255, 243, 220, 0.74);
+  --hud-brass: #f2b23c;
+  --hud-brass-soft: #f7d48a;
+  --hud-shadow: 0 8px 24px rgba(10, 7, 4, 0.4);
+  --hud-blur: blur(12px) saturate(1.12);
 }
 
 * {
@@ -90,19 +104,20 @@ textarea {
 }
 
 /* Diegetic interaction prompt, projected into the scene by CSS2DRenderer.
-   A ticket: opaque indigo, 1px boundary, a 2px brass thread on its left edge.
-   Pointer-events stay off: it is a label, not a control. */
+   A small warm lantern-glass pill with a brass key bead. Pointer-events stay
+   off for the label itself: it is a prompt, not a control surface. */
 .world-prompt {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--parchment-border);
-  border-left: 2px solid var(--gk-hem);
-  border-radius: 4px;
-  background: var(--n-800);
-  color: var(--n-50);
+  padding: 0 14px 0 8px;
+  border: 1px solid var(--hud-border-strong);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(42, 30, 22, 0.72) 0%, rgba(22, 15, 11, 0.78) 100%);
+  -webkit-backdrop-filter: var(--hud-blur);
+  backdrop-filter: var(--hud-blur);
+  color: var(--hud-cream);
   font-family: var(--font-body);
   font-size: 13px;
   font-weight: 500;
@@ -110,6 +125,8 @@ textarea {
   white-space: nowrap;
   pointer-events: auto;
   user-select: none;
+  box-shadow: 0 6px 18px rgba(10, 7, 4, 0.38), inset 0 1px 0 rgba(255, 240, 214, 0.1);
+  text-shadow: 0 1px 2px rgba(12, 8, 5, 0.5);
 }
 
 /* Panels, dialogue and modals own the screen: the world prompt stands down
@@ -127,44 +144,49 @@ textarea {
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 3px;
-  background: var(--n-600);
-  color: var(--n-50);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #f9d079 0%, var(--hud-brass) 100%);
+  color: #2a1a0e;
   font-family: var(--font-body);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  text-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.55), 0 1px 2px rgba(10, 7, 4, 0.35);
 }
 
 .world-prompt kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 3px;
-  background: var(--n-600);
-  color: var(--n-50);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #f9d079 0%, var(--hud-brass) 100%);
+  color: #2a1a0e;
   font-family: var(--font-body);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  text-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.55), 0 1px 2px rgba(10, 7, 4, 0.35);
 }
 
 .world-prompt .prompt-verb {
   font-family: var(--font-body);
   font-size: 13px;
   font-weight: 500;
-  color: var(--n-50);
+  color: var(--hud-cream);
 }
 
 @media (pointer: coarse) {
   .world-prompt {
     height: 44px;
+    padding-right: 16px;
   }
 }
 

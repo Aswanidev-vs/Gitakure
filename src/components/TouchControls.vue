@@ -131,38 +131,60 @@ function toggleRun(): void {
   pointer-events: none;
 }
 
-.touch-controls.disabled .joystick,
-.touch-controls.disabled .touch-btn {
+.touch-controls.disabled .joystick {
   pointer-events: none;
-  background: var(--n-800);
-  border-color: var(--n-600);
-  color: var(--n-400);
+  background: rgba(24, 17, 13, 0.42);
+  border-color: rgba(255, 226, 178, 0.12);
+  box-shadow: none;
+}
+
+.touch-controls.disabled .joystick-ring {
+  border-color: rgba(255, 226, 178, 0.1);
 }
 
 .touch-controls.disabled .joystick-knob {
-  background: var(--n-600);
-  border-color: var(--n-600);
+  background: rgba(255, 240, 214, 0.24);
+  border-color: rgba(255, 226, 178, 0.2);
+  box-shadow: none;
 }
 
-/* Stick field: a cloth pad, not a circle. */
+.touch-controls.disabled .touch-btn {
+  pointer-events: none;
+  background: rgba(24, 17, 13, 0.42);
+  border-color: rgba(255, 226, 178, 0.12);
+  color: rgba(255, 243, 220, 0.5);
+  text-shadow: none;
+  box-shadow: none;
+}
+
+.touch-controls.disabled .touch-btn.primary {
+  background: rgba(206, 186, 150, 0.55);
+  border-color: transparent;
+  color: rgba(47, 33, 23, 0.72);
+}
+
+/* Warm lantern-glass stick with a ceramic knob. */
 .joystick {
   position: absolute;
   left: max(18px, env(safe-area-inset-left));
   bottom: max(22px, env(safe-area-inset-bottom));
   width: 132px;
   height: 132px;
-  border: 1px solid var(--parchment-border);
-  border-radius: 6px;
-  background: var(--n-800);
+  border: 1px solid var(--hud-border-strong, rgba(255, 226, 178, 0.32));
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 42%, rgba(46, 32, 22, 0.5) 0%, rgba(24, 17, 13, 0.68) 100%);
+  -webkit-backdrop-filter: var(--hud-blur, blur(12px) saturate(1.12));
+  backdrop-filter: var(--hud-blur, blur(12px) saturate(1.12));
+  box-shadow: 0 8px 22px rgba(10, 7, 4, 0.35), inset 0 1px 0 rgba(255, 240, 214, 0.12);
   pointer-events: auto;
   touch-action: none;
 }
 
 .joystick-ring {
   position: absolute;
-  inset: 22px;
-  border: 1px solid var(--n-600);
-  border-radius: 4px;
+  inset: 17px;
+  border: 1px solid rgba(255, 226, 178, 0.2);
+  border-radius: 50%;
 }
 
 .joystick-knob {
@@ -172,9 +194,10 @@ function toggleRun(): void {
   width: 52px;
   height: 52px;
   margin: -26px 0 0 -26px;
-  border: 1px solid var(--n-200);
-  border-radius: 4px;
-  background: var(--n-600);
+  border: 2px solid rgba(255, 244, 222, 0.62);
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, #fdecc9 0%, #ecc58d 42%, #c18a4f 100%);
+  box-shadow: 0 6px 14px rgba(10, 7, 4, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.55);
   will-change: transform;
 }
 
@@ -183,56 +206,73 @@ function toggleRun(): void {
   right: max(18px, env(safe-area-inset-right));
   bottom: max(22px, env(safe-area-inset-bottom));
   display: grid;
-  grid-template-columns: repeat(2, 64px);
-  gap: 10px;
+  grid-template-columns: repeat(2, 60px);
+  gap: 8px;
+  justify-items: center;
   pointer-events: none;
 }
 
 .touch-btn {
-  width: 64px;
-  height: 64px;
-  border: 1px solid var(--parchment-border);
-  border-radius: 4px;
-  background: var(--n-800);
-  color: var(--n-50);
+  width: 58px;
+  height: 58px;
+  border: 1px solid var(--hud-border-strong, rgba(255, 226, 178, 0.32));
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, rgba(48, 34, 24, 0.62) 0%, rgba(24, 17, 13, 0.7) 100%);
+  -webkit-backdrop-filter: var(--hud-blur, blur(12px) saturate(1.12));
+  backdrop-filter: var(--hud-blur, blur(12px) saturate(1.12));
+  color: var(--hud-cream, #fff3dc);
   font-family: var(--font-body);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.3;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-shadow: 0 1px 2px rgba(12, 8, 5, 0.5);
+  box-shadow: 0 6px 16px rgba(10, 7, 4, 0.32), inset 0 1px 0 rgba(255, 240, 214, 0.1);
   pointer-events: auto;
   touch-action: none;
-  transition: background-color var(--gk-motion-state) var(--gk-ease);
+  transition: background-color var(--gk-motion-state) var(--gk-ease), border-color var(--gk-motion-state) var(--gk-ease);
 }
 
 .touch-btn:active {
-  background: var(--n-600);
+  border-color: rgba(242, 178, 60, 0.65);
+  background: rgba(242, 178, 60, 0.22);
 }
 
-/* Use is the row's one primary: cloth white with its own brass hem. */
+/* Use is the one primary: warm parchment pill with ink text. */
 .touch-btn.primary {
   grid-column: span 2;
   width: 100%;
-  height: 54px;
-  border: none;
-  border-bottom: 2px solid var(--gk-hem);
-  background: var(--parchment);
-  color: var(--ink);
+  height: 50px;
+  border: 1px solid rgba(255, 238, 205, 0.75);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fdf1d6 0%, #f1d59f 100%);
+  color: #2f2117;
   font-size: 14px;
+  font-weight: 600;
+  text-shadow: none;
+  box-shadow: 0 8px 20px rgba(10, 7, 4, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.6);
 }
 
 .touch-btn.primary:active {
-  background: var(--n-100);
+  background: linear-gradient(180deg, #f6e4bd 0%, #e6c283 100%);
 }
 
-/* Run is a toggle: a field step plus a brass thread, and the label says which. */
+/* Run is a toggle: a brass-tinted field that stays readable and says its state. */
 .touch-btn.on {
-  border-color: var(--n-600);
-  border-left: 3px solid var(--gk-hem);
-  background: var(--n-600);
-  color: var(--n-50);
+  border-color: rgba(242, 178, 60, 0.75);
+  background: linear-gradient(180deg, rgba(242, 178, 60, 0.34) 0%, rgba(160, 104, 34, 0.36) 100%);
+  color: #fff6e2;
+  box-shadow: 0 6px 16px rgba(10, 7, 4, 0.32), inset 0 0 0 1px rgba(247, 212, 138, 0.35);
 }
 
 .touch-btn.on:active {
-  background: var(--n-600);
+  background: rgba(242, 178, 60, 0.44);
+}
+
+.touch-btn:last-child {
+  grid-column: span 2;
+  width: 100%;
+  height: 44px;
+  border-radius: 999px;
+  font-size: 12.5px;
 }
 </style>
