@@ -205,7 +205,12 @@ export function isGroveSpecies(species: PlantSpecies): boolean {
  */
 export function inVistaKeepOutAt(x: number, z: number, species: PlantSpecies): boolean {
   const radius = species === 'elephantEar' ? VISTA_ELEPHANT_EAR_RADIUS : VISTA_TREE_RADIUS;
-  return VISTA_KEEP_OUT.some((c) => Math.hypot(x - c.x, z - c.z) <= radius);
+  const r2 = radius * radius;
+  return VISTA_KEEP_OUT.some((c) => {
+    const dx = x - c.x;
+    const dz = z - c.z;
+    return dx * dx + dz * dz <= r2;
+  });
 }
 
 /**
@@ -234,14 +239,22 @@ export function canPlantAt(
   const soft = species === 'elephantEar';
   const grove = isGroveSpecies(species);
   if (inHousePadAt(x, z, grove ? HOUSE_MARGIN_GROVE : HOUSE_MARGIN_UNDERSTORY)) return false;
-  if (terrain.roadWeightAt(x, z) <= (soft ? ROAD_WEIGHT_ELEPHANT_EAR : ROAD_WEIGHT_TREE)) return false;
   if (inVistaKeepOutAt(x, z, species)) return false;
+  // Road sampling is pricier than the vista test above, so it runs after it;
+  // squared distances keep the trunk-spacing scans sqrt-free (same verdicts).
+  if (terrain.roadWeightAt(x, z) <= (soft ? ROAD_WEIGHT_ELEPHANT_EAR : ROAD_WEIGHT_TREE)) return false;
   const trunkGap = soft ? MIN_ELEPHANT_EAR_SPACING : MIN_TRUNK_SPACING;
+  const trunkGap2 = trunkGap * trunkGap;
   for (const t of trunks) {
-    if (Math.hypot(x - t.x, z - t.z) <= trunkGap) return false;
+    const dx = x - t.x;
+    const dz = z - t.z;
+    if (dx * dx + dz * dz <= trunkGap2) return false;
   }
+  const softGap2 = MIN_ELEPHANT_EAR_SPACING * MIN_ELEPHANT_EAR_SPACING;
   for (const s of softPoints) {
-    if (Math.hypot(x - s.x, z - s.z) <= MIN_ELEPHANT_EAR_SPACING) return false;
+    const dx = x - s.x;
+    const dz = z - s.z;
+    if (dx * dx + dz * dz <= softGap2) return false;
   }
   return true;
 }
@@ -375,7 +388,15 @@ export function planInterleavePlacements(
       for (const species of INTERLEAVE_FOUR) {
         if (out.length >= maxPlants) return out;
         if (inVistaKeepOutAt(gx, gz, species)) continue;
-        if (out.some((p) => p.species === species && Math.hypot(p.x - gx, p.z - gz) <= 20)) continue;
+        if (
+          out.some((p) => {
+            if (p.species !== species) return false;
+            const dx = p.x - gx;
+            const dz = p.z - gz;
+            return dx * dx + dz * dz <= 400;
+          })
+        )
+          continue;
         const rng = new Rng(hashSeed(`${worldSeed}|interleave-coverage|${species}|${gx}|${gz}`));
         for (let i = 0; i < INTERLEAVE_COVERAGE_PROBES; i++) {
           const a = rng.range(0, Math.PI * 2);
@@ -454,7 +475,7 @@ export class VegetationSystem {
     // 3. HERO SAKURA BLOSSOMS (Japanese village & riverside vista)
     // Iconic large riverside sakura framing the village street — the grand
     // painterly canopy of the spawn/menu vista.
-    const heroSakura = createSakura({ height: 7.8, canopyRadius: 1.9, canopyClusters: 14, seed: 101 });
+    const heroSakura = createSakura({ height: 7.8, canopyRadius: 1.9, canopyClusters: 14, seed: 101, detailSegments: 12, leafClusters: 18 });
     const hsX = -13;
     const hsZ = -4;
     const hsY = this.terrain.heightAt(hsX, hsZ);
@@ -477,6 +498,8 @@ export class VegetationSystem {
         canopyRadius: 2.25,
         canopyClusters: 16,
         seed: 700 + i,
+        detailSegments: 11,
+        leafClusters: 16,
       });
       const ty = Math.max(spot.y, this.terrain.heightAt(spot.x, spot.z));
       tree.position.set(spot.x, ty, spot.z);
@@ -494,7 +517,7 @@ export class VegetationSystem {
       { x: 3, z: -16, s: 0.9 },
     ];
     for (const spot of villageSakuras) {
-      const s = createSakura({ height: 5.4 * spot.s, canopyClusters: 14, seed: (spot.x * 19 + spot.z) | 0 });
+      const s = createSakura({ height: 5.4 * spot.s, canopyClusters: 14, seed: (spot.x * 19 + spot.z) | 0, detailSegments: 10, leafClusters: 12 });
       const sy = this.terrain.heightAt(spot.x, spot.z);
       s.position.set(spot.x, sy, spot.z);
       this.group.add(s);
@@ -512,7 +535,7 @@ export class VegetationSystem {
     ];
     for (let i = 0; i < ghibliTreeSpots.length; i++) {
       const spot = ghibliTreeSpots[i]!;
-      const tree = createGhibliTree({ height: spot.h, canopy: spot.h * 0.45, seed: 200 + i });
+      const tree = createGhibliTree({ height: spot.h, canopy: spot.h * 0.45, seed: 200 + i, detailSegments: 10, leafClusters: 14 });
       const ty = this.terrain.heightAt(spot.x, spot.z);
       tree.position.set(spot.x, ty, spot.z);
       this.group.add(tree);
@@ -570,7 +593,8 @@ export class VegetationSystem {
     // 7. MOUNTAIN PINES (ridge elevations and valley fringes)
     const pinePts = this.terrain.scatter(rng, 13, 20, 66);
     for (const p of pinePts) {
-      const pine = createPine({ seed: (p.x * 3 + p.z) | 0 });
+      // Village-spawn pines (r <= 66 m, regularly on screen): hero detail.
+      const pine = createPine({ seed: (p.x * 3 + p.z) | 0, detailSegments: 10 });
       pine.position.set(p.x, p.y, p.z);
       const pineScale = 0.9 + rng.next() * 0.4;
       pine.scale.setScalar(pineScale);
@@ -671,7 +695,7 @@ export class VegetationSystem {
     for (const spot of mapleSpots) {
       const y = this.terrain.heightAt(spot.x, spot.z);
       if (y <= -0.2 || this.inWater(spot.x, spot.z)) continue;
-      const tree = createMaple({ height: spot.h, seed: (spot.x * 17 + spot.z) | 0 });
+      const tree = createMaple({ height: spot.h, seed: (spot.x * 17 + spot.z) | 0, detailSegments: 11, leafClusters: 12 });
       tree.position.set(spot.x, y, spot.z);
       tree.rotation.y = rng.range(0, Math.PI * 2);
       this.group.add(tree);
@@ -782,7 +806,16 @@ export class VegetationSystem {
         break;
     }
 
-    const plant = createPlant(species, { worldSeed, x, z, height });
+    // Interleave sakura/momiji stand inside the ±46 m core where the camera
+    // reads them up close: mid hero detail (9 segments + leaf cards). Outer
+    // ring and wilderness trees keep the cheap background generators.
+    const heroDetail =
+      species === 'sakura'
+        ? { detailSegments: 9, leafClusters: 10 }
+        : species === 'momiji'
+          ? { detailSegments: 9, leafClusters: 8 }
+          : {};
+    const plant = createPlant(species, { worldSeed, x, z, height, ...heroDetail });
     plant.position.set(x, y, z);
     plant.rotation.y = plantRng.range(0, Math.PI * 2);
     plant.userData.interleaveSpecies = species;

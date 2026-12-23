@@ -126,6 +126,9 @@ export class VillageGenerator {
         style: spot.style,
         hasSecondFloor: spot.secondFloor ?? false,
         seed: (spot.x * 31 + spot.z) | 0,
+        // All four main village houses sit on the spawn lane: richer roof
+        // sampling, lattice, braces and plinth wear; outer farmhouse stays standard.
+        detail: 'hero',
       });
       house.position.set(spot.x, y, spot.z);
       house.rotation.y = spot.rot;
@@ -148,7 +151,7 @@ export class VillageGenerator {
     // Vermilion torii straddling the main road at the shrine approach.
     const toriiX = -1;
     const toriiZ = -38;
-    const torii = createTorii({ seed: 42, width: 5.2, height: 4.8, postThickness: 0.3 });
+    const torii = createTorii({ seed: 42, width: 5.2, height: 4.8, postThickness: 0.3, detail: 'hero' });
     torii.position.set(toriiX, this.terrain.heightAt(toriiX, toriiZ), toriiZ);
     torii.rotation.y = 0.05;
     this.group.add(torii);
@@ -168,7 +171,7 @@ export class VillageGenerator {
     this.addBoxCollider(pagodaX, this.terrain.heightAt(pagodaX, pagodaZ), pagodaZ, 1.7, 6, 1.7);
 
     // Kavu-Jinja Sacred Sanctuary Pavilion directly behind the main Torii (-1, -48)
-    const shrinePavilion = createShrineSanctuary({ scale: 1.05 });
+    const shrinePavilion = createShrineSanctuary({ scale: 1.05, detail: 'hero' });
     const shrineMainY = this.terrain.heightAt(-1, -48);
     shrinePavilion.position.set(-1, shrineMainY, -48);
     this.group.add(shrinePavilion);
@@ -177,7 +180,7 @@ export class VillageGenerator {
     // Taiko-bashi arch bridge spanning the eastern creek toward the sakura grove.
     const bridgeBaseY = Math.max(0.2, this.terrain.heightAt(18 + 3.4, -2) - 0.1);
     // Span the full 7.6 m creek carve, not just its inner 6.5 m.
-    const bridge = createBridge({ length: 8, width: 2.6, arch: 0.85, seed: 43 });
+    const bridge = createBridge({ length: 8, width: 2.6, arch: 0.85, seed: 43, detail: 'hero' });
     bridge.position.set(18, bridgeBaseY, -2);
     bridge.rotation.y = 0;
     this.group.add(bridge);
@@ -191,7 +194,7 @@ export class VillageGenerator {
       { x: 2.5, z: -35 },
     ];
     for (const spot of lanternSpots) {
-      const lantern = createStoneLantern({ withLight: true });
+      const lantern = createStoneLantern({ withLight: true, detail: 'hero' });
       const lanternY = this.terrain.heightAt(spot.x, spot.z);
       lantern.position.set(spot.x, lanternY, spot.z);
       lantern.rotation.y = Math.atan2(-spot.x, -spot.z); // face the road/village center
@@ -216,7 +219,7 @@ export class VillageGenerator {
     this.addBoxCollider(benchX, benchY, benchZ, 1.05, 0.6, 0.35);
 
     // Iconic stone lantern beside the riverside bench (Image 1 signature)
-    const benchLantern = createStoneLantern({ withLight: true });
+    const benchLantern = createStoneLantern({ withLight: true, detail: 'hero' });
     benchLantern.position.set(benchX + 1.6, benchY, benchZ + 0.5);
     benchLantern.scale.setScalar(0.86);
     this.group.add(benchLantern);
@@ -297,7 +300,7 @@ export class VillageGenerator {
     }
 
     // Ghibli-style cottage and round-canopy trees near the village.
-    const cottage = createGhibliCottage();
+    const cottage = createGhibliCottage({ detail: 'hero' });
     const cottageX = cx + 14;
     const cottageZ = cz - 6;
     const cottageY = this.terrain.heightAt(cottageX, cottageZ);
@@ -311,7 +314,7 @@ export class VillageGenerator {
 
     for (let i = 0; i < 3; i++) {
       const h = 2.8 + i * 0.4;
-      const t = createGhibliTree({ seed: 100 + i, height: h });
+      const t = createGhibliTree({ seed: 100 + i, height: h, detailSegments: 10, leafClusters: 12 });
       const tx = cottageX - 4 + i * 2.5;
       const tz = cottageZ + 3 + i * 1.5;
       const ty = this.terrain.heightAt(tx, tz);
@@ -363,7 +366,7 @@ export class VillageGenerator {
     this.group.add(northPavilion);
     this.addRotatedBoxCollider(shrineX - 1.5, northPavY, shrineZ - 6, 1.9, 3.8, 1.8, 0.3);
 
-    const shrineLantern = createStoneLantern({ withLight: true });
+    const shrineLantern = createStoneLantern({ withLight: true, detail: 'hero' });
     shrineLantern.position.set(shrineX + 2.2, this.terrain.heightAt(shrineX + 2.2, shrineZ + 1), shrineZ + 1);
     this.group.add(shrineLantern);
 
@@ -623,11 +626,12 @@ export class VillageGenerator {
     this.placeDressing(() => createPaperLantern({ hanging: true, seed: seed + 14 }), 10, 15, -0.2);
     // Extra stone lanterns along lanes.
     for (const spot of [{ x: -7, z: -6 }, { x: 4, z: -14 }, { x: 9, z: 4 }]) {
-      const lantern = createStoneLantern({ withLight: true });
-      lantern.position.set(spot.x, this.terrain.heightAt(spot.x, spot.z), spot.z);
+      const lantern = createStoneLantern({ withLight: true, detail: 'hero' });
+      const lanternY = this.terrain.heightAt(spot.x, spot.z);
+      lantern.position.set(spot.x, lanternY, spot.z);
       lantern.rotation.y = Math.atan2(-spot.x, -spot.z);
       this.group.add(lantern);
-      this.addBoxCollider(spot.x, this.terrain.heightAt(spot.x, spot.z), spot.z, 0.32, 1.7, 0.32);
+      this.addBoxCollider(spot.x, lanternY, spot.z, 0.32, 1.7, 0.32);
     }
     // Small stone shrine near the north hilltop shrine.
     this.placeDressing(() => createSmallStoneShrine({ seed: seed + 15 }), -12, -28, 0.3);

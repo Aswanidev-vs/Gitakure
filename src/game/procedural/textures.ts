@@ -35,6 +35,12 @@ export interface TexturePair {
  * World-aligned tiling for the shared ground detail pair. One UV unit spans a
  * 32 m wilderness chunk (the home terrain rewrites its UVs to the same grid),
  * and the texture repeats 8 times per chunk, i.e. one tile per ~4 m.
+ *
+ * The repeat stays at 8 even though the map is now 1024 px: 1024 px over a
+ * 4 m tile is already 256 px/m (4x the old 256 px tile), so the grain is
+ * crisp at the 6.8 m shoulder camera, while a 16x repeat would halve the
+ * tiling period to 2 m and let the pebble/tuft clusters visibly repeat
+ * across the frame.
  */
 export const GROUND_DETAIL_UV_METERS = 32;
 export const GROUND_DETAIL_REPEAT = 8;
@@ -42,7 +48,13 @@ export const GROUND_DETAIL_REPEAT = 8;
 // 128 px repeated two or three times per wall was visibly soft at the grazing
 // angles the third-person camera uses; 256 quadruples the texel density.
 const TEXTURE_SIZE = 256;
-const MAX_ANISOTROPY = 8;
+// Near-camera detail kinds (ground + the six surface detail maps) were the
+// blurry ones at 256 px, so they bake at 512 px and the ground at 1024 px.
+// The architectural maps stay at 256 px: walls and roofs sit further from
+// the camera and keep startup/memory lean.
+const DETAIL_SIZE = 512;
+const GROUND_DETAIL_SIZE = 1024;
+const MAX_ANISOTROPY = 16;
 
 const cache = new Map<SurfaceTextureKind, TexturePair>();
 let anisotropy = 1;
@@ -78,7 +90,7 @@ function finalizeTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1, sr
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = anisotropy;
-  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -93,6 +105,27 @@ function createPair(size = TEXTURE_SIZE): [HTMLCanvasElement, CanvasRenderingCon
   const bmp = createCanvas(size);
   if (!col || !bmp) return null;
   return [col[0], col[1], bmp[0], bmp[1]];
+}
+
+/**
+ * Draw a high-resolution detail map in the original 256 px logical space:
+ * the canvas CTM scales every path, gradient and line width by
+ * `size / TEXTURE_SIZE`, so the painterly composition (feature sizes in
+ * world terms, stroke counts, tile seams) is identical to the tuned 256 px
+ * maps while rasterisation lands crisp at 512/1024 px. Returns the logical
+ * size the builder should keep using for positions and `wrapDraw`.
+ */
+function detailSpace(
+  size: number,
+  cCtx: CanvasRenderingContext2D,
+  bCtx: CanvasRenderingContext2D,
+): number {
+  const s = size / TEXTURE_SIZE;
+  if (s !== 1) {
+    cCtx.setTransform(s, 0, 0, s, 0, 0);
+    bCtx.setTransform(s, 0, 0, s, 0, 0);
+  }
+  return TEXTURE_SIZE;
 }
 
 /**
@@ -373,10 +406,11 @@ function buildShojiGlow(size = TEXTURE_SIZE): TexturePair | null {
   };
 }
 
-function buildGrass(size = TEXTURE_SIZE): TexturePair | null {
+function buildGrass(size = DETAIL_SIZE): TexturePair | null {
   const pair = createPair(size);
   if (!pair) return null;
   const [cCanvas, cCtx, bCanvas, bCtx] = pair;
+  size = detailSpace(size, cCtx, bCtx);
   cCtx.fillStyle = '#eef0e4';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
@@ -453,10 +487,11 @@ function buildGrass(size = TEXTURE_SIZE): TexturePair | null {
   };
 }
 
-function buildDirtPath(size = TEXTURE_SIZE): TexturePair | null {
+function buildDirtPath(size = DETAIL_SIZE): TexturePair | null {
   const pair = createPair(size);
   if (!pair) return null;
   const [cCanvas, cCtx, bCanvas, bCtx] = pair;
+  size = detailSpace(size, cCtx, bCtx);
   cCtx.fillStyle = '#e9e2d8';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
@@ -534,10 +569,11 @@ function buildDirtPath(size = TEXTURE_SIZE): TexturePair | null {
   };
 }
 
-function buildRock(size = TEXTURE_SIZE): TexturePair | null {
+function buildRock(size = DETAIL_SIZE): TexturePair | null {
   const pair = createPair(size);
   if (!pair) return null;
   const [cCanvas, cCtx, bCanvas, bCtx] = pair;
+  size = detailSpace(size, cCtx, bCtx);
   cCtx.fillStyle = '#ededed';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
@@ -660,10 +696,11 @@ function buildRock(size = TEXTURE_SIZE): TexturePair | null {
   };
 }
 
-function buildSandDetail(size = TEXTURE_SIZE): TexturePair | null {
+function buildSandDetail(size = DETAIL_SIZE): TexturePair | null {
   const pair = createPair(size);
   if (!pair) return null;
   const [cCanvas, cCtx, bCanvas, bCtx] = pair;
+  size = detailSpace(size, cCtx, bCtx);
   cCtx.fillStyle = '#efe8da';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
@@ -766,10 +803,11 @@ function buildSandDetail(size = TEXTURE_SIZE): TexturePair | null {
   };
 }
 
-function buildWoodGrain(size = TEXTURE_SIZE): TexturePair | null {
+function buildWoodGrain(size = DETAIL_SIZE): TexturePair | null {
   const pair = createPair(size);
   if (!pair) return null;
   const [cCanvas, cCtx, bCanvas, bCtx] = pair;
+  size = detailSpace(size, cCtx, bCtx);
   cCtx.fillStyle = '#efefef';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
@@ -856,10 +894,11 @@ function buildWoodGrain(size = TEXTURE_SIZE): TexturePair | null {
   };
 }
 
-function buildLeaf(size = TEXTURE_SIZE): TexturePair | null {
+function buildLeaf(size = DETAIL_SIZE): TexturePair | null {
   const pair = createPair(size);
   if (!pair) return null;
   const [cCanvas, cCtx, bCanvas, bCtx] = pair;
+  size = detailSpace(size, cCtx, bCtx);
   cCtx.fillStyle = '#edf0e6';
   cCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
@@ -947,10 +986,11 @@ function buildLeaf(size = TEXTURE_SIZE): TexturePair | null {
   };
 }
 
-function buildGroundDetail(size = TEXTURE_SIZE): TexturePair | null {
+function buildGroundDetail(size = GROUND_DETAIL_SIZE): TexturePair | null {
   const pair = createPair(size);
   if (!pair) return null;
   const [cCanvas, cCtx, bCanvas, bCtx] = pair;
+  size = detailSpace(size, cCtx, bCtx);
   // Bright base + light-touch darks: the map multiplies the vertex-coloured
   // ground, so its average stays near 0.93 sRGB and the palette keeps its hue
   // and value while grain, tufts and pebbles read as tactile detail.

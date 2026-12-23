@@ -17,6 +17,9 @@ export interface GhibliCottageParams {
   worldSeed?: number;
   x?: number;
   z?: number;
+  /** 'hero' adds close-range lattice/ridge/plinth detail (see house.ts);
+   *  default 'standard' is the authored cost and exact authored height. */
+  detail?: 'standard' | 'hero';
 }
 
 /**
@@ -37,6 +40,7 @@ export function createGhibliCottage(p: Partial<GhibliCottageParams> = {}): THREE
   const h = params.height ?? 2.2;
   const plinthH = 0.28;
   const seed = params.seed ?? 13;
+  const hero = params.detail === 'hero';
   const kit = roofKit(roofKindForBuilding(params.regionKey ?? `ghibli-cottage-${seed}`, params.hamletKey ?? 'gitakure'));
 
   const wallTop = plinthH + h;
@@ -260,6 +264,62 @@ export function createGhibliCottage(p: Partial<GhibliCottageParams> = {}): THREE
   const lanternLight = new THREE.PointLight(0xff9b35, 3.2, 5.5, 2);
   lanternLight.position.set(0.55, wallTop - 0.22, frontZ + 0.35);
   g.add(lanternLight);
+
+  // --- Hero close-range layer (appended last, no rng draws, shared MAT) ----
+  if (hero) {
+    // Finer second kumiko layer behind the door/window face bars.
+    for (const bx of [-0.24, -0.08, 0.08, 0.24]) {
+      at(box(0.02, 1.08, 0.02), MAT.kumiko(), bx, plinthH + 0.2, frontZ + 0.095);
+    }
+    for (const by of [plinthH + 0.61, plinthH + 0.87]) {
+      at(box(0.62, 0.02, 0.02), MAT.kumiko(), 0, by, frontZ + 0.095);
+    }
+    for (const sx of [-1.05, 1.05]) {
+      at(box(0.02, 0.5, 0.02), MAT.kumiko(), sx, winBaseY + 0.06, frontZ + 0.085);
+      at(box(0.5, 0.02, 0.02), MAT.kumiko(), sx, winBaseY + 0.18, frontZ + 0.085);
+    }
+    // Porch plank seams and a stone step up to the deck.
+    for (const sx of [-0.75, -0.25, 0.25, 0.75]) {
+      at(box(0.025, 0.012, 0.5), MAT.woodDark(), sx, 0.23, porchZ);
+    }
+    at(box(1.1, 0.09, 0.4, grounded), MAT.stoneDark(), 0, 0, porchZ + 0.47);
+    at(box(1.14, 0.03, 0.08), MAT.stone(), 0, 0.075, porchZ + 0.63);
+    // Interleaved awning rafter tails.
+    for (let i = 0; i < 4; i++) {
+      const rx = -1.08 + ((i + 0.5) / 4) * 2.16;
+      at(box(0.04, 0.05, 0.4), MAT.rafter(), rx, awnBaseY + awnFlare - 0.13, awnEaveZ - 0.2);
+    }
+    // Plinth masonry joints on all four faces.
+    for (const bx of [-w / 4, 0, w / 4]) {
+      at(box(0.03, 0.2, 0.02), MAT.woodDark(), bx, 0.02, frontZ + 0.18);
+      at(box(0.03, 0.2, 0.02), MAT.woodDark(), bx, 0.02, -frontZ - 0.18);
+    }
+    for (const bz of [-d / 4, 0, d / 4]) {
+      at(box(0.02, 0.2, 0.03), MAT.woodDark(), w / 2 + 0.18, 0.02, bz);
+      at(box(0.02, 0.2, 0.03), MAT.woodDark(), -w / 2 - 0.18, 0.02, bz);
+    }
+    // Beaded tile segments riding the lower hip ridges + brass horn tips.
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const a: readonly [number, number, number] = [sx * lowerHalf, lowerBase + 0.05, sz * lowerHalf];
+        const b: readonly [number, number, number] = [0, lowerApex + 0.05, 0];
+        const along = (t: number): [number, number, number] => [
+          a[0] + (b[0] - a[0]) * t,
+          a[1] + (b[1] - a[1]) * t + 0.05,
+          a[2] + (b[2] - a[2]) * t,
+        ];
+        for (const [t0, t1] of [[0.16, 0.34], [0.4, 0.58], [0.64, 0.82]] as const) {
+          parts.push(orientedBoxPart(along(t0), along(t1), 0.05, 0.04, kit.ridge));
+        }
+        at(new THREE.SphereGeometry(0.045, 6, 6), MAT.brass(), sx * (lowerHalf + 0.38), lowerBase + 0.24, sz * (lowerHalf + 0.38));
+      }
+    }
+    // Chimney course band and noren hems.
+    at(box(0.46, 0.07, 0.46), MAT.fascia(), w * 0.28, wallTop + 0.85, -d * 0.18);
+    for (const nx of [-0.27, 0, 0.27]) {
+      at(box(0.24, 0.04, 0.03), MAT.clothWhite(), nx, plinthH + 1.02, frontZ + 0.145);
+    }
+  }
 
   tintParts(parts, {
     worldSeed: params.worldSeed ?? 0,

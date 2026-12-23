@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
+import { TOON_GRADIENT_MAP } from '../materials';
 
 // Shared low-poly foliage helpers for the tree generators. Everything here is
 // allocation-only-at-build-time and keeps vertex colours riding the shared
@@ -37,6 +39,173 @@ export function paintSolidColor(g: THREE.BufferGeometry, color: THREE.Color): TH
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   return g;
+}
+
+const WHITE_PAINT = new THREE.Color(1, 1, 1);
+
+export interface MergeMeshOpts {
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+  name?: string;
+}
+
+/**
+ * Merge same-material geometries (already in final local space) into one mesh
+ * via `mergeGeometries`, normalising attribute layouts first: vertex-coloured
+ * materials get a white `color` where a part has none (baked ground shade on
+ * the parts that carry it survives untouched), plain materials have any stray
+ * `color` stripped, and mixed index presence is unified by de-indexing.
+ * Returns null when the merge fails so callers can fall back to part meshes.
+ * Source geometries are disposed after a successful multi-source merge.
+ */
+export function mergedMesh(
+  geometries: THREE.BufferGeometry[],
+  material: THREE.Material,
+  opts: MergeMeshOpts = {},
+): THREE.Mesh | null {
+  if (geometries.length === 0) return null;
+  const vertexColors = (material as THREE.MeshToonMaterial).vertexColors === true;
+  const anyIndexed = geometries.some((g) => g.index !== null);
+  const anyPlain = geometries.some((g) => g.index === null);
+  const prepared = geometries.map((g) => {
+    let out = g;
+    if (anyIndexed && anyPlain && out.index) out = out.toNonIndexed();
+    if (vertexColors) {
+      if (!out.getAttribute('color')) paintSolidColor(out, WHITE_PAINT);
+    } else if (out.getAttribute('color')) {
+      out.deleteAttribute('color');
+    }
+    return out;
+  });
+  let merged: THREE.BufferGeometry | null;
+  if (prepared.length === 1) {
+    merged = prepared[0]!;
+  } else {
+    merged = BufferGeometryUtils.mergeGeometries(prepared, false);
+    if (!merged) return null;
+    for (const g of prepared) g.dispose();
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+  }
+  const mesh = new THREE.Mesh(merged, material);
+  if (opts.name) mesh.name = opts.name;
+  mesh.castShadow = opts.castShadow ?? false;
+  mesh.receiveShadow = opts.receiveShadow ?? false;
+  return mesh;
+}
+
+/** Add `mergedMesh(...)` to the group, or the raw parts when merging fails. */
+export function addMerged(
+  group: THREE.Group,
+  geometries: THREE.BufferGeometry[],
+  material: THREE.Material,
+  opts: MergeMeshOpts = {},
+): void {
+  const mesh = mergedMesh(geometries, material, opts);
+  if (mesh) {
+    group.add(mesh);
+    return;
+  }
+  for (const g of geometries) {
+    const m = new THREE.Mesh(g, material);
+    if (opts.name) m.name = opts.name;
+    m.castShadow = opts.castShadow ?? false;
+    m.receiveShadow = opts.receiveShadow ?? false;
+    group.add(m);
+  }
+}
+
+/**
+ * Add same-material geometries merged in fixed-size chunks (used where a full
+ * per-material merge would collapse a tree below a pinned mesh-count floor).
+ */
+export function addMergedChunks(
+  group: THREE.Group,
+  geometries: THREE.BufferGeometry[],
+  material: THREE.Material,
+  chunkSize: number,
+  opts: MergeMeshOpts = {},
+): void {
+  const size = Math.max(1, Math.round(chunkSize));
+  for (let i = 0; i < geometries.length; i += size) {
+    addMerged(group, geometries.slice(i, i + size), material, opts);
+  }
+}
+
+let leafCardMat: THREE.MeshToonMaterial | null = null;
+
+/**
+ * Shared double-sided vertex-coloured toon material for leaf-cluster cards.
+ * Cards carry their own pink/green shading in vertex colours (bright centre,
+ * darker rim), so the material colour stays white and one singleton serves
+ * every hero tree — no per-tree material allocation.
+ */
+export function leafCardMaterial(): THREE.MeshToonMaterial {
+  if (!leafCardMat) {
+    leafCardMat = new THREE.MeshToonMaterial({
+      vertexColors: true,
+      gradientMap: TOON_GRADIENT_MAP,
+      side: THREE.DoubleSide,
+    });
+  }
+  return leafCardMat;
+}
+
+export interface LeafClusterSpec {
+  x: number;
+  y: number;
+  z: number;
+  /** Card diameter in metres; the card is squashed to 78% vertically. */
+  size: number;
+  /** Yaw of the crossing planes (radians). */
+  yaw: number;
+  /** Lean of the planes from vertical (radians, small). */
+  tilt: number;
+  /** Edge tint; the centre vertex is lightened from it. */
+  color: THREE.Color;
+}
+
+/**
+ * Hero-tree leaf detail: crossed octagonal "puff" cards (3 planes at 60°) on
+ * canopy surfaces, merged into a single geometry per tree. The octagon fan
+ * silhouette plus centre-to-rim vertex-colour gradient reads as a painterly
+ * leaf cluster at ~6 m camera distance without any texture or alphaTest.
+ * Centres of the fans sit on the sampled canopy surface so cards stay inside
+ * the lobe silhouette and bounds.
+ */
+export function createLeafClusterCards(specs: readonly LeafClusterSpec[]): THREE.BufferGeometry | null {
+  if (specs.length === 0) return null;
+  const geos: THREE.BufferGeometry[] = [];
+  for (const spec of specs) {
+    for (let p = 0; p < 3; p++) {
+      const g = new THREE.CircleGeometry(spec.size * 0.5, 8);
+      g.scale(1, 0.78, 1);
+      // Vertex colours: vertex 0 is the fan centre (sunlit), rim verts shaded.
+      const pos = g.getAttribute('position');
+      const colors = new Float32Array(pos.count * 3);
+      const c = spec.color;
+      for (let i = 0; i < pos.count; i++) {
+        const f = i === 0 ? 1.22 : 0.82 + 0.1 * Math.sin(i * 2.4);
+        colors[i * 3] = c.r * f;
+        colors[i * 3 + 1] = c.g * f;
+        colors[i * 3 + 2] = c.b * f;
+      }
+      g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      g.rotateX(spec.tilt);
+      g.rotateY(spec.yaw + (p * Math.PI) / 3);
+      g.translate(spec.x, spec.y, spec.z);
+      geos.push(g);
+    }
+  }
+  const merged = BufferGeometryUtils.mergeGeometries(geos, false);
+  if (!merged) {
+    for (const g of geos) g.dispose();
+    return null;
+  }
+  for (const g of geos) g.dispose();
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  return merged;
 }
 
 export interface ColoredPart {

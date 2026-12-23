@@ -40,6 +40,9 @@ interface Candidate {
   x: number;
   y: number;
   z: number;
+  /** Squared distance to the origin, set only by the village-dressing scan
+   *  so nearest-first selection never recomputes (or sqrts) it. */
+  d2?: number;
 }
 
 const SPECS: readonly PropSpec[] = [
@@ -215,29 +218,76 @@ export class InstancedProps {
 
   private buildVillageDressing(seed: number): { instanceCount: number; drawCalls: number } {
     const rng = new Rng(seed + 7777);
-    // Candidate points around the village, paths and riverbanks.
+    const riverHalf = this.terrain.opts.riverHalfWidth;
+    // Candidate points around the village, paths and riverbanks. The accept
+    // set and the rng draw order are unchanged from the straightforward scan;
+    // only the gate order changed: cheap squared-distance gates run first and
+    // the expensive roadWeightAt (sample-loop + fbm) runs only for the corner
+    // candidates at >= 34 m, which are the only ones the near-village disc
+    // does not already accept. riverDist is computed once per candidate and
+    // reused for both the dry check and the bank gate (the jittered pz makes
+    // a per-row river-cache key inexact, so the value is cached per point).
     const points: Candidate[] = [];
     for (let x = -32; x <= 32; x += 0.9) {
       for (let z = -32; z <= 32; z += 0.9) {
         const px = x + rng.range(-0.35, 0.35);
         const pz = z + rng.range(-0.35, 0.35);
-        const py = this.terrain.heightAt(px, pz);
-        if (!this.isDry(px, pz, py)) continue;
-        if (HOUSE_PADS.some((pad) => Math.hypot((px - pad.x) / pad.rx, (pz - pad.z) / pad.rz) < 1.15)) continue;
-        if (CLEARINGS.some((c) => Math.hypot(px - c.x, pz - c.z) < CLEARING_RADIUS)) continue;
-        const roadW = this.terrain.roadWeightAt(px, pz);
-        const nearPath = roadW > 0.2 && roadW < 0.92;
+        // Pure-XZ gates first (pads, channels, clearings): rejected candidates
+        // never pay for heightAt. Same AND of predicates as the old order.
+        let inPad = false;
+        for (const pad of HOUSE_PADS) {
+          const nx = (px - pad.x) / pad.rx;
+          const nz = (pz - pad.z) / pad.rz;
+          if (nx * nx + nz * nz < 1.3225) { inPad = true; break; }
+        }
+        if (inPad) continue;
         const riverDist = Math.abs(px - this.terrain.riverCenterAt(pz));
-        const nearRiverBank = riverDist > this.terrain.opts.riverHalfWidth && riverDist < this.terrain.opts.riverHalfWidth + 4.0;
-        const nearVillage = Math.hypot(px, pz) < 34;
-        if (!(nearPath || nearRiverBank || nearVillage)) continue;
-        points.push({ x: px, y: py, z: pz });
+        if (riverDist < riverHalf + 0.6) continue;
+        if (pz > -26 && pz < 22 && Math.abs(px - this.terrain.creekCenterAt(pz)) < 4.3) continue;
+        let inClearing = false;
+        for (const c of CLEARINGS) {
+          const dx = px - c.x;
+          const dz = pz - c.z;
+          if (dx * dx + dz * dz < CLEARING_RADIUS * CLEARING_RADIUS) { inClearing = true; break; }
+        }
+        if (inClearing) continue;
+        const py = this.terrain.heightAt(px, pz);
+        if (py <= DRY_FLOOR) continue;
+        const d2 = px * px + pz * pz;
+        if (d2 >= 1156) {
+          const roadW = this.terrain.roadWeightAt(px, pz);
+          const nearPath = roadW > 0.2 && roadW < 0.92;
+          const nearRiverBank = riverDist > riverHalf && riverDist < riverHalf + 4.0;
+          if (!nearPath && !nearRiverBank) continue;
+        }
+        points.push({ x: px, y: py, z: pz, d2 });
       }
     }
-    // Sort by distance to origin so densest near village.
-    points.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
 
-    const take = (n: number, offset = 0) => points.slice(offset, offset + n);
+    // Nearest-first selection without sorting every accepted point: the specs
+    // below consume at most 420+70+260+520 slices off the front. Bucket by
+    // whole-metre distance bands (monotonic in d2), sort bands nearest-first,
+    // and stop once enough points are served — bands are pushed in scan
+    // order, so the stable within-band sort keeps the old full sort's
+    // tie-break and the served points are exactly the same.
+    const specCounts = [
+      Math.min(420, points.length),
+      Math.min(70, Math.floor(points.length / 6)),
+      Math.min(260, Math.floor(points.length / 2)),
+      Math.min(520, points.length),
+    ];
+    const need = Math.min(points.length, specCounts[0]! + specCounts[1]! + specCounts[2]! + specCounts[3]!);
+    const bands: Candidate[][] = Array.from({ length: 64 }, () => []);
+    for (const pt of points) bands[Math.min(63, Math.sqrt(pt.d2 ?? 0) | 0)]!.push(pt);
+    const selected: Candidate[] = [];
+    for (const band of bands) {
+      if (selected.length >= need) break;
+      band.sort((a, b) => (a.d2 ?? 0) - (b.d2 ?? 0));
+      for (const pt of band) {
+        if (selected.length >= need) break;
+        selected.push(pt);
+      }
+    }
 
     // Geometry builders.
     const pebbleGeo = new THREE.IcosahedronGeometry(0.09, 0);
@@ -269,35 +319,35 @@ export class InstancedProps {
       sway: boolean;
       scale: number;
     }> = [
-      { geo: pebbleGeo, mat: MAT.stone(), count: Math.min(420, points.length), sway: false, scale: 1 },
-      { geo: rockGeo, mat: MAT.stoneDark(), count: Math.min(70, Math.floor(points.length / 6)), sway: false, scale: 1 },
-      { geo: flowerGeo, mat: swayMatFlower, count: Math.min(260, Math.floor(points.length / 2)), sway: true, scale: 1 },
-      { geo: grassGeo, mat: swayMatGrass, count: Math.min(520, points.length), sway: true, scale: 1 },
+      { geo: pebbleGeo, mat: MAT.stone(), count: specCounts[0]!, sway: false, scale: 1 },
+      { geo: rockGeo, mat: MAT.stoneDark(), count: specCounts[1]!, sway: false, scale: 1 },
+      { geo: flowerGeo, mat: swayMatFlower, count: specCounts[2]!, sway: true, scale: 1 },
+      { geo: grassGeo, mat: swayMatGrass, count: specCounts[3]!, sway: true, scale: 1 },
     ];
 
     let instanceCount = 0;
     let drawCalls = 0;
     let offset = 0;
+    const dummy = new THREE.Object3D();
     for (const spec of specs) {
-      const pts = take(spec.count, offset);
+      const pts = selected.slice(offset, offset + spec.count);
       offset += spec.count;
       if (pts.length === 0) continue;
-      const dummy = new THREE.Object3D();
-      const matrices: THREE.Matrix4[] = [];
       const prng = new Rng(seed + spec.count);
-      for (const pt of pts) {
+      // setMatrixAt copies into the instance buffer, so the per-instance
+      // Matrix4 clones the old loop allocated are unnecessary.
+      const instanced = new THREE.InstancedMesh(spec.geo, spec.mat, pts.length);
+      instanced.name = `village-dressing:${spec.sway ? 'sway' : 'static'}`;
+      instanced.matrixAutoUpdate = false;
+      for (let k = 0; k < pts.length; k++) {
+        const pt = pts[k]!;
         dummy.position.set(pt.x, pt.y, pt.z);
         dummy.rotation.set(0, prng.range(0, Math.PI * 2), 0);
         const j = 0.85 + prng.next() * 0.3;
         dummy.scale.setScalar(spec.scale * j);
         dummy.updateMatrix();
-        matrices.push(dummy.matrix.clone());
+        instanced.setMatrixAt(k, dummy.matrix);
       }
-      const material = spec.sway ? spec.mat : spec.mat;
-      const instanced = new THREE.InstancedMesh(spec.geo, material, matrices.length);
-      instanced.name = `village-dressing:${spec.sway ? 'sway' : 'static'}`;
-      instanced.matrixAutoUpdate = false;
-      for (let k = 0; k < matrices.length; k++) instanced.setMatrixAt(k, matrices[k]!);
       instanced.instanceMatrix.needsUpdate = true;
       instanced.receiveShadow = true;
       instanced.frustumCulled = true;
@@ -305,7 +355,7 @@ export class InstancedProps {
       this.instancedMeshes.push(instanced);
       this.group.add(instanced);
       drawCalls++;
-      instanceCount += matrices.length;
+      instanceCount += pts.length;
     }
 
     return { instanceCount, drawCalls };

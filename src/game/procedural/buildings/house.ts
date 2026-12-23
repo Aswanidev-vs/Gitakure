@@ -17,6 +17,11 @@ export interface HouseParams {
   style: 'japanese' | 'kerala';
   hasSecondFloor?: boolean;
   seed: number;
+  /** 'hero' layers extra close-range detail (denser roof sampling, deeper
+   *  shoji lattice, braces, nosings, plinth weathering) for the houses the
+   *  player stands next to; 'standard' (default) is the authored cost. Hero
+   *  extras never draw from the seeded rng or move the silhouette. */
+  detail?: 'standard' | 'hero';
   /** Names the house inside its hamlet's two-roof-material cap. */
   regionKey?: string;
   hamletKey?: string;
@@ -70,6 +75,33 @@ function bakeRoofWear(geometry: THREE.BufferGeometry, seed: number, lowY: number
 }
 
 /**
+ * Hero plinth weathering: multiplies a ground-darkening gradient into the
+ * part's existing vertex colours (or creates them), so stone courses read as
+ * damp at the foot and dry at the water-table without a texture. Seeded hash
+ * jitter only — no rng draws, so standard geometry is untouched.
+ */
+function bakePlinthWear(geometry: THREE.BufferGeometry, seed: number): void {
+  const position = geometry.getAttribute('position');
+  if (!position) return;
+  const existing = geometry.getAttribute('color');
+  const colors = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    const t = THREE.MathUtils.clamp(position.getY(i) / 0.36, 0, 1);
+    const n = Math.sin(i * 7.233 + seed * 3.7 + position.getX(i) * 5.1) * 43758.5453;
+    const jitter = 0.94 + (n - Math.floor(n)) * 0.09;
+    const shade = (0.72 + 0.28 * t) * jitter;
+    const moss = (1 - t) * 0.1;
+    const r = existing ? existing.getX(i) : 1;
+    const g = existing ? existing.getY(i) : 1;
+    const b = existing ? existing.getZ(i) : 1;
+    colors[i * 3] = r * shade * (1 - moss);
+    colors[i * 3 + 1] = g * shade * (1 - moss * 0.3);
+    colors[i * 3 + 2] = b * shade * (1 - moss * 0.55);
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+}
+
+/**
  * Countryside house generator ("Nalukettu-Machiya" fusion residence): layered
  * swept tiled roof with tile ridges and a curved veranda skirt, glowing shoji
  * lattice windows, teak engawa, carved brackets, laterite/stone plinth,
@@ -81,6 +113,7 @@ function bakeRoofWear(geometry: THREE.BufferGeometry, seed: number, lowY: number
  */
 export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
   const params = { ...DEFAULT_HOUSE, ...p };
+  const hero = params.detail === 'hero';
   const g = new THREE.Group();
   const { width: w, depth: d, wallHeight: wh, roofOverhang: ov } = params;
   const rng = new Rng(params.seed);
@@ -316,8 +349,11 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
   // --- Main roof: curved slab, raised courses, tile ridges and shared eave ---
   const run = d / 2 + ov;
   const flare = kerala ? rng.range(0.3, 0.42) : rng.range(0.18, 0.29);
-  const segments = rng.int(7, 9);
-  const courses = rng.int(5, 7);
+  // Hero roofs sample the same curve and wear the same courses envelope with
+  // denser segments / two extra courses — a smoother read up close, no extra
+  // rng draws and no silhouette change.
+  const segments = rng.int(7, 9) + (hero ? 3 : 0);
+  const courses = rng.int(5, 7) + (hero ? 2 : 0);
 
   const roof = (roofWidth: number, roofRun: number, rise: number, baseY: number, ridgeLength: number, overhang: number, seed: number) => {
     const built = curvedRoof({
@@ -341,7 +377,7 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
     const tileCount = Math.max(4, Math.round(ridgeLength / 0.72));
     for (let i = 0; i < tileCount; i++) {
       const tx = -ridgeLength / 2 + 0.3 + (i / Math.max(1, tileCount - 1)) * (ridgeLength - 0.6);
-      const tile = new THREE.CylinderGeometry(0.062, 0.062, 0.3, 6);
+      const tile = new THREE.CylinderGeometry(0.062, 0.062, 0.3, hero ? 10 : 6);
       tile.rotateZ(Math.PI / 2);
       add(tile, kit.ridge, [tx, baseY + rise + 0.11, 0]);
     }
@@ -349,7 +385,7 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
       slab(0.2, 0.17, 0.4, kit.ridge, sx * (ridgeLength / 2 - 0.02), baseY + rise - 0.02, 0);
     }
     const eaveY = baseY + flare - 0.16;
-    for (const part of eaveAssembly({ width: roofWidth, run: roofRun, eaveY, overhang, seed })) parts.push(part);
+    for (const part of eaveAssembly({ width: roofWidth, run: roofRun, eaveY, overhang, seed, rafterBonus: hero ? 4 : 0 })) parts.push(part);
   };
 
   const roofBaseY = wallTop - 0.05;
@@ -405,8 +441,8 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
     rise: 0.36,
     flare: skirtFlare,
     thickness: 0.1,
-    segments: 5,
-    courses: 4,
+    segments: hero ? 8 : 5,
+    courses: hero ? 6 : 4,
   });
   const skirtZ = frontZ - 0.04;
   bakeRoofWear(skirt.deck, params.seed + 71, -0.1, 0.4);
@@ -524,13 +560,98 @@ export function createHouse(p: Partial<HouseParams> = {}): THREE.Group {
     const upperTileCount = Math.max(3, Math.round((sW + uOv * 2) / 0.7));
     for (let i = 0; i < upperTileCount; i++) {
       const tx = -(sW + uOv * 2) * 0.42 + (i / Math.max(1, upperTileCount - 1)) * (sW + uOv * 2) * 0.84;
-      const tile = new THREE.CylinderGeometry(0.05, 0.05, 0.24, 6);
+      const tile = new THREE.CylinderGeometry(0.05, 0.05, 0.24, hero ? 10 : 6);
       tile.rotateZ(Math.PI / 2);
       add(tile, kit.ridge, [tx, upperTop + uRh + 0.06, 0]);
     }
     for (const sz of [-1, 1]) {
       const eaveY = upperTop - 0.05 + flare - 0.14;
       slab(sW + uOv * 2 + 0.08, 0.14, 0.06, fascia, 0, eaveY, sz * (sD / 2 + uOv));
+    }
+  }
+
+  // --- Hero close-range layer (appended last, no rng draws: every part above
+  // keeps its index, tint hash and silhouette; shared MAT only) -------------
+  if (hero) {
+    // Plinth courses gain damp-foot weathering in vertex colour.
+    for (const part of parts) {
+      if (part.material === plinthMat || part.material === trimStone) bakePlinthWear(part.geometry, params.seed);
+    }
+    // Deeper shoji lattice: a second, finer bar layer set behind the face bars.
+    for (const bx of [-0.94, -0.715, -0.49, -0.265]) {
+      slab(0.022, 1.78, 0.02, timber, bx, verandaTop + 0.1, doorZ + 0.032);
+    }
+    for (const by of [verandaTop + 0.67, verandaTop + 1.05, verandaTop + 1.43]) {
+      slab(1.0, 0.022, 0.02, timber, doorX, by, doorZ + 0.032);
+    }
+    for (const bx of [1.1375, 1.3125, 1.4875, 1.6625]) {
+      slab(0.02, 0.82, 0.02, timber, bx, baseTop + 1.14, doorZ + 0.035);
+    }
+    slab(1.18, 0.022, 0.02, timber, winX, baseTop + 1.54, doorZ + 0.035);
+    for (const sx of [1, -1]) {
+      for (const bz of [-0.3, -0.1, 0.1, 0.3]) {
+        slab(0.02, 0.8, 0.02, timber, sx * (sideX + 0.115), baseTop + 1.14, bz);
+      }
+      slab(0.02, 0.022, 1.14, timber, sx * (sideX + 0.115), baseTop + 1.58, 0);
+    }
+    // Corner knee braces in the wall plane + brass pegs at the rail joints.
+    for (const sz of [1, -1]) {
+      for (const sx of [-1, 1]) {
+        parts.push(
+          orientedBoxPart(
+            [sx * (w / 2 - 0.12), baseTop + 0.18, sz * (frontZ + 0.07)],
+            [sx * (w / 2 - 0.82), baseTop + 1.0, sz * (frontZ + 0.07)],
+            0.07,
+            0.045,
+            timber,
+          ),
+        );
+      }
+      for (const px of [-w / 2 + 0.12, -w / 4, w / 4, w / 2 - 0.12]) {
+        slab(0.05, 0.05, 0.03, brass, px, baseTop + 1.08, sz * (frontZ + 0.1));
+        slab(0.05, 0.05, 0.03, brass, px, wallTop - 0.15, sz * (frontZ + 0.1));
+      }
+    }
+    // Engawa: interleaved plank seams and proud step nosings.
+    for (let i = 0; i < 6; i++) {
+      const sx = -w / 2 + 0.45 + ((i + 0.5) / 6) * (w - 0.9);
+      slab(0.022, 0.014, verandaDepth - 0.14, timber, sx, 0.478, verandaZ);
+    }
+    slab(1.9, 0.04, 0.07, trimStone, stepX, 0.12, frontZ + verandaDepth + 0.42);
+    slab(1.7, 0.035, 0.06, trimStone, stepX, 0.28, frontZ + verandaDepth + 0.15);
+    // Eave bead under the fascia + a second, thinner barge strip on the gables.
+    const beadY = roofBaseY + flare - 0.2;
+    for (const sz of [-1, 1]) {
+      slab(w + ov * 2 + 0.08, 0.045, 0.05, kit.ridge, 0, beadY, sz * (run - 0.02));
+    }
+    for (const sx of [-1, 1]) {
+      const gableX = sx * (w / 2 + ov * 0.92) + sx * 0.055;
+      for (const sz of [-1, 1]) {
+        parts.push(
+          orientedBoxPart(
+            [gableX, wallTop + flare + 0.01, sz * (frontZ + ov - 0.04)],
+            [gableX, wallTop + params.roofHeight + 0.01, sz * 0.1],
+            0.045,
+            0.06,
+            kit.ridge,
+          ),
+        );
+      }
+    }
+    // Extra exposed rafter tails interleaved under the veranda skirt.
+    for (let i = 0; i < 6; i++) {
+      const rx = -skirtWidth / 2 + 0.55 + ((i + 0.5) / 6) * (skirtWidth - 1.1);
+      slab(0.045, 0.065, 0.52, rafter, rx, skirtRafterY, skirtEaveZ - 0.28);
+    }
+    // Noren hems / kerala toran bells finish the doorway cloth.
+    if (!kerala) {
+      for (const nx of [doorX - 0.37, doorX, doorX + 0.37]) {
+        slab(0.33, 0.045, 0.045, MAT.clothWhite(), nx, verandaTop + 1.37, doorZ + 0.1);
+      }
+    } else {
+      for (let i = 0; i < 5; i++) {
+        add(new THREE.CylinderGeometry(0.02, 0.028, 0.05, 6), brass, [doorX - 0.42 + i * 0.21, verandaTop + 1.75, doorZ + 0.1]);
+      }
     }
   }
 

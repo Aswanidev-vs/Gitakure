@@ -427,14 +427,15 @@ export class WildernessSystem {
     const centerX = cx * WILDERNESS_CHUNK_SIZE + WILDERNESS_CHUNK_SIZE / 2;
     const centerZ = cz * WILDERNESS_CHUNK_SIZE + WILDERNESS_CHUNK_SIZE / 2;
     const position = geometry.attributes.position;
+    const posArr = position.array as Float32Array;
     const colors = new Float32Array(position.count * 3);
     const color = new THREE.Color();
 
     for (let i = 0; i < position.count; i++) {
-      const x = centerX + position.getX(i);
-      const z = centerZ + position.getZ(i);
+      const x = centerX + posArr[i * 3]!;
+      const z = centerZ + posArr[i * 3 + 2]!;
       const y = this.terrain.heightAt(x, z);
-      position.setY(i, y);
+      posArr[i * 3 + 1] = y;
       this.terrain.groundColorAt(x, z, y, color);
       colors[i * 3] = color.r;
       colors[i * 3 + 1] = color.g;

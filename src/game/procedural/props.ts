@@ -122,12 +122,16 @@ export function createBush(p: Partial<BushParams> = {}): THREE.Group {
 
 export interface StoneLanternParams {
   withLight?: boolean;
+  /** 'hero' adds close-range masonry bands, chamber mullions and a brass
+   *  collar inside the same 1.66 m envelope. Default 'standard'. */
+  detail?: 'standard' | 'hero';
 }
 
 export function createStoneLantern(p: StoneLanternParams = {}): THREE.Group {
   const g = new THREE.Group();
   g.name = 'stone-lantern';
   const stoneMat = MAT.stone();
+  const hero = p.detail === 'hero';
 
   const parts: Part[] = [];
   const at = (
@@ -146,18 +150,39 @@ export function createStoneLantern(p: StoneLanternParams = {}): THREE.Group {
 
   // Post / column
   at(box(0.24, 0.6, 0.24), stoneMat, 0, 0.27, 0);
+  if (hero) {
+    // Carved neck ring and mid-post collar (masonry articulation).
+    at(new THREE.CylinderGeometry(0.27, 0.3, 0.05, 12), MAT.stoneDark(), 0, 0.27, 0);
+    at(new THREE.CylinderGeometry(0.28, 0.3, 0.045, 12), MAT.stoneDark(), 0, 0.825, 0);
+  }
 
   // Platform (chudai)
   at(box(0.55, 0.1, 0.55), stoneMat, 0, 0.87, 0);
 
   // Light chamber (hibukuro) - warm amber paper core (spec §4.1/§5.3).
   at(box(0.34, 0.32, 0.34), MAT.shojiGlow(), 0, 0.97, 0);
+  if (hero) {
+    // Corner mullions and head rails framing the glowing chamber.
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        at(box(0.026, 0.34, 0.026), MAT.stoneDark(), sx * 0.165, 0.96, sz * 0.165);
+      }
+    }
+    for (const sz of [-1, 1]) {
+      at(box(0.36, 0.026, 0.026), MAT.stoneDark(), 0, 1.28, sz * 0.165);
+    }
+  }
 
   // Roof (kasa) - 4-sided flared pagoda roof
   at(new THREE.ConeGeometry(0.52, 0.25, 4), stoneMat, 0, 1.41, 0, [0, Math.PI / 4, 0]);
+  if (hero) {
+    // Eave drip band under the roof and a brass collar below the finial.
+    at(box(0.62, 0.03, 0.62), MAT.stoneDark(), 0, 1.29, 0);
+    at(new THREE.TorusGeometry(0.085, 0.02, 6, 12), MAT.brassWorn(), 0, 1.515, 0, [Math.PI / 2, 0, 0]);
+  }
 
   // Finial (hoju)
-  at(new THREE.SphereGeometry(0.08, 6, 6), stoneMat, 0, 1.58, 0);
+  at(new THREE.SphereGeometry(0.08, hero ? 12 : 6, hero ? 10 : 6), hero ? MAT.brassWorn() : stoneMat, 0, 1.58, 0);
 
   if (p.withLight !== false) {
     const light = new THREE.PointLight(0xff8822, 4.5, 7, 2);

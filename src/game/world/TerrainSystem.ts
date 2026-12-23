@@ -63,11 +63,25 @@ export const DEFAULT_TERRAIN: TerrainOptions = {
 export class TerrainSystem {
   readonly mesh: THREE.Mesh;
   readonly mountainsMesh: THREE.Mesh;
+  /** Low-poly outer ring that hides the playable terrain edge at the horizon. */
+  private readonly horizonMesh: THREE.Mesh;
   readonly opts: TerrainOptions;
   readonly mainRoad: THREE.CatmullRomCurve3;
   readonly branchRoad: THREE.CatmullRomCurve3;
   private heights: Float32Array; // (segments+1)^2 grid of heights
   private roadSamples: Float32Array; // flattened (x,z) samples of both roads
+  // Bounding box of the road samples. Points further than a query cap from
+  // this box are provably further than the cap from every sample, so the
+  // capped road-distance queries below can skip the full sample scan.
+  private roadMinX = 0;
+  private roadMaxX = 0;
+  private roadMinZ = 0;
+  private roadMaxZ = 0;
+  // Tiny memo tables for the centreline sines: paint/height loops reuse a
+  // handful of z values across whole vertex rows, so caching by exact z
+  // returns bit-identical results without re-evaluating Math.sin per call.
+  private readonly riverSinCache: Array<{ z: number; v: number }> = [];
+  private readonly creekSinCache: Array<{ z: number; v: number }> = [];
 
   constructor(opts: Partial<TerrainOptions> = {}) {
     this.opts = { ...DEFAULT_TERRAIN, ...opts };
@@ -98,16 +112,20 @@ export class TerrainSystem {
     this.heights = new Float32Array(count);
     const pos = geo.attributes.position;
     const uv = geo.attributes.uv;
+    const posArr = pos.array as Float32Array;
+    const uvArr = uv.array as Float32Array;
+    const halfSize = size / 2;
     for (let i = 0; i < count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
+      const x = posArr[i * 3]!;
+      const z = posArr[i * 3 + 2]!;
       const h = this.sampleHeight(x, z);
       this.heights[i] = h;
-      pos.setY(i, h);
+      posArr[i * 3 + 1] = h;
       // World-aligned UVs on the streamed-chunk grid (32 m per UV unit) so the
       // shared ground detail texture tiles continuously from the home valley
       // into the wilderness tiles (whose local UVs span 0..1 per 32 m chunk).
-      uv.setXY(i, (x + size / 2) / GROUND_DETAIL_UV_METERS, (z + size / 2) / GROUND_DETAIL_UV_METERS);
+      uvArr[i * 2] = (x + halfSize) / GROUND_DETAIL_UV_METERS;
+      uvArr[i * 2 + 1] = (z + halfSize) / GROUND_DETAIL_UV_METERS;
     }
     uv.needsUpdate = true;
     geo.computeVertexNormals();
@@ -134,6 +152,41 @@ export class TerrainSystem {
     // Distant mountain backdrop for Studio Ghibli countryside silhouette
     this.mountainsMesh = this.createMountainBackdrop();
     this.mesh.add(this.mountainsMesh);
+
+    // Horizon skirt: the 256 m playable terrain used to end in a hard straight
+    // edge against the sky at the horizon. A low-poly ring continues the same
+    // heights, vertex colours and ground-detail material out past the mountain
+    // base, hiding the terrain boundary (1 draw call, ~900 vertices).
+    const skirtGeo = new THREE.RingGeometry(92, 470, 64, 14);
+    skirtGeo.rotateX(-Math.PI / 2);
+    const sPos = skirtGeo.attributes.position;
+    const sUv = skirtGeo.attributes.uv;
+    const sPosArr = sPos.array as Float32Array;
+    const sUvArr = sUv.array as Float32Array;
+    const sColors = new Float32Array(sPos.count * 3);
+    const sColor = new THREE.Color();
+    for (let i = 0; i < sPos.count; i++) {
+      const x = sPosArr[i * 3]!;
+      const z = sPosArr[i * 3 + 2]!;
+      const y = this.sampleHeight(x, z) - 0.22;
+      sPosArr[i * 3 + 1] = y;
+      this.groundColorAt(x, z, y, sColor);
+      sColors[i * 3] = sColor.r;
+      sColors[i * 3 + 1] = sColor.g;
+      sColors[i * 3 + 2] = sColor.b;
+      sUvArr[i * 2] = (x + halfSize) / GROUND_DETAIL_UV_METERS;
+      sUvArr[i * 2 + 1] = (z + halfSize) / GROUND_DETAIL_UV_METERS;
+    }
+    sPos.needsUpdate = true;
+    sUv.needsUpdate = true;
+    skirtGeo.setAttribute('color', new THREE.BufferAttribute(sColors, 3));
+    skirtGeo.computeVertexNormals();
+    skirtGeo.computeBoundingSphere();
+    this.horizonMesh = new THREE.Mesh(skirtGeo, mat);
+    this.horizonMesh.name = 'horizon-skirt';
+    this.horizonMesh.receiveShadow = false;
+    this.horizonMesh.castShadow = false;
+    this.mesh.add(this.horizonMesh);
   }
 
   /** Terrain character at a point, used for biome-aware scatter/painting. */
@@ -212,7 +265,9 @@ export class TerrainSystem {
     h = lerp(h, Math.max(h, 1.4), plateau * 0.75);
 
     // Village road leveling: slightly flatten along the village thoroughfare.
-    const roadDist = this.roadDistanceAt(x, z);
+    // Capped at the 3 m blend radius: beyond it the levelling is a no-op, so
+    // the capped query may answer "further than 3 m" without scanning.
+    const roadDist = this.roadDistanceAt(x, z, 3.0);
     if (roadDist < 3.0) {
       const roadBlend = 1 - roadDist / 3.0;
       h = lerp(h, 0.45 + (z * 0.01), roadBlend * 0.25);
@@ -239,18 +294,41 @@ export class TerrainSystem {
     const out = new Float32Array(curves.length * perCurve * 2);
     const v = new THREE.Vector3();
     let k = 0;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
     for (const curve of curves) {
       for (let i = 0; i < perCurve; i++) {
         curve.getPoint(i / (perCurve - 1), v);
         out[k++] = v.x;
         out[k++] = v.z;
+        if (v.x < minX) minX = v.x;
+        if (v.x > maxX) maxX = v.x;
+        if (v.z < minZ) minZ = v.z;
+        if (v.z > maxZ) maxZ = v.z;
       }
     }
+    this.roadMinX = minX;
+    this.roadMaxX = maxX;
+    this.roadMinZ = minZ;
+    this.roadMaxZ = maxZ;
     return out;
   }
 
-  /** Distance in meters to the nearest point on the main road or its branch. */
-  private roadDistanceAt(x: number, z: number): number {
+  /**
+   * Distance in meters to the nearest road sample. With a finite `cap` the
+   * result is exact whenever it is <= cap; beyond the cap it returns
+   * `cap + 1` (a lower-bound proof via the sample bounding box, never a
+   * guess), which is all the capped callers need to decide their blends.
+   */
+  private roadDistanceAt(x: number, z: number, cap = Infinity): number {
+    if (
+      Number.isFinite(cap) &&
+      (x < this.roadMinX - cap || x > this.roadMaxX + cap || z < this.roadMinZ - cap || z > this.roadMaxZ + cap)
+    ) {
+      return cap + 1;
+    }
     let best = Infinity;
     const s = this.roadSamples;
     for (let i = 0; i < s.length; i += 2) {
@@ -268,7 +346,13 @@ export class TerrainSystem {
    * tufts never sprout on the road itself.
    */
   roadWeightAt(x: number, z: number): number {
-    const dist = this.roadDistanceAt(x, z) + (fbm2(x * 0.09, z * 0.09, 2, this.opts.seed + 17) - 0.5) * 0.8;
+    // The jitter term spans [-0.4, 0.4], so any sample distance past 4.2 m
+    // lands past the smoothstep's top edge (3.8 m) at full grass weight:
+    // the capped query answers those without scanning every road sample,
+    // and stays exact everywhere the weight is below 1.
+    const sampleDist = this.roadDistanceAt(x, z, 4.2);
+    if (sampleDist > 4.2) return 1;
+    const dist = sampleDist + (fbm2(x * 0.09, z * 0.09, 2, this.opts.seed + 17) - 0.5) * 0.8;
     return THREE.MathUtils.smoothstep(dist, 2.2, 3.8);
   }
 
@@ -370,7 +454,10 @@ export class TerrainSystem {
       // pebbled grit and a ragged fringe that blends into real grass colour.
       // Checked before the channel bed so the road stays continuous across
       // fords and bridges instead of breaking into sand.
-      const dRoad = this.roadDistanceAt(x, z);
+      // Reaching this branch means roadW < 0.85, which bounds the true
+      // sample distance below 4.2 m (see roadWeightAt), so the capped
+      // query is exact here rather than the sentinel.
+      const dRoad = this.roadDistanceAt(x, z, 4.2);
       const centerMix = clamp(dRoad / 3.4, 0, 1);
       color.copy(GROUND_PALETTE.lateritePath).lerp(GROUND_PALETTE.lateriteEdge, centerMix * 0.85);
       // Sun-bleached crown between the wheel/foot ruts.
@@ -470,16 +557,40 @@ export class TerrainSystem {
 
   /** Centerline X of the carved river channel at a given Z (kept in sync with WaterSystem). */
   riverCenterAt(z: number): number {
-    return Math.sin(z * 0.045) * 7.5;
+    // Exact-z memo: vertex-row generation revisits the same few z values
+    // (the row's z and its z ± slope offsets) for every vertex in the row,
+    // so a 4-slot scan keeps those hits and returns bit-identical results.
+    const cache = this.riverSinCache;
+    for (const entry of cache) {
+      if (entry.z === z) return entry.v;
+    }
+    const v = Math.sin(z * 0.045) * 7.5;
+    if (cache.length < 4) cache.push({ z, v });
+    else {
+      cache.shift();
+      cache.push({ z, v });
+    }
+    return v;
   }
 
   /** Centerline X of the eastern village creek beneath the village bridge (18, -2). */
   creekCenterAt(z: number): number {
-    return 18 + Math.sin(z * 0.08) * 1.6;
+    const cache = this.creekSinCache;
+    for (const entry of cache) {
+      if (entry.z === z) return entry.v;
+    }
+    const v = 18 + Math.sin(z * 0.08) * 1.6;
+    if (cache.length < 4) cache.push({ z, v });
+    else {
+      cache.shift();
+      cache.push({ z, v });
+    }
+    return v;
   }
 
   private paintVertexColors(geo: THREE.PlaneGeometry): void {
     const pos = geo.attributes.position;
+    const posArr = pos.array as Float32Array;
     const colors = new Float32Array(pos.count * 3);
     const tmp = new THREE.Color();
 
@@ -488,7 +599,7 @@ export class TerrainSystem {
     // (This used to re-implement the whole biome ladder with literal copies
     // of GROUND_PALETTE — identical today, a divergence waiting to happen.)
     for (let i = 0; i < pos.count; i++) {
-      this.groundColorAt(pos.getX(i), pos.getZ(i), pos.getY(i), tmp);
+      this.groundColorAt(posArr[i * 3]!, posArr[i * 3 + 2]!, posArr[i * 3 + 1]!, tmp);
       colors[i * 3] = tmp.r;
       colors[i * 3 + 1] = tmp.g;
       colors[i * 3 + 2] = tmp.b;
@@ -518,43 +629,43 @@ export class TerrainSystem {
 
     const layers: RidgeLayer[] = [
       {
-        // Near rolling foothills: muted forest green-teal, lightly fogged.
+        // Near rolling foothills: muted forest sage, lightly hazed.
         radius: 200,
-        segments: 64,
+        segments: 48,
         baseY: -16,
-        minHeight: 10,
-        maxHeight: 24,
+        minHeight: 6,
+        maxHeight: 22,
         peakiness: 1.5,
         phase: 1.7,
         radialWobble: 9,
-        topColor: new THREE.Color(0x4f8072),
-        baseColor: new THREE.Color(0x86a996),
+        topColor: new THREE.Color(0x5c8574),
+        baseColor: new THREE.Color(0x9ab5a1),
       },
       {
         // Mid ridges: cooler blue-green, deeper in the haze.
         radius: 262,
-        segments: 64,
+        segments: 48,
         baseY: -20,
-        minHeight: 18,
-        maxHeight: 44,
-        peakiness: 2.3,
+        minHeight: 16,
+        maxHeight: 46,
+        peakiness: 2.1,
         phase: 4.3,
         radialWobble: 12,
-        topColor: new THREE.Color(0x5c7e99),
-        baseColor: new THREE.Color(0x9ab1c1),
+        topColor: new THREE.Color(0x748b9e),
+        baseColor: new THREE.Color(0xb4c2cb),
       },
       {
         // Far peaks: muted blue-violet silhouettes dissolving into the sky.
         radius: 328,
-        segments: 64,
+        segments: 48,
         baseY: -26,
-        minHeight: 28,
-        maxHeight: 68,
-        peakiness: 3.0,
+        minHeight: 26,
+        maxHeight: 82,
+        peakiness: 2.6,
         phase: 8.1,
         radialWobble: 15,
-        topColor: new THREE.Color(0x6c7ca6),
-        baseColor: new THREE.Color(0xb2bbd1),
+        topColor: new THREE.Color(0x8d88aa),
+        baseColor: new THREE.Color(0xc9bccb),
       },
     ];
 
@@ -578,7 +689,9 @@ export class TerrainSystem {
         const peaks =
           Math.pow(Math.abs(Math.sin(a * peakFreq + layer.phase * 1.7)), layer.peakiness) * 0.3 +
           Math.pow(Math.abs(Math.sin(a * 7 - layer.phase * 2.3)), layer.peakiness * 1.35) * 0.13;
-        const profile = clamp(0.5 + swell + hills + peaks, 0, 1);
+        // Keep the profile below the clamp for most angles: the old 0.5 base
+        // pushed broad arcs to 1.0, giving the ridges flat plateaus.
+        const profile = clamp(0.34 + swell * 0.72 + hills * 0.9 + peaks * 0.95, 0, 1);
         const height = layer.minHeight + (layer.maxHeight - layer.minHeight) * profile;
         const r =
           layer.radius +
@@ -597,6 +710,10 @@ export class TerrainSystem {
         tmp.copy(layer.topColor).lerp(layer.baseColor, 0.16);
         colors.push(tmp.r, tmp.g, tmp.b);
       }
+      // i < n: the duplicated seam vertices at i = n close each ring. Running
+      // to i <= n would index into the next layer's first vertices (and past
+      // the buffer for the last layer), stitching giant stray triangles across
+      // the sky.
       for (let i = 0; i < n; i++) {
         const b0 = start + i * 2;
         const t0 = b0 + 1;
@@ -615,7 +732,9 @@ export class TerrainSystem {
 
     const mat = new THREE.MeshBasicMaterial({
       vertexColors: true,
-      fog: true,
+      // Haze is painted into the layer colours: scene FogExp2 at 200-330 m
+      // saturated these ridges to a flat fog-coloured band on the horizon.
+      fog: false,
       side: THREE.DoubleSide,
       depthWrite: true,
     });
@@ -656,10 +775,22 @@ export class TerrainSystem {
     return pts;
   }
 
+  /**
+   * Tint the mountain backdrop with the atmosphere clock: full authored haze
+   * colours in daylight/golden hour, dimmed toward blue-black silhouettes at
+   * night (the material skips scene fog, which used to flatten it to a slab).
+   */
+  setAtmosphere(sunStrength: number): void {
+    const k = clamp(sunStrength / 0.5, 0, 1);
+    const mat = this.mountainsMesh.material as THREE.MeshBasicMaterial;
+    mat.color.setRGB(0.26 + 0.74 * k, 0.3 + 0.7 * k, 0.44 + 0.56 * k);
+  }
+
   dispose(): void {
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
     this.mountainsMesh.geometry.dispose();
     (this.mountainsMesh.material as THREE.Material).dispose();
+    this.horizonMesh.geometry.dispose();
   }
 }

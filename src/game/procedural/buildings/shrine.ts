@@ -14,6 +14,9 @@ export interface ShrineParams {
   worldSeed?: number;
   x?: number;
   z?: number;
+  /** 'hero' raises segment counts and adds close-range lattice/railing detail
+   *  inside the same footprint and authored height. Default 'standard'. */
+  detail?: 'standard' | 'hero';
 }
 
 /**
@@ -28,6 +31,7 @@ export interface ShrineParams {
 export function createShrineSanctuary(p: Partial<ShrineParams> = {}): THREE.Group {
   const s = p.scale ?? 1;
   const seed = p.seed ?? 21;
+  const hero = p.detail === 'hero';
   const kit = roofKit(roofKindForBuilding(p.regionKey ?? 'shrine-sanctuary', p.hamletKey ?? 'gitakure'));
   const g = new THREE.Group();
   g.name = 'shrine-sanctuary';
@@ -94,9 +98,15 @@ export function createShrineSanctuary(p: Partial<ShrineParams> = {}): THREE.Grou
   ];
   for (const [cx, cz] of colPositions) {
     at(box(0.42, 0.14, 0.42), stoneDark, cx, 0.58, cz);
-    at(taperedCylinder(0.14, 0.12, 2.7, 8), vermilion, cx, 0.72, cz);
-    at(new THREE.CylinderGeometry(0.17, 0.19, 0.08, 8), brass, cx, 0.76, cz);
-    at(new THREE.CylinderGeometry(0.17, 0.16, 0.08, 8), brass, cx, 3.37, cz);
+    at(taperedCylinder(0.14, 0.12, 2.7, hero ? 12 : 8), vermilion, cx, 0.72, cz);
+    at(new THREE.CylinderGeometry(0.17, 0.19, 0.08, hero ? 12 : 8), brass, cx, 0.76, cz);
+    at(new THREE.CylinderGeometry(0.17, 0.16, 0.08, hero ? 12 : 8), brass, cx, 3.37, cz);
+    if (hero) {
+      // Brass studs around the upper collar for close-range sparkle.
+      for (const ang of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+        at(new THREE.SphereGeometry(0.022, 8, 6), brass, cx + Math.cos(ang) * 0.17, 3.41, cz + Math.sin(ang) * 0.17);
+      }
+    }
     // Carved bracket cluster under the eave.
     at(box(0.62, 0.11, 0.15), vermilion, cx, 3.13, cz);
     at(box(0.15, 0.11, 0.62), vermilion, cx, 3.13, cz);
@@ -115,6 +125,15 @@ export function createShrineSanctuary(p: Partial<ShrineParams> = {}): THREE.Grou
   at(box(0.08, 1.92, 0.1), vermilion, 0.84, 0.82, -1.87);
   at(box(1.76, 0.1, 0.1), vermilion, 0, 2.68, -1.87);
   at(box(0.05, 1.86, 0.08), vermilion, 0, 0.85, -1.86);
+  if (hero) {
+    // Finer inner sanctum lattice inside the vermilion frame.
+    for (const bx of [-0.42, 0.42]) at(box(0.045, 1.86, 0.07), vermilion, bx, 0.85, -1.86);
+    for (const by of [1.38, 2.12]) at(box(1.68, 0.05, 0.07), vermilion, 0, by, -1.86);
+    // Brass rivet row across the offering-box apron.
+    for (let i = -2; i <= 2; i++) {
+      at(new THREE.SphereGeometry(0.024, 8, 6), brass, i * 0.2, 1.07, 1.42);
+    }
+  }
 
   // 3. Swept Two-Tiered Roof + Golden Kalasham / Hoju Spire. Both tiers take the
   // hamlet's roof material and the shared eave silhouette rather than a
@@ -129,6 +148,7 @@ export function createShrineSanctuary(p: Partial<ShrineParams> = {}): THREE.Grou
     eaveY: lowerY - lowerH / 2,
     overhang: 0.5,
     seed: seed + 53,
+    rafterBonus: hero ? 2 : 0,
   })) {
     // The eave ring is authored around the roof's own centre.
     parts.push({ ...part, position: [(part.position?.[0] ?? 0), part.position?.[1] ?? 0, (part.position?.[2] ?? 0) - 0.4] });
@@ -175,10 +195,10 @@ export function createShrineSanctuary(p: Partial<ShrineParams> = {}): THREE.Grou
   at(box(0.12, 0.1, upperHalf * 2 + 0.3), kit.ridge, upperHalf + 0.04, upperBase - 0.05, -0.4);
   at(box(0.12, 0.1, upperHalf * 2 + 0.3), kit.ridge, -upperHalf - 0.04, upperBase - 0.05, -0.4);
   // Finial base collar, then the exact authored brass finial stack.
-  at(new THREE.CylinderGeometry(0.42, 0.5, 0.1, 10), brass, 0, 5.07, -0.4);
-  at(new THREE.CylinderGeometry(0.28, 0.36, 0.2, 8), brass, 0, 5.15, -0.4);
-  at(new THREE.SphereGeometry(0.22, 10, 10), brass, 0, 5.38, -0.4);
-  at(new THREE.ConeGeometry(0.1, 0.42, 8), brass, 0, 5.72, -0.4);
+  at(new THREE.CylinderGeometry(0.42, 0.5, 0.1, hero ? 14 : 10), brass, 0, 5.07, -0.4);
+  at(new THREE.CylinderGeometry(0.28, 0.36, 0.2, hero ? 12 : 8), brass, 0, 5.15, -0.4);
+  at(new THREE.SphereGeometry(0.22, hero ? 16 : 10, hero ? 12 : 10), brass, 0, 5.38, -0.4);
+  at(new THREE.ConeGeometry(0.1, 0.42, hero ? 12 : 8), brass, 0, 5.72, -0.4);
 
   // 4. Hanging Paper Lanterns, Shimenawa, Suzu Bell & Saisen Offering Box -------
   for (const sx of [-1, 1]) {
@@ -198,7 +218,7 @@ export function createShrineSanctuary(p: Partial<ShrineParams> = {}): THREE.Grou
     new THREE.Vector3(0.95, 2.74, 1.33),
     new THREE.Vector3(1.82, 2.98, 1.26),
   ]);
-  at(new THREE.TubeGeometry(shimenawaCurve, 18, 0.075, 7, false), rope, 0, 0, 0);
+  at(new THREE.TubeGeometry(shimenawaCurve, hero ? 28 : 18, 0.075, hero ? 9 : 7, false), rope, 0, 0, 0);
   for (const tx of [-1.0, 0, 1.0]) {
     const baseY = tx === 0 ? 2.63 : 2.74;
     at(new THREE.CylinderGeometry(0.05, 0.025, 0.34, 6), rope, tx, baseY - 0.2, 1.37);
@@ -219,17 +239,18 @@ export function createShrineSanctuary(p: Partial<ShrineParams> = {}): THREE.Grou
     const rx = sx * 1.85;
     at(box(0.09, 0.09, 3.2), vermilion, rx, 1.25, -0.4);
     at(box(0.08, 0.08, 3.2), vermilion, rx, 0.78, -0.4);
-    for (let i = 0; i < 7; i++) {
-      at(box(0.065, 0.44, 0.065), vermilion, rx, 0.8, -1.92 + (i / 6) * 3.04);
+    const balusters = hero ? 9 : 7;
+    for (let i = 0; i < balusters; i++) {
+      at(box(0.065, 0.44, 0.065), vermilion, rx, 0.8, -1.92 + (i / (balusters - 1)) * 3.04);
     }
     at(box(0.13, 0.15, 3.36), vermilion, rx, 2.95, -0.4);
   }
 
   at(box(3.8, 0.16, 0.18), woodDark, 0, 3.22, 1.2);
-  at(new THREE.SphereGeometry(0.24, 10, 10), brass, 0, 2.92, 1.2);
-  at(new THREE.SphereGeometry(0.07, 6, 6), MAT.iron(), 0, 2.65, 1.2);
-  at(new THREE.CylinderGeometry(0.055, 0.065, 1.35, 8), rope, 0, 2.1, 1.2);
-  at(new THREE.CylinderGeometry(0.05, 0.03, 0.22, 6), rope, 0, 1.34, 1.2);
+  at(new THREE.SphereGeometry(0.24, hero ? 14 : 10, hero ? 12 : 10), brass, 0, 2.92, 1.2);
+  at(new THREE.SphereGeometry(0.07, hero ? 8 : 6, hero ? 8 : 6), MAT.iron(), 0, 2.65, 1.2);
+  at(new THREE.CylinderGeometry(0.055, 0.065, 1.35, hero ? 10 : 8), rope, 0, 2.1, 1.2);
+  at(new THREE.CylinderGeometry(0.05, 0.03, 0.22, hero ? 8 : 6), rope, 0, 1.34, 1.2);
 
   at(box(1.15, 0.58, 0.72), woodDark, 0, 0.58, 1.0);
   at(box(1.23, 0.08, 0.8), woodPlank, 0, 1.14, 1.0);
@@ -257,8 +278,8 @@ export function createShrineSanctuary(p: Partial<ShrineParams> = {}): THREE.Grou
   // 5. Bamboo Tsukubai Purification Water Basin on the right courtyard
   const tsukubaiX = 2.65;
   const tsukubaiZ = 1.6;
-  at(new THREE.CylinderGeometry(0.46, 0.52, 0.54, 10), stone, tsukubaiX, 0.61, tsukubaiZ);
-  at(new THREE.CylinderGeometry(0.32, 0.32, 0.05, 10), water, tsukubaiX, 0.87, tsukubaiZ);
+  at(new THREE.CylinderGeometry(0.46, 0.52, 0.54, hero ? 16 : 10), stone, tsukubaiX, 0.61, tsukubaiZ);
+  at(new THREE.CylinderGeometry(0.32, 0.32, 0.05, hero ? 16 : 10), water, tsukubaiX, 0.87, tsukubaiZ);
   at(new THREE.CylinderGeometry(0.06, 0.065, 0.85, 7), bamboo, tsukubaiX + 0.46, 0.76, tsukubaiZ - 0.15);
   at(
     new THREE.CylinderGeometry(0.04, 0.04, 0.48, 7),

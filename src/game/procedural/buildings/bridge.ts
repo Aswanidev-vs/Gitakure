@@ -8,6 +8,10 @@ export interface BridgeParams {
   width: number;
   arch: number;
   seed: number;
+  /** 'hero' densifies deck/tube segments and adds rope/brass close detail
+   *  inside the same envelope (anchors and physics are caller's, unchanged);
+   *  default 'standard' is the authored cost. */
+  detail?: 'standard' | 'hero';
 }
 
 export const DEFAULT_BRIDGE: BridgeParams = {
@@ -32,7 +36,8 @@ export function createBridge(p: Partial<BridgeParams> = {}): THREE.Group {
   const len = params.length;
   const w = params.width;
   const arch = params.arch;
-  const segments = 16;
+  const hero = params.detail === 'hero';
+  const segments = hero ? 24 : 16;
 
   const laterite = MAT.laterite();
   const stone = MAT.stone();
@@ -134,7 +139,7 @@ export function createBridge(p: Partial<BridgeParams> = {}): THREE.Group {
       const t = (i / segments) * 2 - 1;
       stringerPts.push(new THREE.Vector3(t * (len / 2), archY(t) - 0.27, sz * (w / 2 - 0.26)));
     }
-    add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(stringerPts), 24, 0.1, 6, false), woodDark);
+    add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(stringerPts), hero ? 40 : 24, 0.1, hero ? 8 : 6, false), woodDark);
   }
 
   // Swept continuous handrails and mid rails

@@ -8,6 +8,9 @@ export interface ToriiParams {
   height: number;
   postThickness: number;
   seed: number;
+  /** 'hero' raises segment counts and adds close-range rope/brass detail
+   *  inside the unchanged gate envelope. Default 'standard'. */
+  detail?: 'standard' | 'hero';
 }
 
 export const DEFAULT_TORII: ToriiParams = {
@@ -29,6 +32,7 @@ export function createTorii(p: Partial<ToriiParams> = {}): THREE.Group {
   const params = { ...DEFAULT_TORII, ...p };
   const g = new THREE.Group();
   g.name = 'torii';
+  const hero = params.detail === 'hero';
   const w = params.width;
   const h = params.height;
   const r = params.postThickness;
@@ -68,10 +72,23 @@ export function createTorii(p: Partial<ToriiParams> = {}): THREE.Group {
     at(box(r * 2.9, 0.22, r * 2.9, { groundShade: true }), laterite, px, 0, 0);
     at(box(r * 2.35, 0.24, r * 2.35), stoneDark, px, 0.22, 0);
     at(box(r * 1.95, 0.06, r * 1.95), stone, px, 0.46, 0);
-    at(taperedCylinder(r, r * 0.88, h, 12), vermilion, px, 0.52, 0);
+    at(taperedCylinder(r, r * 0.88, h, hero ? 16 : 12), vermilion, px, 0.52, 0);
     // Iron shoe at the foot and brass daiwa ring near the top.
-    at(new THREE.CylinderGeometry(r * 1.12, r * 1.18, r * 0.55, 10), iron, px, 0.52 + r * 0.32, 0);
-    at(new THREE.CylinderGeometry(r * 1.28, r * 1.28, r * 0.55, 10), brass, px, 0.52 + h - r * 0.72, 0);
+    at(new THREE.CylinderGeometry(r * 1.12, r * 1.18, r * 0.55, hero ? 14 : 10), iron, px, 0.52 + r * 0.32, 0);
+    at(new THREE.CylinderGeometry(r * 1.28, r * 1.28, r * 0.55, hero ? 14 : 10), brass, px, 0.52 + h - r * 0.72, 0);
+    if (hero) {
+      // Close-range brass studs around the daiwa ring and a foot bevel band.
+      for (const ang of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+        at(
+          new THREE.SphereGeometry(r * 0.13, 8, 6),
+          brassWorn,
+          px + Math.cos(ang) * r * 1.27,
+          0.52 + h - r * 0.72,
+          Math.sin(ang) * r * 1.27,
+        );
+      }
+      at(new THREE.CylinderGeometry(r * 1.2, r * 1.24, r * 0.12, 14), brassWorn, px, 0.52 + r * 0.86, 0);
+    }
     // Small stone wedges (sagari) bracing the post base.
     for (const sz of [-1, 1]) {
       at(box(r * 0.75, r * 0.5, r * 0.55), stone, px, 0.46, sz * r * 1.15);
@@ -96,7 +113,7 @@ export function createTorii(p: Partial<ToriiParams> = {}): THREE.Group {
   at(box(w + r * 3.9, r * 0.78, r * 0.98), vermilion, 0, topY - r * 1.32, 0);
 
   // Curved Myōjin kasagi with a raised tile cap, ridge rib and brass end shoes.
-  const lintelSegments = 9;
+  const lintelSegments = hero ? 13 : 9;
   const totalSpan = w + r * 5.6;
   const segW = totalSpan / lintelSegments;
   for (let i = 0; i < lintelSegments; i++) {
@@ -128,12 +145,17 @@ export function createTorii(p: Partial<ToriiParams> = {}): THREE.Group {
     new THREE.Vector3(w / 4, h * 0.57, r * 0.14),
     new THREE.Vector3(w / 2 - r * 0.2, h * 0.7, 0),
   ]);
-  add(new THREE.TubeGeometry(ropeCurve, 18, r * 0.42, 7, false), rope);
+  add(new THREE.TubeGeometry(ropeCurve, hero ? 28 : 18, r * 0.42, hero ? 9 : 7, false), rope);
+  if (hero) {
+    // Thick braided centre knot with a brass band under the nuki.
+    at(new THREE.SphereGeometry(r * 0.48, 12, 10), rope, 0, h * 0.5, r * 0.2);
+    at(new THREE.CylinderGeometry(r * 0.2, r * 0.2, r * 0.28, 12), brassWorn, 0, h * 0.5 - r * 0.82, r * 0.24);
+  }
 
   for (let i = -1; i <= 1; i++) {
     const shideX = i * (w / 4.8);
     const shideY = h * (i === 0 ? 0.52 : 0.56);
-    add(new THREE.CylinderGeometry(r * 0.34, r * 0.16, r * 1.25, 6), rope, [shideX - w * 0.035, shideY - r * 0.68, r * 0.26]);
+    add(new THREE.CylinderGeometry(r * 0.34, r * 0.16, r * 1.25, hero ? 9 : 6), rope, [shideX - w * 0.035, shideY - r * 0.68, r * 0.26]);
     at(box(r * 0.45, r * 1.05, r * 0.1, { plain: true }), plaster, shideX, shideY - r * 1.05, r * 0.34, [0, 0, 0.24]);
     at(box(r * 0.42, r * 1.05, r * 0.1, { plain: true }), plaster, shideX + r * 0.18, shideY - r * 1.95, r * 0.34, [0, 0, -0.24]);
     at(box(r * 0.4, r * 0.85, r * 0.1, { plain: true }), plaster, shideX - r * 0.02, shideY - r * 2.75, r * 0.34, [0, 0, 0.2]);
@@ -145,12 +167,12 @@ export function createTorii(p: Partial<ToriiParams> = {}): THREE.Group {
     const lz = r * 0.95;
     at(box(r * 2.5, 0.26, r * 2.5, { groundShade: true }), stoneDark, lx, 0, lz);
     at(box(r * 2.0, 0.14, r * 2.0), laterite, lx, 0.26, lz);
-    at(taperedCylinder(r * 0.7, r * 0.95, r * 3.3, 8), laterite, lx, 0.4, lz);
-    at(new THREE.CylinderGeometry(r * 0.95, r * 0.95, r * 0.28, 8), stone, lx, 0.4 + r * 0.18, lz);
+    at(taperedCylinder(r * 0.7, r * 0.95, r * 3.3, hero ? 12 : 8), laterite, lx, 0.4, lz);
+    at(new THREE.CylinderGeometry(r * 0.95, r * 0.95, r * 0.28, hero ? 12 : 8), stone, lx, 0.4 + r * 0.18, lz);
     for (let t = 0; t < 3; t++) {
       const bowlR = r * (1.18 - t * 0.2);
       at(
-        new THREE.CylinderGeometry(bowlR, bowlR * 0.45, r * 0.4, 10),
+        new THREE.CylinderGeometry(bowlR, bowlR * 0.45, r * 0.4, hero ? 14 : 10),
         t === 2 ? brassWorn : brass,
         lx,
         0.4 + r * (2.3 + t * 0.85),
@@ -158,10 +180,10 @@ export function createTorii(p: Partial<ToriiParams> = {}): THREE.Group {
       );
     }
     const glowY = 0.4 + r * 3.62;
-    at(new THREE.SphereGeometry(r * 0.42, 8, 8), glowMat, lx, glowY, lz);
-    at(new THREE.CylinderGeometry(r * 0.44, r * 0.44, r * 0.16, 8), brass, lx, glowY + r * 0.46, lz);
-    at(cone(r * 1.35, r * 0.95, 6), roofDark, lx, glowY + r * 0.56, lz);
-    at(new THREE.SphereGeometry(r * 0.18, 6, 6), brass, lx, glowY + r * 1.58, lz);
+    at(new THREE.SphereGeometry(r * 0.42, hero ? 12 : 8, hero ? 10 : 8), glowMat, lx, glowY, lz);
+    at(new THREE.CylinderGeometry(r * 0.44, r * 0.44, r * 0.16, hero ? 12 : 8), brass, lx, glowY + r * 0.46, lz);
+    at(cone(r * 1.35, r * 0.95, hero ? 10 : 6), roofDark, lx, glowY + r * 0.56, lz);
+    at(new THREE.SphereGeometry(r * 0.18, hero ? 8 : 6, hero ? 8 : 6), brass, lx, glowY + r * 1.58, lz);
 
     const glow = new THREE.PointLight(0xff9b35, 3.4, 5.5, 2);
     glow.position.set(lx, glowY, lz);
