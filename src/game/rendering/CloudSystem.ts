@@ -17,39 +17,66 @@ function createCloudTexture(seed: number): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!
   const rng = new Rng(seed)
 
-  const puff = (cx: number, cy: number, radius: number, color: string) => {
+  // Puffs are kept sparse and low-alpha: dozens of overlapping opaque puffs
+  // saturated the whole canvas into a near-solid rectangle that read as a flat
+  // pastel band wherever a billboard crossed the mountains.
+  const puff = (cx: number, cy: number, radius: number, rgb: string, alpha: number) => {
     const grad = ctx.createRadialGradient(cx, cy, radius * 0.08, cx, cy, radius)
-    grad.addColorStop(0, color)
-    grad.addColorStop(0.55, color.replace(/[\d.]+\)$/, '0.5)'))
-    grad.addColorStop(1, color.replace(/[\d.]+\)$/, '0)'))
+    grad.addColorStop(0, `rgba(${rgb},${alpha})`)
+    grad.addColorStop(0.5, `rgba(${rgb},${alpha * 0.5})`)
+    grad.addColorStop(1, `rgba(${rgb},0)`)
     ctx.fillStyle = grad
     ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2)
   }
 
+  // Keep each puff fully inside the canvas (a puff touching an edge would bake
+  // a straight opaque border into the billboard) and fade the borders to clear
+  // as a belt-and-braces guard against any residual edge.
+  const area = (r: number, minY: number, maxY: number, rgb: string, alpha: number) => {
+    const pad = r + 10
+    const xLo = pad + w * 0.08
+    const xHi = Math.max(xLo + 1, w - pad - w * 0.08)
+    const cx = xLo + rng.next() * (xHi - xLo)
+    const yLo = Math.max(minY, pad)
+    const yHi = Math.max(yLo + 1, Math.min(maxY, h - pad))
+    const cy = yLo + rng.next() * (yHi - yLo)
+    puff(cx, cy, r, rgb, alpha)
+  }
+
   // Lavender-pink underside: the part the low sun leaves in cool shadow.
-  for (let i = 0; i < 12; i++) {
-    const cx = 78 + rng.next() * (w - 156)
-    const cy = 134 + rng.next() * 50
-    puff(cx, cy, 40 + rng.next() * 54, 'rgba(158,148,192,0.5)')
+  for (let i = 0; i < 6; i++) {
+    area(26 + rng.next() * 24, 118, 176, '158,148,192', 0.26)
   }
   // Soft rose body volumes building the cumulus mass.
-  for (let i = 0; i < 12; i++) {
-    const cx = 70 + rng.next() * (w - 140)
-    const cy = 104 + rng.next() * 48
-    puff(cx, cy, 36 + rng.next() * 48, 'rgba(244,214,208,0.55)')
+  for (let i = 0; i < 6; i++) {
+    area(26 + rng.next() * 22, 96, 154, '244,214,208', 0.3)
   }
   // Sunlit golden-cream crowns on top.
-  for (let i = 0; i < 16; i++) {
-    const cx = 60 + rng.next() * (w - 120)
-    const cy = 68 + rng.next() * 52
-    puff(cx, cy, 30 + rng.next() * 50, 'rgba(255,246,226,0.88)')
+  for (let i = 0; i < 7; i++) {
+    area(22 + rng.next() * 22, 74, 128, '255,246,226', 0.5)
   }
   // A few high wisps for a hand-painted silhouette.
-  for (let i = 0; i < 5; i++) {
-    const cx = 36 + rng.next() * (w - 72)
-    const cy = 40 + rng.next() * 26
-    puff(cx, cy, 20 + rng.next() * 28, 'rgba(255,236,216,0.55)')
+  for (let i = 0; i < 3; i++) {
+    area(14 + rng.next() * 12, 44, 78, '255,236,216', 0.28)
   }
+
+  // Soft fade at all four borders (removes any straight billboard edge).
+  ctx.globalCompositeOperation = 'destination-out';
+  const fade = 22;
+  const edges: Array<[number, number, number, number]> = [
+    [0, 0, fade, 0],
+    [w, 0, w - fade, 0],
+    [0, 0, 0, fade],
+    [0, h, 0, h - fade],
+  ];
+  for (const [x0, y0, x1, y1] of edges) {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, 'rgba(0,0,0,1)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }
+  ctx.globalCompositeOperation = 'source-over';
 
   const tex = new THREE.CanvasTexture(canvas)
   tex.colorSpace = THREE.SRGBColorSpace
@@ -67,12 +94,14 @@ const CLOUDS: CloudDef[] = [
   // Low horizon band near the sun: sits behind the ridgeline at golden hour.
   { x: -96, y: 46, z: -250, w: 250, h: 62, tex: 0 },
   { x: 44, y: 50, z: -255, w: 220, h: 56, tex: 1 },
-  // Nearer side clouds for parallax as the player walks the lane.
-  { x: -182, y: 64, z: -62, w: 150, h: 56, tex: 1 },
-  { x: -226, y: 40, z: -36, w: 178, h: 54, tex: 0 },
-  { x: 126, y: 66, z: 84, w: 165, h: 60, tex: 0 },
-  { x: 206, y: 42, z: -42, w: 168, h: 52, tex: 2 },
-  { x: -138, y: 72, z: 138, w: 175, h: 62, tex: 2 },
+  // Nearer side clouds for parallax as the player walks the lane. Kept well
+  // outside the village ring (radius ~230-260 m) so they never loom as giant
+  // cropped billboards in the menu or spawn framing.
+  { x: -214, y: 80, z: -92, w: 130, h: 46, tex: 1 },
+  { x: -248, y: 54, z: -48, w: 140, h: 44, tex: 0 },
+  { x: 176, y: 88, z: 128, w: 135, h: 48, tex: 0 },
+  { x: 244, y: 60, z: -56, w: 140, h: 44, tex: 2 },
+  { x: -168, y: 90, z: 182, w: 140, h: 50, tex: 2 },
 ]
 
 export class CloudSystem {

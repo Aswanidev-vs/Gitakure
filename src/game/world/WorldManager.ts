@@ -20,9 +20,10 @@ import { WildernessSystem, WILDERNESS_CHUNK_SIZE } from './WildernessSystem';
 // instanced GLB prop layer, and the village. Owns the height sampler used by
 // the player and camera.
 
-/** Cell size of the home-region merge, matched to the streamed wilderness tile
- * so a merged mesh never spans more ground than one streamed chunk. */
+/** Cell size of the streamed wilderness merge. */
 export const MERGE_CELL_SIZE = WILDERNESS_CHUNK_SIZE;
+/** Single origin-centred cell covering the whole home valley (radius 128 m). */
+const HOME_MERGE_CELL_SIZE = 256;
 
 export class WorldManager {
   readonly group = new THREE.Group();
@@ -124,10 +125,13 @@ export class WorldManager {
     this.registerGrassTint();
     await onPhase?.('village');
     // The home region never streams, so its foliage and buildings can be merged
-    // once at load: ~3,000 draw calls collapse to a few hundred, and the merge
-    // is bucketed per cell so the results stay frustum- and shadow-cullable.
-    mergeGroupByCell(this.village.group);
-    mergeGroupByCell(this.vegetation.group);
+    // once at load. Home cells are origin-centered and large enough to cover the
+    // valley (256 m), which collapses the 600+ vegetation and 270+ village draw
+    // calls to one merged mesh per shared material — draw calls, not triangles,
+    // are the frame bottleneck on integrated GPUs. Far wilderness chunks keep
+    // their own cell merge so streaming culling stays per chunk.
+    mergeGroupByCell(this.village.group, HOME_MERGE_CELL_SIZE, true);
+    mergeGroupByCell(this.vegetation.group, HOME_MERGE_CELL_SIZE, true);
   }
 
   /**
@@ -189,9 +193,14 @@ export class WorldManager {
 
   /**
    * Quality gate for the planar water reflection passes (both river and creek).
-   * Enabled by default; low quality presets can switch them off.
+   * Enabled by default (high preset); medium/low switch them off and use the
+   * water shader's live-sky reflection instead. `size` is the reflection target
+   * edge in pixels (default 256). Changing the size rebuilds each water body's
+   * Reflector target, disposing the old one, and is a no-op when unchanged.
    */
-  setWaterReflection(enabled: boolean): void {
+  setWaterReflection(enabled: boolean, size = 256): void {
+    this.water.setReflectionResolution(size);
+    this.creekWater.setReflectionResolution(size);
     this.water.setReflectionEnabled(enabled);
     this.creekWater.setReflectionEnabled(enabled);
   }
@@ -358,7 +367,35 @@ interface CellBucket {
  *
  * @returns how many merged meshes were produced.
  */
-export function mergeGroupByCell(group: THREE.Group, cellSize = MERGE_CELL_SIZE): number {
+function prepareMerged(mesh: THREE.Mesh, material: THREE.Material): THREE.BufferGeometry {
+  const source = mesh.geometry;
+  // Clone (or de-index, which already returns a fresh buffer) before baking so
+  // shared source geometry is never mutated.
+  const out = source.index ? source.toNonIndexed() : source.clone();
+  if (!out.getAttribute('normal')) out.computeVertexNormals();
+  for (const name of Object.keys(out.attributes)) {
+    if (name !== 'position' && name !== 'normal' && name !== 'uv' && name !== 'color') {
+      out.deleteAttribute(name);
+    }
+  }
+  if (!out.getAttribute('uv')) {
+    const count = out.getAttribute('position').count;
+    out.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
+  }
+  const wantsColor = (material as THREE.Material & { vertexColors?: boolean }).vertexColors === true;
+  if (wantsColor) {
+    if (!out.getAttribute('color')) {
+      const count = out.getAttribute('position').count;
+      out.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+    }
+  } else if (out.getAttribute('color')) {
+    out.deleteAttribute('color');
+  }
+  out.applyMatrix4(mesh.matrixWorld);
+  return out;
+}
+
+export function mergeGroupByCell(group: THREE.Group, cellSize = MERGE_CELL_SIZE, originCentered = false): number {
   group.updateMatrixWorld(true);
 
   const meshes: THREE.Mesh[] = [];
@@ -376,12 +413,14 @@ export function mergeGroupByCell(group: THREE.Group, cellSize = MERGE_CELL_SIZE)
     const box = geometry.boundingBox;
     if (!box) continue;
     centroid.copy(box.getCenter(new THREE.Vector3())).applyMatrix4(mesh.matrixWorld);
-    const cellX = Math.floor(centroid.x / cellSize);
-    const cellZ = Math.floor(centroid.z / cellSize);
-    // mergeGeometries requires matching attribute names and index presence, so
-    // geometry that cannot merge stays in its own bucket rather than failing
-    // the whole cell.
-    const signature = `${cellX}:${cellZ}|${material.uuid}|${geometry.index ? 'i' : 'n'}|${Object.keys(geometry.attributes).sort().join(',')}`;
+    // Attributes are normalised in prepareMerged (de-indexed, position/normal/
+    // uv + optional vertex colour), so one (cell, material) bucket is always
+    // mergeable. With `originCentered` the cell grid is centred on (0,0), so a
+    // large cell can cover the whole valley without splitting it into four
+    // quadrants at the origin.
+    const cellX = originCentered ? Math.round(centroid.x / cellSize) : Math.floor(centroid.x / cellSize);
+    const cellZ = originCentered ? Math.round(centroid.z / cellSize) : Math.floor(centroid.z / cellSize);
+    const signature = `${cellX}:${cellZ}|${material.uuid}`;
     const bucket = buckets.get(signature);
     if (bucket) bucket.sources.push(mesh);
     else buckets.set(signature, { material, sources: [mesh] });
@@ -391,10 +430,7 @@ export function mergeGroupByCell(group: THREE.Group, cellSize = MERGE_CELL_SIZE)
   for (const bucket of buckets.values()) {
     if (bucket.sources.length < 2) continue;
 
-    // Vegetation and GLB scatter reuse one geometry across many meshes, so the
-    // world matrix is baked into a clone: baking in place accumulates every
-    // transform onto the shared buffer and drags the props with it.
-    const baked = bucket.sources.map((source) => source.geometry.clone().applyMatrix4(source.matrixWorld));
+    const baked = bucket.sources.map((source) => prepareMerged(source, bucket.material));
     const geometry = BufferGeometryUtils.mergeGeometries(baked, false);
     for (const part of baked) part.dispose();
     if (!geometry) continue;

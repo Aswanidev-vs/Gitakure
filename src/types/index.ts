@@ -89,7 +89,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   // Medium opens with soft shadows, MSAA, subtle bloom and a painterly grade;
   // the low preset stays available for weak devices.
   graphics: {
-    quality: 'low',
+    quality: 'medium',
     pixelRatioCap: 1.5,
     shadows: true,
     antialias: true,
@@ -106,6 +106,23 @@ export const DEFAULT_SETTINGS: GameSettings = {
   showWeather: true,
   showFps: false,
 };
+
+/**
+ * True only for the pre-fix broken default: labelled `low` but carrying the
+ * medium preset's field values verbatim. A genuine low choice saved through
+ * `resolveGraphics` (1920×1080 cap, 1024 shadow map, shadows off) never
+ * matches, so this pattern can safely be upgraded to medium on load without
+ * overriding an intentional low setting.
+ */
+export function isLegacyBrokenLowGraphics(g: GraphicsSettings): boolean {
+  return (
+    g.quality === 'low' &&
+    g.pixelRatioCap === 1.5 &&
+    g.shadows === true &&
+    g.maxPixelCount === 2560 * 1440 &&
+    g.shadowMapSize === 2048
+  );
+}
 
 /**
  * Detach a settings object from Vue reactivity.

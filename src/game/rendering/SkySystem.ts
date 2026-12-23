@@ -38,6 +38,11 @@ const FRAGMENT_SHADER = /* glsl */ `
     sky += uSunColor * pow(sunDot, 96.0) * 0.5;
     sky += uSunColor * smoothstep(0.9985, 0.9995, sunDot) * 2.4;
 
+    // Screen-space hash dither: breaks the visible banding of the smooth
+    // pink/gold gradient after tonemapping without changing any colour.
+    float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    sky += (dither - 0.5) * 0.007;
+
     gl_FragColor = vec4(sky, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

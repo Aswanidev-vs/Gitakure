@@ -13,6 +13,7 @@ import { ResolutionScaler } from '@/game/rendering/ResolutionScaler';
 import { SceneManager } from '@/game/rendering/SceneManager';
 import { CameraController } from '@/game/rendering/CameraController';
 import { Lighting } from '@/game/rendering/Lighting';
+import { PointLightPool } from '@/game/rendering/PointLightPool';
 import { SkySystem } from '@/game/rendering/SkySystem';
 import { AtmosphereClock } from '@/game/rendering/AtmosphereClock';
 import { InteractionLabel } from '@/game/rendering/InteractionLabel';
@@ -37,7 +38,7 @@ import { createStoneLantern } from '@/game/procedural/props';
 import { setSurfaceAnisotropy } from '@/game/procedural/textures';
 import { Rng } from '@/utils/rng';
 import { gameStateRepo, settingsRepo } from '@/database/repositories';
-import { DEFAULT_SETTINGS, type GameSettings, type PlayerState, type WorldState } from '@/types';
+import { DEFAULT_SETTINGS, isLegacyBrokenLowGraphics, type GameSettings, type PlayerState, type WorldState } from '@/types';
 import { AnimationStateMachine, ONE_SHOT_STATES, type AnimState } from '@/game/animations/AnimationStateMachine';
 import { WaterField } from '@/game/physics/WaterField';
 import { PlayerStats } from '@/game/gameplay/PlayerStats';
@@ -75,9 +76,9 @@ const SPAWN_LOOK_OFFSET_Z = -12.5;
 
 // Medium/high bloom: subtle painterly glow on lanterns, shoji, the sun disc and
 // sky halo; the threshold sits above sunlit daytime whites so they stay crisp.
-const BLOOM_STRENGTH = 0.28;
-const BLOOM_RADIUS = 0.55;
-const BLOOM_THRESHOLD = 0.86;
+const BLOOM_STRENGTH = 0.15;
+const BLOOM_RADIUS = 0.4;
+const BLOOM_THRESHOLD = 0.96;
 
 // Painterly grade applied in linear HDR before OutputPass (tone-map + sRGB):
 // warm highlights, cool/teal shadows, a gentle lift and saturation/contrast
@@ -228,6 +229,8 @@ export class Game {
   private composer: EffectComposer | null = null;
   /** Quality/antialias signature the current composer chain was built for. */
   private composerKey = '';
+  /** Drives a constant set of real point lights from the nearest lantern/fire sources. */
+  private readonly lightPool: PointLightPool;
   private lastSaveTime = 0;
   /** Adaptive resolution policy, fed by real render frame times. */
   private readonly resolution = new ResolutionScaler();
@@ -263,10 +266,16 @@ export class Game {
   constructor(container: HTMLElement, settings: GameSettings) {
     this.container = container;
     this.bridge = gameBridge;
-    this.settings = settings;
+    // A save written by the old broken default (labelled low, medium fields)
+    // opens on medium instead; a genuine low choice never matches the
+    // pattern (see isLegacyBrokenLowGraphics). Loaded saves re-check this in
+    // applyLoadedSettings, which is authoritative for Dexie-loaded settings.
+    this.settings = isLegacyBrokenLowGraphics(settings.graphics)
+      ? { ...settings, graphics: { ...settings.graphics, quality: 'medium' } }
+      : settings;
 
     this.loop = new GameLoop();
-    this.renderer = new Renderer(container, resolveGraphics(settings.graphics.quality));
+    this.renderer = new Renderer(container, resolveGraphics(this.settings.graphics.quality));
     this.sceneManager = new SceneManager();
     this.camera = new CameraController(
       container.clientWidth / Math.max(1, container.clientHeight),
@@ -295,6 +304,10 @@ export class Game {
     // textures bake in with the hardware's filtering limit.
     setSurfaceAnisotropy(this.renderer.maxAnisotropy);
     this.sky = new SkySystem(this.sceneManager.scene, this.camera.camera);
+    // A constant-size pool of real point lights, retargeted to the nearest
+    // authored lantern/fire sources; 29 simultaneous lights cost ~7 ms/frame
+    // on an integrated GPU, 4 pooled lights cost almost nothing.
+    this.lightPool = new PointLightPool(this.sceneManager.scene);
     this.interactionLabel = new InteractionLabel(this.container, () => this.handleCommand({ type: 'interact' }));
     this.clouds = new CloudSystem(this.sceneManager.scene);
     this.worldManager = new WorldManager(1);
@@ -330,7 +343,11 @@ export class Game {
     this.worldManager.attachSeasons(this.seasonSystem);
     this.weatherSystem.setReducedMotion(settings.reducedMotion);
     this.worldManager.setReducedMotion(settings.reducedMotion);
-    this.worldManager.setWaterReflection(settings.graphics.quality === 'high');
+    const quality = this.settings.graphics.quality;
+    // Planar reflection re-renders the whole scene a second time; on integrated
+    // GPUs that triples frame time, so only the high preset runs it (256 px).
+    // Medium/low keep the shader's live-sky reflection fallback.
+    this.worldManager.setWaterReflection(quality === 'high', 256);
     this.camera.setReducedMotion(settings.reducedMotion);
 
     this.playerState = { position: [0, 0, 0], rotation: 0 };
@@ -401,11 +418,14 @@ export class Game {
   /**
    * Build the post chain for the current quality preset.
    *
-   * Order: scene into a multisampled HDR target -> UnrealBloomPass (medium /
-   * high only) -> painterly grade + vignette (all presets, in linear HDR) ->
-   * OutputPass (the single tone-map + sRGB conversion) -> FXAA only when the
-   * target is not multisampled (samples === 0). DIRECTION.md's no-bloom /
+   * Order: scene into a multisampled HDR target -> UnrealBloomPass
+   * (medium / high only) -> painterly grade + vignette (all presets, in
+   * linear HDR) -> OutputPass (the single tone-map + sRGB conversion) ->
+   * FXAA only when the target is not multisampled (samples === 0).
+   * DIRECTION.md's no-bloom /
    * no-grade rule is explicitly overridden for the golden-hour painterly look.
+   * (Depth of field was tried on high and removed: its depth pre-pass doubled
+   * scene submission and the blur smeared the whole village view.)
    */
   private buildComposer(): void {
     if (this.composer) {
@@ -471,15 +491,20 @@ export class Game {
    * the one per-user override.
    */
   private applyLoadedSettings(): void {
+    // One-time upgrade for saves carrying the old broken default verbatim
+    // (quality low with medium fields); a genuine low preset saved by
+    // resolveGraphics (1080p cap, 1024 shadow map, shadows off) never
+    // matches, so intentional low choices are preserved.
+    const savedGraphics = this.settings.graphics;
     const graphics = {
-      ...resolveGraphics(this.settings.graphics.quality),
-      shadows: this.settings.graphics.shadows,
+      ...resolveGraphics(isLegacyBrokenLowGraphics(savedGraphics) ? 'medium' : savedGraphics.quality),
+      shadows: savedGraphics.shadows,
     };
     this.settings.graphics = graphics;
     this.renderer.applySettings(graphics);
     this.lighting.setShadows(graphics.shadows);
     this.lighting.setShadowMapSize(this.shadowMapSize());
-    this.worldManager.setWaterReflection(graphics.quality === 'high');
+    this.worldManager.setWaterReflection(graphics.quality === 'high', 256);
     this.audioSystem.setSettings(this.settings.audio);
     this.weatherSystem.setReducedMotion(this.settings.reducedMotion);
     this.worldManager.setReducedMotion(this.settings.reducedMotion);
@@ -716,6 +741,9 @@ export class Game {
       else if (phase === 'props') await this.buildPhase('Scattering stones and shrubs', 0.32);
       else await this.buildPhase('Raising the village', 0.45);
     });
+    // The village build authored all lantern/house/shrine point lights: fold
+    // them into the 4-light pool immediately so menu mode is already cheap.
+    this.lightPool.refresh();
 
     // Player entity (stylized low-poly humanoid).
     this.player = new Player();
@@ -783,6 +811,7 @@ export class Game {
     this.campfire = new Campfire(this.worldManager.campfirePosition);
     this.campfire.setReducedMotion(this.settings.reducedMotion);
     scene.add(this.campfire.group);
+    this.lightPool.refresh();
 
     // Interaction system: sit by the campfire / bench.
     this.interactions = new InteractionSystem(this.player, this.movement);
@@ -1745,6 +1774,7 @@ export class Game {
     this.sky.applyAtmosphere(at);
     this.clouds.applyAtmosphere(at);
     this.worldManager.vegetation.setDaylight(at.sunStrength);
+    this.worldManager.terrain.setAtmosphere(at.sunStrength);
     this.worldManager.setWaterMood(this.sky.horizonColor, this.sky.sunColor, this.sky.sunDirection);
     this.updateStoneLantern(at.sunStrength);
   }
@@ -1972,6 +2002,8 @@ export class Game {
 
     // Campfire flame/smoke animation.
     this.campfire?.update(dt, this.elapsedTime);
+    // Retarget the pooled point lights to the lanterns/fires nearest the camera.
+    this.lightPool.update(dt, this.camera.camera.position);
 
     // Audio responds to time, weather and season (seasonal pentatonic motif).
     this.audioSystem.update(dt, this.timeSystem.phase, this.weatherSystem.current, this.world.season);
@@ -2152,7 +2184,7 @@ export class Game {
         // MSAA samples and FXAA live on the composer, so the preset change
         // needs a fresh chain rather than just a renderer flag.
         this.buildComposer();
-        this.worldManager.setWaterReflection(preset.quality === 'high');
+        this.worldManager.setWaterReflection(preset.quality === 'high', 256);
         break;
       }
       case 'setAudio':
@@ -2401,6 +2433,7 @@ export class Game {
     this.audioSystem.dispose();
     this.githubWorld.dispose();
     this.worldManager.dispose();
+    this.lightPool.dispose();
     this.interactionLabel.dispose();
     if (this.composer) {
       for (const pass of this.composer.passes) pass.dispose();

@@ -4,8 +4,9 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 // Painterly golden-hour water shared by the Kerala backwater river and the
 // Japanese village creek: a turquoise-to-deep-teal gradient, warm sun-lit
 // shallows, animated caustics and flowing current streaks, a soft twin bank
-// foam line, a golden sun path and sparkling glints driven by uSunDir, and a
-// cheap 256 px planar reflection rendered with Three's Reflector addon.
+// foam line, a golden sun path and sparkling glints driven by uSunDir, plus an
+// optional planar reflection rendered with Three's Reflector addon (high preset
+// only; medium/low use the shader's live-sky fallback).
 //
 // The sky-facing uniforms follow the same clock as the dome, so the water
 // never disagrees with the horizon behind it. All colour uniforms are
@@ -15,14 +16,19 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 // Reflection pipeline: a Reflector mesh (custom no-op shader, colorWrite and
 // depthWrite off) lives just below the water surface as a child of the water
 // mesh. During the opaque pass its onBeforeRender renders the scene into a
-// small 256 px HalfFloat target from the mirrored camera; the water shader then
+// small HalfFloat target from the mirrored camera; the water shader then
 // samples that target through the Reflector's live textureMatrix, waving the
 // projection with the ripple normal. The reflector object itself draws nothing
-// and is hidden on low quality via setReflectionEnabled(false).
+// and is hidden unless planar reflections are enabled (high preset) via
+// setReflectionEnabled(false). The target edge defaults to 256 px and can be
+// resized via setReflectionResolution without touching the water shader cost.
 
 const MAX_RIPPLES = 24;
-/** Planar reflection render-target edge in pixels (kept tiny for iGPUs). */
+/** Default planar reflection render-target edge in pixels (kept tiny for iGPUs). */
 const REFLECTION_SIZE = 256;
+/** Accepted reflection target edge range for setReflectionResolution. */
+const REFLECTION_SIZE_MIN = 64;
+const REFLECTION_SIZE_MAX = 1024;
 /** Vertical gap between the animated water plane and the mirror plane. */
 const REFLECTION_PLANE_OFFSET = 0.05;
 /**
@@ -156,7 +162,7 @@ const fragmentShader = /* glsl */ `
 
     // Sunlit turquoise glow hugging the shallows.
     float shallowGlow = (1.0 - smoothstep(0.55, 1.0, edgeDist)) * (0.6 + 0.4 * n2);
-    waterBase += uShallowColor * shallowGlow * 0.10 * daylight;
+    waterBase += uShallowColor * shallowGlow * 0.06 * daylight;
 
     // Visible flowing current streaks sliding downstream (+Z).
     float streakField = noise(vec2(
@@ -165,12 +171,12 @@ const fragmentShader = /* glsl */ `
     ));
     float streakFine = noise(vec2(vWorldPos.x * 1.4, vWorldPos.z * 0.32 + uTime * 0.75));
     float streak = smoothstep(0.58, 0.9, streakField) * smoothstep(0.35, 0.8, streakFine);
-    waterBase += mix(uSheenColor, uSunColor, 0.25) * streak * 0.16 * (0.5 + 0.5 * daylight);
+    waterBase += mix(uSheenColor, uSunColor, 0.25) * streak * 0.12 * (0.5 + 0.5 * daylight);
 
     // Stronger painterly caustics, strongest in the shallower water.
     float caust = caustic(vWorldPos.xz * 0.62 + vec2(0.0, uTime * 0.05), uTime);
     float caust2 = caustic(vWorldPos.xz * 0.95 + vec2(3.7, -uTime * 0.08), uTime * 1.15);
-    waterBase += uSheenColor * (caust * 0.17 + caust2 * 0.09) * (1.0 - depthFactor * 0.4);
+    waterBase += uSheenColor * (caust * 0.11 + caust2 * 0.06) * (1.0 - depthFactor * 0.4);
 
     // Fresnel-weighted planar scene reflection (or live-sky fallback when the
     // reflection pass is disabled on low quality).
@@ -187,8 +193,14 @@ const fragmentShader = /* glsl */ `
       float planarMix = clamp((0.14 + fresnel * 0.85) * uReflectionStrength, 0.0, 0.55);
       col = mix(waterBase, reflCol + reflCol * 0.06, planarMix);
     } else {
-      float skyMix = clamp(0.04 + fresnel * 0.42, 0.0, 0.5);
-      col = mix(waterBase, uHorizonColor * 0.85, skyMix);
+      // Live-sky fallback (medium/low, and high when planar reflection is off):
+      // a muted horizon sheen blended with the deep channel and a darker
+      // bank/foliage band near the edges. Without the bank band the bright
+      // golden-hour horizon washed the whole river out to near-white.
+      float skyMix = clamp(0.02 + fresnel * 0.34, 0.0, 0.36);
+      vec3 skyRefl = mix(uHorizonColor * 0.62, uDeepColor * 0.95, 0.22 + edgeDist * 0.28);
+      skyRefl = mix(skyRefl, uDeepColor * 0.72, smoothstep(0.55, 0.95, edgeDist) * 0.45);
+      col = mix(waterBase, skyRefl, skyMix);
     }
 
     // Slow sheen band drifting diagonally along the channel.
@@ -196,16 +208,16 @@ const fragmentShader = /* glsl */ `
     float strip = smoothstep(0.62, 1.0, sin(stripWave) * 0.5 + 0.5);
     float sheen = strip * (0.55 + 0.45 * smoothstep(0.35, 0.8, n2));
     float sunUp = clamp(uSunDir.y * 1.6 + 0.35, 0.15, 1.0);
-    col += mix(uSheenColor, uSunColor, 0.2) * sheen * 0.16 * sunUp;
+    col += mix(uSheenColor, uSunColor, 0.2) * sheen * 0.10 * sunUp;
 
     // Warm golden sun path + sparkling glints driven by the live sun direction.
     vec3 sunDirN = normalize(uSunDir);
     vec3 reflRay = reflect(-viewDir, normal);
     float sunSpec = max(dot(reflRay, sunDirN), 0.0);
     float glintMask = smoothstep(0.42, 0.82, n3 * 0.55 + n2 * 0.55);
-    float glints = (pow(sunSpec, 46.0) * 1.05 * (0.4 + 0.6 * glintMask) + pow(sunSpec, 180.0) * 1.6) * sunUp;
+    float glints = (pow(sunSpec, 46.0) * 0.55 * (0.4 + 0.6 * glintMask) + pow(sunSpec, 180.0) * 0.9) * sunUp;
     col += uSunColor * glints * (0.45 + 0.55 * daylight);
-    float sunPath = pow(sunSpec, 5.0) * 0.30 * sunUp * daylight;
+    float sunPath = pow(sunSpec, 5.0) * 0.16 * sunUp * daylight;
     col += mix(uSunColor, vec3(1.0, 0.74, 0.40), 0.4) * sunPath;
 
     // Soft twin-line shoreline foam hugging the banks.
@@ -219,7 +231,7 @@ const fragmentShader = /* glsl */ `
       smoothstep(0.55, 0.85, foamNoise) *
       0.35;
     vec3 foamCol = mix(uSheenColor, vec3(1.0, 0.98, 0.94), 0.66);
-    col = mix(col, foamCol, clamp(foam * 0.42 + innerFoam, 0.0, 0.6));
+    col = mix(col, foamCol, clamp(foam * 0.34 + innerFoam, 0.0, 0.55));
 
     float alpha = clamp(uOpacity + fresnel * 0.06 + foam * 0.10 - (1.0 - depthFactor) * 0.02, 0.80, 0.97);
     gl_FragColor = vec4(col, alpha);
@@ -236,6 +248,7 @@ export class WaterSystem {
   private readonly rings: Array<{ mesh: THREE.Mesh; age: number; life: number }> = [];
   private reflector: Reflector | null = null;
   private reflectionOn = true;
+  private reflectionSize = REFLECTION_SIZE;
   private readonly inverseReflectorWorld = new THREE.Matrix4();
 
   constructor(width: number, length: number, y = -0.6, meanderFreq = 0.045, meanderAmp = 7.5) {
@@ -276,68 +289,78 @@ export class WaterSystem {
   }
 
   /**
-   * Build the 256 px Reflector pass beneath the water surface. Failure is
-   * non-fatal (headless or restricted contexts simply fall back to the live-sky
-   * reflection in the water shader).
+   * Build the default-size Reflector pass beneath the water surface. Failure
+   * is non-fatal (headless or restricted contexts simply fall back to the
+   * live-sky reflection in the water shader).
    */
   private attachReflector(): void {
     try {
       const reflector = new Reflector(new THREE.PlaneGeometry(1, 1), {
-        textureWidth: REFLECTION_SIZE,
-        textureHeight: REFLECTION_SIZE,
+        textureWidth: this.reflectionSize,
+        textureHeight: this.reflectionSize,
         clipBias: 0.003,
         multisample: 0,
         color: 0xffffff,
         shader: WATER_REFLECTOR_PASS_SHADER,
       });
-      reflector.name = 'water-reflection-pass';
-      // Reflector expects geometry in XY with local normal +Z; lay it flat so
-      // the mirror plane normal points up (+Y), just under the water surface.
-      reflector.rotation.x = -Math.PI / 2;
-      reflector.position.y = -REFLECTION_PLANE_OFFSET;
-      reflector.frustumCulled = false;
-      reflector.renderOrder = -10;
-      const passMaterial = reflector.material as THREE.ShaderMaterial;
-      passMaterial.colorWrite = false;
-      passMaterial.depthWrite = false;
-      passMaterial.depthTest = false;
-      passMaterial.toneMapped = false;
-      this.mesh.add(reflector);
-      this.reflector = reflector;
-      this.material.uniforms.tReflection!.value = reflector.getRenderTarget().texture;
-      this.material.uniforms.uReflectionEnabled!.value = this.reflectionOn ? 1 : 0;
-      reflector.visible = this.reflectionOn;
-      // The Reflector refreshes its textureMatrix during the opaque pass; just
-      // before the transparent water draws, fold that matrix into water world
-      // space so the projection matches the meandered surface exactly.
-      this.mesh.onBeforeRender = () => this.syncReflectionMatrix();
-
-      // Guard the nested scene render: hide this water mesh (its shader samples
-      // the very target being rendered, which WebGL flags as a feedback loop
-      // even for culled back faces) and skip any other reflector pass that the
-      // mirrored camera happens to trigger until this one finishes.
-      const renderPass = reflector.onBeforeRender as (
-        renderer: THREE.WebGLRenderer,
-        scene: THREE.Scene,
-        camera: THREE.Camera,
-      ) => void;
-      reflector.onBeforeRender = (renderer, scene, camera) => {
-        if (reflectionPassDepth > 0) return;
-        const wasVisible = this.mesh.visible;
-        this.mesh.visible = false;
-        reflectionPassDepth++;
-        try {
-          // Reflector's pass uses `this` for getReflectionCamera, so bind it.
-          renderPass.call(reflector, renderer, scene, camera);
-        } finally {
-          reflectionPassDepth--;
-          this.mesh.visible = wasVisible;
-        }
-      };
+      this.bindReflector(reflector);
     } catch {
       this.reflector = null;
       this.material.uniforms.uReflectionEnabled!.value = 0;
     }
+  }
+
+  /**
+   * Wire a freshly built Reflector into the water mesh: no-op pass material,
+   * live target texture uniform, enabled state, and the feedback-loop guard.
+   * Shared by construction and by resolution changes so the two paths can
+   * never drift apart.
+   */
+  private bindReflector(reflector: Reflector): void {
+    reflector.name = 'water-reflection-pass';
+    // Reflector expects geometry in XY with local normal +Z; lay it flat so
+    // the mirror plane normal points up (+Y), just under the water surface.
+    reflector.rotation.x = -Math.PI / 2;
+    reflector.position.y = -REFLECTION_PLANE_OFFSET;
+    reflector.frustumCulled = false;
+    reflector.renderOrder = -10;
+    const passMaterial = reflector.material as THREE.ShaderMaterial;
+    passMaterial.colorWrite = false;
+    passMaterial.depthWrite = false;
+    passMaterial.depthTest = false;
+    passMaterial.toneMapped = false;
+    this.mesh.add(reflector);
+    this.reflector = reflector;
+    this.material.uniforms.tReflection!.value = reflector.getRenderTarget().texture;
+    this.material.uniforms.uReflectionEnabled!.value = this.reflectionOn ? 1 : 0;
+    reflector.visible = this.reflectionOn;
+    // The Reflector refreshes its textureMatrix during the opaque pass; just
+    // before the transparent water draws, fold that matrix into water world
+    // space so the projection matches the meandered surface exactly.
+    this.mesh.onBeforeRender = () => this.syncReflectionMatrix();
+
+    // Guard the nested scene render: hide this water mesh (its shader samples
+    // the very target being rendered, which WebGL flags as a feedback loop
+    // even for culled back faces) and skip any other reflector pass that the
+    // mirrored camera happens to trigger until this one finishes.
+    const renderPass = reflector.onBeforeRender as (
+      renderer: THREE.WebGLRenderer,
+      scene: THREE.Scene,
+      camera: THREE.Camera,
+    ) => void;
+    reflector.onBeforeRender = (renderer, scene, camera) => {
+      if (reflectionPassDepth > 0) return;
+      const wasVisible = this.mesh.visible;
+      this.mesh.visible = false;
+      reflectionPassDepth++;
+      try {
+        // Reflector's pass uses `this` for getReflectionCamera, so bind it.
+        renderPass.call(reflector, renderer, scene, camera);
+      } finally {
+        reflectionPassDepth--;
+        this.mesh.visible = wasVisible;
+      }
+    };
   }
 
   private syncReflectionMatrix(): void {
@@ -365,6 +388,50 @@ export class WaterSystem {
 
   get reflectionEnabled(): boolean {
     return this.reflectionOn;
+  }
+
+  /** Current planar reflection target edge in pixels (256 unless lowered). */
+  get reflectionResolution(): number {
+    return this.reflectionSize;
+  }
+
+  /**
+   * Resize the planar reflection target (e.g. 128 px for a cheaper reflection,
+   * 256 px on high quality). The Reflector is rebuilt at the new size reusing its
+   * dummy geometry: the replacement is created first, then the old target
+   * and pass material are disposed and the new reflector takes their place
+   * in the mesh and in the `tReflection` uniform — all synchronously, so no
+   * render can observe the swap or sample a disposed/feedback target. A
+   * creation failure keeps the old reflector untouched. Non-finite sizes
+   * are ignored; finite sizes clamp to [64, 1024].
+   */
+  setReflectionResolution(size: number): void {
+    const next = Math.floor(size);
+    if (!Number.isFinite(next)) return;
+    const clamped = Math.max(REFLECTION_SIZE_MIN, Math.min(REFLECTION_SIZE_MAX, next));
+    if (clamped === this.reflectionSize) return;
+    this.reflectionSize = clamped;
+    const old = this.reflector;
+    if (!old) return;
+    let created: Reflector;
+    try {
+      created = new Reflector(old.geometry, {
+        textureWidth: clamped,
+        textureHeight: clamped,
+        clipBias: 0.003,
+        multisample: 0,
+        color: 0xffffff,
+        shader: WATER_REFLECTOR_PASS_SHADER,
+      });
+    } catch {
+      return;
+    }
+    old.removeFromParent();
+    // Reflector.dispose frees the render target and the pass material; the
+    // shared dummy geometry deliberately survives for the replacement (and
+    // is disposed once by dispose()).
+    old.dispose();
+    this.bindReflector(created);
   }
 
   /** Match the water to the sky it reflects. */
