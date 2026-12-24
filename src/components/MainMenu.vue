@@ -36,7 +36,7 @@ useDialogFocus(aboutDialog, () => showAbout.value);
         </svg>
 
         <h1 class="wordmark">Gitakure</h1>
-        <p class="tagline">A quiet countryside. Wander, or don't.</p>
+        <p class="tagline">A quiet little world where every river, every breeze, every village, and every journey becomes part of its own gentle melody.</p>
       </div>
 
       <nav class="menu-nav" aria-label="Main menu">
@@ -173,6 +173,7 @@ useDialogFocus(aboutDialog, () => showAbout.value);
 
 .tagline {
   margin: 12px 0 0;
+  max-width: 36ch;
   font-family: var(--font-body);
   font-size: 14px;
   font-weight: 400;

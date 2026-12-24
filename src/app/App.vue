@@ -10,6 +10,7 @@ import MainMenu from '@/components/MainMenu.vue';
 import SettingsModal from '@/components/SettingsModal.vue';
 import InventoryModal from '@/components/InventoryModal.vue';
 import GameplayHUD from '@/components/GameplayHUD.vue';
+import type { BasinSnapshot } from '@/game/core/GameBridge';
 import DialogueBox from '@/components/DialogueBox.vue';
 import WorldMapModal from '@/components/WorldMapModal.vue';
 import FieldNotesModal from '@/components/FieldNotesModal.vue';
@@ -36,6 +37,7 @@ const timeOfDay = ref(0.25);
 const day = ref(1);
 const season = ref('spring');
 const weather = ref('clear');
+const basin = ref<BasinSnapshot | null>(null);
 const characterGender = ref<'female' | 'male'>(settings.characterModel ?? 'female');
 const inventoryItems = ref<InventoryItem[]>([]);
 const notesEntries = ref<FieldNoteEntry[]>([]);
@@ -72,6 +74,7 @@ const offSnapshot = gameBridge.on('snapshot', (e) => {
   day.value = e.snapshot.day;
   season.value = e.snapshot.season;
   weather.value = e.snapshot.weather;
+  basin.value = e.snapshot.basin;
 });
 const offInventory = gameBridge.on('inventory', (e) => {
   inventoryItems.value = e.items;
@@ -401,6 +404,7 @@ onBeforeUnmount(() => {
       :day="day"
       :season="season"
       :weather="weather"
+      :basin="basin"
       :fps="fps"
       :show-time="settings.showTime"
       :show-fps="settings.showFps"

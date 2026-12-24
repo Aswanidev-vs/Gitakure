@@ -16,6 +16,16 @@ export interface GameSnapshot {
   cameraMode: CameraMode;
   fps: number;
   drawCalls: number;
+  /** Current named basin and its culture, shown in the field HUD. */
+  basin: BasinSnapshot;
+}
+
+export interface BasinSnapshot {
+  key: string;
+  name: string;
+  culture: string;
+  epithet: string;
+  climate: string;
 }
 
 /** A page in the field-notes journal. `found` is the only mutable part. */

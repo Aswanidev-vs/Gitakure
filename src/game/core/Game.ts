@@ -19,6 +19,8 @@ import { AtmosphereClock } from '@/game/rendering/AtmosphereClock';
 import { InteractionLabel } from '@/game/rendering/InteractionLabel';
 import { CloudSystem } from '@/game/rendering/CloudSystem';
 import { WorldManager } from '@/game/world/WorldManager';
+import { BasinSystem, CLIMATES, CULTURES, type BasinInfo } from '@/game/world/BasinSystem';
+import { DeltaStore, HOME_CELL, migrateLegacySaves } from '@/game/world/DeltaStore';
 import { Player } from '@/game/entities/Player';
 import { Campfire } from '@/game/entities/Campfire';
 import { NPC, type NPCRole, type NPCScheduleEntry } from '@/game/entities/NPC';
@@ -37,6 +39,7 @@ import { Boat } from '@/game/entities/Boat';
 import { createStoneLantern } from '@/game/procedural/props';
 import { setSurfaceAnisotropy } from '@/game/procedural/textures';
 import { Rng } from '@/utils/rng';
+import { db } from '@/database/db';
 import { gameStateRepo, settingsRepo } from '@/database/repositories';
 import { DEFAULT_SETTINGS, isLegacyBrokenLowGraphics, type GameSettings, type PlayerState, type WorldState } from '@/types';
 import { AnimationStateMachine, ONE_SHOT_STATES, type AnimState } from '@/game/animations/AnimationStateMachine';
@@ -232,6 +235,10 @@ export class Game {
   /** Drives a constant set of real point lights from the nearest lantern/fire sources. */
   private readonly lightPool: PointLightPool;
   private lastSaveTime = 0;
+  /** Infinite basin identity, culture and streamed landmarks. */
+  private readonly basinSystem: BasinSystem;
+  /** Durable per-basin player edits, with one-time legacy save migration. */
+  private readonly deltaStore = new DeltaStore();
   /** Adaptive resolution policy, fed by real render frame times. */
   private readonly resolution = new ResolutionScaler();
   private appliedRenderScale = 1;
@@ -312,6 +319,8 @@ export class Game {
     this.clouds = new CloudSystem(this.sceneManager.scene);
     this.worldManager = new WorldManager(1);
     this.sceneManager.scene.add(this.worldManager.group);
+    this.basinSystem = new BasinSystem(1, this.worldManager.terrain);
+    this.sceneManager.scene.add(this.basinSystem.group);
     this.waterField = new WaterField(this.worldManager.terrain);
     this.playRuntime = new GameplayRuntime({
       stats: this.stats,
@@ -558,6 +567,17 @@ export class Game {
         }
       } catch {
         // Dexie unavailable — start fresh.
+      }
+      try {
+        await migrateLegacySaves(db);
+        await this.deltaStore.load();
+        const lit = this.deltaStore
+          .editsFor(HOME_CELL)
+          .filter((e) => e.kind === 'hearth' && e.data?.lit !== false)
+          .map((e) => e.id);
+        this.basinSystem.restoreLitHearths(lit);
+      } catch {
+        // IndexedDB unavailable — wander without persistent deltas.
       }
 
       await this.buildPhase('Opening the journey', 0.05);
@@ -1818,6 +1838,11 @@ export class Game {
         this.atmosphere.sample.sunStrength,
         raining,
       );
+      const entered = this.basinSystem.update(this.player.group.position.x, this.player.group.position.z);
+      if (entered && this.running) {
+        const culture = CULTURES[entered.culture];
+        this.playRuntime.toast(`${entered.name} · ${culture.name}, ${culture.epithet}`, 'info');
+      }
       this.movement?.setDynamicCylinders(this.worldManager.wilderness.trunks);
     }
 
@@ -2043,6 +2068,19 @@ export class Game {
       cameraMode: this.camera.cameraMode,
       fps: this.fps,
       drawCalls: this.renderer.instance.info.render.calls,
+      basin: this.basinSnapshot(),
+    };
+  }
+
+  private basinSnapshot(): { key: string; name: string; culture: string; epithet: string; climate: string } {
+    const info: BasinInfo = this.basinSystem.currentBasin;
+    const culture = CULTURES[info.culture];
+    return {
+      key: info.key,
+      name: info.name,
+      culture: culture.name,
+      epithet: culture.epithet,
+      climate: CLIMATES[info.climate],
     };
   }
 
@@ -2377,6 +2415,7 @@ export class Game {
         this.playRuntime.serialize(),
       )
       .catch(() => {});
+    void this.deltaStore.flush().catch(() => {});
   }
 
   private onPageSave = (): void => {
@@ -2421,6 +2460,8 @@ export class Game {
     this.interactions?.dispose();
     this.campfire?.dispose();
     this.playRuntime.dispose();
+    void this.deltaStore.flush().catch(() => {});
+    this.basinSystem.dispose();
     this.animations.dispose();
     this.inputContext.clear();
     this.context = null;
