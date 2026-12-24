@@ -1513,7 +1513,9 @@ export class Game {
       }
     }
     this.combatAI.update(dt, { playerX: px, playerZ: pz, calmMode: this.settings.calmMode });
-    this.threatVisuals.sync(list, (x, z) => this.worldManager.heightAt(x, z), this.elapsedTime);
+    if (this.combatAI.activeCount > 0 || this.threatVisuals.group.children.length > 0) {
+      this.threatVisuals.sync(list, (x, z) => this.worldManager.heightAt(x, z), this.elapsedTime);
+    }
   }
 
   /** Feed real verbs into the Gentle Melody and self-chosen Aspirations. */
