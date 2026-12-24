@@ -48,6 +48,8 @@ import { PlayerStats } from '@/game/gameplay/PlayerStats';
 import { GameplayRuntime } from '@/game/gameplay/GameplayRuntime';
 import { GameDirector, type ShrineBlessingId } from '@/game/gameplay/GameDirector';
 import { PlayerController } from '@/game/gameplay/PlayerController';
+import { AspirationSystem, type MeasureKey } from '@/game/gameplay/AspirationSystem';
+import { MelodySystem } from '@/game/gameplay/MelodySystem';
 import type { GameplayContext, WorldClock } from '@/game/gameplay/types';
 import { FeedbackSystem, type FeedbackCue } from '@/game/systems/FeedbackSystem';
 import { InputContext } from '@/game/input/InputContext';
@@ -239,6 +241,10 @@ export class Game {
   private readonly basinSystem: BasinSystem;
   /** Durable per-basin player edits, with one-time legacy save migration. */
   private readonly deltaStore = new DeltaStore();
+  /** Self-chosen life directions and the world's living melody. */
+  private readonly aspirations = new AspirationSystem();
+  private readonly melody = new MelodySystem(1);
+  private melodyTimer = 0;
   /** Adaptive resolution policy, fed by real render frame times. */
   private readonly resolution = new ResolutionScaler();
   private appliedRenderScale = 1;
@@ -576,6 +582,9 @@ export class Game {
           .filter((e) => e.kind === 'hearth' && e.data?.lit !== false)
           .map((e) => e.id);
         this.basinSystem.restoreLitHearths(lit);
+        const life = this.deltaStore.editsFor(HOME_CELL).find((e) => e.id === 'life-ledger');
+        if (life?.data?.aspirations) this.aspirations.load(life.data.aspirations);
+        if (life?.data?.melody) this.melody.load(life.data.melody);
       } catch {
         // IndexedDB unavailable — wander without persistent deltas.
       }
@@ -1387,11 +1396,32 @@ export class Game {
    * and publish the new goal state. Modules never write UI state directly. */
   private reportAction(action: string, payload: Record<string, unknown> = {}, announce = true) {
     const result = this.director.reportAction(action, payload);
+    this.recordLifeVerb(action, payload);
     this.director.syncDay(this.timeSystem.day, this.world.season);
     if (result.changed.includes('world')) this.applyWorldChanges();
     if (announce && result.text) this.playRuntime.toast(result.text, result.success ? 'success' : 'warn');
     this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
     return result;
+  }
+
+  /** Feed real verbs into the Gentle Melody and self-chosen Aspirations. */
+  private recordLifeVerb(action: string, payload: Record<string, unknown>): void {
+    const culture = this.basinSystem.currentBasin.culture;
+    const notes = this.melody.recordVerb(action, culture);
+    for (const note of notes.slice(0, 2)) this.audioSystem.playMelodyNote(note.hz, note.gain * 1.8);
+    let measure: MeasureKey | null = null;
+    if (action === 'lantern') measure = 'lanternsRelit';
+    else if (action === 'cook' || action === 'share') measure = 'sharedMeals';
+    else if (action === 'gift') measure = 'giftsGiven';
+    else if (action === 'paddle') measure = 'basinsVisited';
+    else if (action === 'rest') measure = 'hearthsWoken';
+    else if (action === 'gather' && payload.item === 'seed_rice') measure = 'structuresBuilt';
+    if (!measure) return;
+    const gained = this.aspirations.record(measure);
+    if (gained.length > 0) {
+      this.playRuntime.toast(`A quiet milestone: ${gained.join(', ')}`, 'success');
+      this.audioSystem.playWaterChime();
+    }
   }
 
   /** Re-apply saved consequences after the world exists. Idempotent. */
@@ -1842,6 +1872,23 @@ export class Game {
       if (entered && this.running) {
         const culture = CULTURES[entered.culture];
         this.playRuntime.toast(`${entered.name} · ${culture.name}, ${culture.epithet}`, 'info');
+        this.aspirations.record('basinsVisited');
+      }
+      this.melodyTimer += dt;
+      if (this.melodyTimer >= 7) {
+        this.melodyTimer = 0;
+        const raining = this.weatherSystem.current === 'lightRain' || this.weatherSystem.current === 'heavyRain';
+        const phrase = this.melody.ambientPhrase(
+          {
+            river: raining ? 0.9 : 0.45,
+            breeze: this.weatherSystem.current === 'mist' ? 0.25 : 0.6,
+            culture: this.basinSystem.currentBasin.culture,
+            litHearths: this.basinSystem.hearths.filter((h) => h.lit).length,
+          },
+          this.world.time,
+        );
+        const note = phrase[phrase.length - 1];
+        if (note) this.audioSystem.playMelodyNote(note.hz, 0.55);
       }
       this.movement?.setDynamicCylinders(this.worldManager.wilderness.trunks);
     }
@@ -2415,6 +2462,10 @@ export class Game {
         this.playRuntime.serialize(),
       )
       .catch(() => {});
+    this.deltaStore.setData(HOME_CELL, 'life-ledger', 'note', {
+      aspirations: this.aspirations.serialize(),
+      melody: this.melody.serialize(),
+    });
     void this.deltaStore.flush().catch(() => {});
   }
 

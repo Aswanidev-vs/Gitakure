@@ -99,6 +99,20 @@ export class DeltaStore {
     return true;
   }
 
+  /** Update a named status edit's payload (used for the persistent Ledger). */
+  setData(cell: string, id: string, kind: DeltaEdit['kind'], data: Record<string, unknown>): void {
+    const delta = this.ensure(cell);
+    const existing = delta.edits.find((e) => e.id === id);
+    if (existing) {
+      existing.data = data;
+      existing.kind = kind;
+    } else {
+      delta.edits.push({ id, kind, x: 0, z: 0, data });
+    }
+    delta.updatedAt = Date.now();
+    this.dirty.add(cell);
+  }
+
   setFlag(cell: string, flag: string, value: boolean): void {
     const delta = this.ensure(cell);
     if (delta.flags[flag] === value) return;

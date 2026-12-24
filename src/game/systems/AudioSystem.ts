@@ -256,6 +256,12 @@ export class AudioSystem {
     osc.stop(when + 2.7);
   }
 
+  /** Play one note from the Gentle Melody on the music bus (≤8 voices). */
+  playMelodyNote(freq: number, level = 1): void {
+    if (!this.ctx || !this.settings.music) return;
+    this.playMotifNote(freq, this.ctx.currentTime + 0.02, level);
+  }
+
   /** Schedule the next motif note (or a deliberate Ma rest). */
   private scheduleMotif(timeOfDay: TimeOfDay): void {
     if (!this.ctx || !this.settings.music) return;
