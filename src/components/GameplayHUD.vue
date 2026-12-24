@@ -33,6 +33,7 @@ const emit = defineEmits<{
   'open-map': [];
   'open-inventory': [];
   'open-notes': [];
+  'open-ledger': [];
   'toggle-camera': [];
 }>();
 
@@ -236,6 +237,15 @@ const showSummary = computed(() => !!props.daySummary && props.timeOfDay >= 0.7)
         </svg>
         <span class="dock-text">Notes</span>
         <kbd class="keycap" aria-hidden="true">J</kbd>
+      </button>
+
+      <button class="dock-btn" type="button" title="Living Ledger (L)" @click="emit('open-ledger')">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 16c3-6 6-6 9 0s6 6 9 0" />
+          <path d="M3 10c3-6 6-6 9 0s6 6 9 0" opacity="0.55" />
+        </svg>
+        <span class="dock-text">Ledger</span>
+        <kbd class="keycap" aria-hidden="true">L</kbd>
       </button>
 
       <button class="dock-btn" type="button" title="World Map (M)" @click="emit('open-map')">

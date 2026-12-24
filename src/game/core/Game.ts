@@ -6,7 +6,7 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GameLoop } from './GameLoop';
-import { GameBridge, gameBridge, type FieldNoteEntry, type GameCommand } from './GameBridge';
+import { GameBridge, gameBridge, type FieldNoteEntry, type GameCommand, type LifeLedgerSnapshot } from './GameBridge';
 import { resolveGraphics } from './GameConfig';
 import { Renderer } from '@/game/rendering/Renderer';
 import { ResolutionScaler } from '@/game/rendering/ResolutionScaler';
@@ -48,7 +48,7 @@ import { PlayerStats } from '@/game/gameplay/PlayerStats';
 import { GameplayRuntime } from '@/game/gameplay/GameplayRuntime';
 import { GameDirector, type ShrineBlessingId } from '@/game/gameplay/GameDirector';
 import { PlayerController } from '@/game/gameplay/PlayerController';
-import { AspirationSystem, type MeasureKey } from '@/game/gameplay/AspirationSystem';
+import { ASPIRATIONS, AspirationSystem, type MeasureKey } from '@/game/gameplay/AspirationSystem';
 import { MelodySystem } from '@/game/gameplay/MelodySystem';
 import type { GameplayContext, WorldClock } from '@/game/gameplay/types';
 import { FeedbackSystem, type FeedbackCue } from '@/game/systems/FeedbackSystem';
@@ -603,6 +603,7 @@ export class Game {
       this.loop.start();
       this.bridge.send({ type: 'inventory', items: this.inventory.list() });
       this.emitNotes();
+      this.emitLifeLedger();
       this.bridge.send({ type: 'ready' });
     } finally {
       this.starting = false;
@@ -1401,7 +1402,20 @@ export class Game {
     if (result.changed.includes('world')) this.applyWorldChanges();
     if (announce && result.text) this.playRuntime.toast(result.text, result.success ? 'success' : 'warn');
     this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
+    this.emitLifeLedger();
     return result;
+  }
+
+  private emitLifeLedger(): void {
+    const ledger: LifeLedgerSnapshot = {
+      aspirations: this.aspirations.snapshot(),
+      catalog: ASPIRATIONS.map((a) => ({ id: a.id, title: a.title, hint: a.hint })),
+      dayLine: this.melody.dayLine(),
+      basin: this.basinSnapshot(),
+      unlocks: [...this.aspirations.unlocks],
+      daySummary: this.playRuntime.state().daySummary ?? null,
+    };
+    this.bridge.send({ type: 'lifeLedger', ledger });
   }
 
   /** Feed real verbs into the Gentle Melody and self-chosen Aspirations. */
@@ -1873,6 +1887,7 @@ export class Game {
         const culture = CULTURES[entered.culture];
         this.playRuntime.toast(`${entered.name} · ${culture.name}, ${culture.epithet}`, 'info');
         this.aspirations.record('basinsVisited');
+        this.emitLifeLedger();
       }
       this.melodyTimer += dt;
       if (this.melodyTimer >= 7) {
@@ -2292,7 +2307,16 @@ export class Game {
         // down too, not just the bridge commands that check `locked`.
         this.movement?.setInputSuppressed(this.inputContext.locked || this.manuallyPaused);
         break;
-      case 'playAction':
+      case 'playAction': {
+        const payload = cmd.payload as { id?: unknown } | undefined;
+        if (cmd.action === 'life.choose' && typeof payload?.id === 'string' && this.aspirations.choose(payload.id)) {
+          this.emitLifeLedger();
+          break;
+        }
+        if (cmd.action === 'life.release' && typeof payload?.id === 'string' && this.aspirations.release(payload.id)) {
+          this.emitLifeLedger();
+          break;
+        }
         if (this.playRuntime.handleAction(cmd.action, cmd.payload)) {
           if (cmd.action === 'cooking.cook') {
             this.director.recordActivity('cooked');
@@ -2305,6 +2329,7 @@ export class Game {
           this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
         }
         break;
+      }
       case 'setPaused':
         this.manuallyPaused = cmd.paused;
         this.movement?.setInputSuppressed(cmd.paused || this.inputContext.locked);

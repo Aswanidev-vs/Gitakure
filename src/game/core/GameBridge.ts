@@ -1,6 +1,7 @@
 import type { CameraMode, GameSettings, InventoryItem } from '@/types';
 import type { PlayState } from '@/types/gameplay';
 import type { MapMarker } from '@/game/map/mapData';
+import type { AspirationState } from '@/game/gameplay/AspirationSystem';
 
 // Typed message contract between the Vue/Pinia UI layer and the Three.js game.
 // Only serializable data crosses this boundary — never scene objects, meshes,
@@ -18,6 +19,18 @@ export interface GameSnapshot {
   drawCalls: number;
   /** Current named basin and its culture, shown in the field HUD. */
   basin: BasinSnapshot;
+}
+
+export interface LifeLedgerSnapshot {
+  /** Self-chosen aspirations and their world-state progress. */
+  aspirations: AspirationState[];
+  /** All available directions, so the player can choose or release freely. */
+  catalog: Array<{ id: string; title: string; hint: string }>;
+  /** Hand-drawn melodic day-line (pentatonic degrees 0..4). */
+  dayLine: number[];
+  basin: BasinSnapshot;
+  unlocks: string[];
+  daySummary: string | null;
 }
 
 export interface BasinSnapshot {
@@ -44,6 +57,7 @@ export type GameEvent =
   | { type: 'inventory'; items: InventoryItem[] }
   | { type: 'dialogue'; speaker: string; text: string }
   | { type: 'notes'; entries: FieldNoteEntry[] }
+  | { type: 'lifeLedger'; ledger: LifeLedgerSnapshot }
   | { type: 'playState'; state: PlayState }
   | { type: 'pause' }
   | { type: 'resume' };
