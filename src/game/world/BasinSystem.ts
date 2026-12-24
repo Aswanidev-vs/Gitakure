@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '@/utils/rng';
-import { MAT } from '@/game/procedural/materials';
+import { MAT, variantMaterial } from '@/game/procedural/materials';
 import type { TerrainSystem } from './TerrainSystem';
 import { WILDERNESS_CHUNK_SIZE, WILDERNESS_STREAM_RADIUS } from './WildernessSystem';
 
@@ -90,6 +90,7 @@ interface ReachLandmark {
   culture: CultureId;
   group: THREE.Group;
   hearth: HearthSite | null;
+  merged: boolean;
 }
 
 /** Deterministic 32-bit cell hash (distinct for negative coordinates). */
@@ -137,18 +138,22 @@ export class BasinSystem {
   readonly landmarks = new Map<string, ReachLandmark>();
   buildBudgetMs = BASIN_BUILD_BUDGET_MS;
 
-  private readonly builds: Array<{ key: string; cx: number; cz: number }> = [];
+  private readonly builds: Array<{ key: string; cx: number; cz: number; stage: number }> = [];
   private readonly retired = new Map<string, ReachLandmark>();
   private activeReachX = Number.NaN;
   private activeReachZ = Number.NaN;
   private currentBasinKey = '';
   private lastBasin: BasinInfo;
   private readonly litHearths = new Set<string>();
+  private lastBasinCellX = Number.NaN;
+  private lastBasinCellZ = Number.NaN;
 
   constructor(private readonly seed: number, private readonly terrain: TerrainSystem) {
     this.group.name = 'basin-landmarks';
     this.lastBasin = basinInfoAt(0, 0, seed);
     this.currentBasinKey = this.lastBasin.key;
+    this.lastBasinCellX = 0;
+    this.lastBasinCellZ = 0;
   }
 
   get currentBasin(): BasinInfo {
@@ -162,6 +167,22 @@ export class BasinSystem {
       if (landmark.hearth) out.push(landmark.hearth);
     }
     return out;
+  }
+
+  litHearthCount(): number {
+    let count = 0;
+    for (const landmark of this.landmarks.values()) {
+      if (landmark.hearth?.lit) count++;
+    }
+    return count;
+  }
+
+  isNearHearth(x: number, z: number, radius: number): boolean {
+    for (const landmark of this.landmarks.values()) {
+      const h = landmark.hearth;
+      if (h?.lit && Math.hypot(x - h.x, z - h.z) < radius) return true;
+    }
+    return false;
   }
 
   setHearthLit(key: string, lit: boolean): void {
@@ -188,10 +209,17 @@ export class BasinSystem {
   /** Called each frame with the player's world position; returns the basin when
    * the player crosses into a new named basin. */
   update(playerX: number, playerZ: number): BasinInfo | null {
-    const basin = basinInfoAt(playerX, playerZ, this.seed);
+    const cellX = Math.floor(playerX / BASIN_SIZE);
+    const cellZ = Math.floor(playerZ / BASIN_SIZE);
+    let basin = this.lastBasin;
+    if (cellX !== this.lastBasinCellX || cellZ !== this.lastBasinCellZ) {
+      basin = basinInfoAt(playerX, playerZ, this.seed);
+      this.lastBasin = basin;
+      this.lastBasinCellX = cellX;
+      this.lastBasinCellZ = cellZ;
+    }
     const entered = basin.key !== this.currentBasinKey ? basin : null;
     this.currentBasinKey = basin.key;
-    this.lastBasin = basin;
 
     const reachX = Math.floor(playerX / REACH_SIZE);
     const reachZ = Math.floor(playerZ / REACH_SIZE);
@@ -205,8 +233,15 @@ export class BasinSystem {
     let built = 0;
     while (this.builds.length > 0) {
       if (built > 0 && performance.now() - start >= this.buildBudgetMs) break;
-      const item = this.builds.shift()!;
-      this.buildLandmark(item.cx, item.cz);
+      const item = this.builds[0]!;
+      if (item.stage === 0) {
+        this.buildLandmark(item.cx, item.cz, 0);
+        item.stage = 1;
+        built++;
+        continue;
+      }
+      this.buildLandmark(item.cx, item.cz, 1);
+      this.builds.shift();
       built++;
     }
     return entered;
@@ -227,7 +262,7 @@ export class BasinSystem {
 
   private retarget(reachX: number, reachZ: number, playerX: number, playerZ: number): void {
     const wanted = new Set<string>();
-    const queued: Array<{ key: string; cx: number; cz: number }> = [];
+    const queued: Array<{ key: string; cx: number; cz: number; stage: number }> = [];
     // 5×5 reach cells cover 640 m; only cells within the detailed wilderness
     // ring actually get built, so running ahead simply queues what comes next.
     for (let dz = -2; dz <= 2; dz++) {
@@ -240,7 +275,7 @@ export class BasinSystem {
         if (Math.hypot(centerX - playerX, centerZ - playerZ) > LANDMARK_VISIBLE_RADIUS + REACH_SIZE * 0.5) continue;
         wanted.add(key);
         if (this.landmarks.has(key) || this.retired.has(key)) continue;
-        queued.push({ key, cx, cz });
+        queued.push({ key, cx, cz, stage: 0 });
       }
     }
     queued.sort((a, b) => a.key.localeCompare(b.key));
@@ -271,10 +306,11 @@ export class BasinSystem {
     }
   }
 
-  private buildLandmark(cx: number, cz: number): void {
+  private buildLandmark(cx: number, cz: number, stage: number): void {
     const key = this.key(cx, cz);
-    if (this.landmarks.has(key)) return;
-    const rng = new Rng(cellHash(this.seed, cx, cz, 29));
+    if (stage === 0) {
+      if (this.landmarks.has(key)) return;
+      const rng = new Rng(cellHash(this.seed, cx, cz, 29));
     const centerX = (cx + 0.5) * REACH_SIZE;
     const centerZ = (cz + 0.5) * REACH_SIZE;
     const info = basinInfoAt(centerX, centerZ, this.seed);
@@ -307,11 +343,16 @@ export class BasinSystem {
       this.addHearth(group, hearth, info.culture);
     }
     this.addCultureGate(group, centerX, centerZ, info.culture, rng);
-    // Merge each landmark into one mesh per shared material (≤3 draws).
-    mergeLandmark(group);
-    this.landmarks.set(key, { key, cx, cz, basinKey: info.key, culture: info.culture, group, hearth });
+    this.landmarks.set(key, { key, cx, cz, basinKey: info.key, culture: info.culture, group, hearth, merged: false });
     this.group.add(group);
+    return;
   }
+  // Stage 1: merge into 1-2 draws (budgeted).
+  const landmark = this.landmarks.get(key);
+  if (!landmark || landmark.merged) return;
+  mergeLandmark(landmark.group);
+  landmark.merged = true;
+}
 
   /** A stone hearth ring, brass lamp and cedar canopy — the culture's rest and
    * fast-travel anchor. Lit state is represented by the shared glow material,
@@ -319,7 +360,7 @@ export class BasinSystem {
   private addHearth(parent: THREE.Group, hearth: HearthSite, culture: CultureId): void {
     const base = new THREE.Group();
     base.position.set(hearth.x, hearth.y, hearth.z);
-    const accent = new THREE.MeshStandardMaterial({ color: CULTURES[culture].accent, roughness: 0.9 });
+    const accent = MAT[culture === 'surali' ? 'brass' : culture === 'vayara' ? 'noren' : culture === 'niruna' ? 'limePlaster' : culture === 'arvale' ? 'vermillion' : 'clothWhite']();
     const stone = MAT.stone();
 
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.65, 0.24, 10), stone);
@@ -381,52 +422,78 @@ export class BasinSystem {
 
   private disposeLandmark(landmark: ReachLandmark): void {
     landmark.group.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.geometry.dispose();
-        // Culture accent materials are per-landmark; shared MAT entries stay alive.
-        if (o.material instanceof THREE.MeshStandardMaterial && o.material.emissiveIntensity === 0 && o.material.color.getHex() === CULTURES[landmark.culture].accent) {
-          o.material.dispose();
-        }
-      }
+      // All materials are shared MAT entries; only merged geometry is owned here.
+      if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
     landmark.group.removeFromParent();
   }
 }
 
-/** Bake one landmark's group into one mesh per material. */
+/** Bake a landmark into at most two meshes: one vertex-coloured toon draw for
+ * everything opaque, one shared shoji-glow draw for the lamps. This keeps the
+ * landmark to ≤2 draw calls instead of 12, matching the rig-flattening budget. */
 function mergeLandmark(group: THREE.Group): void {
   group.updateMatrixWorld(true);
-  const buckets = new Map<string, { material: THREE.Material; parts: THREE.BufferGeometry[]; sources: THREE.Mesh[] }>();
   const meshes: THREE.Mesh[] = [];
   group.traverse((o) => {
     if (o instanceof THREE.Mesh) meshes.push(o);
   });
+
+  const opaqueParts: THREE.BufferGeometry[] = [];
+  const opaqueSources: THREE.Mesh[] = [];
+  const glowParts: THREE.BufferGeometry[] = [];
+  const glowSources: THREE.Mesh[] = [];
+
   for (const mesh of meshes) {
     const material = mesh.material as THREE.Material;
     const part = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
-    const signature = `${material.uuid}|${part.index ? 'i' : 'n'}|${Object.keys(part.attributes).sort().join(',')}`;
-    const bucket = buckets.get(signature);
-    if (bucket) {
-      bucket.parts.push(part);
-      bucket.sources.push(mesh);
+    // Bake the part's material colour into the vertex colour attribute so all
+    // opaque parts can share one vertex-coloured toon material.
+    const baseColor = (material as THREE.MeshToonMaterial).color ?? new THREE.Color(0xffffff);
+    const count = part.getAttribute('position').count;
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      colors[i * 3] = baseColor.r;
+      colors[i * 3 + 1] = baseColor.g;
+      colors[i * 3 + 2] = baseColor.b;
+    }
+    part.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    if (!part.getAttribute('uv')) {
+      const uv = new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2);
+      part.setAttribute('uv', uv);
+    }
+    if (!part.getAttribute('normal')) part.computeVertexNormals();
+
+    const isGlow = material === MAT.shojiGlow();
+    if (isGlow) {
+      glowParts.push(part);
+      glowSources.push(mesh);
     } else {
-      buckets.set(signature, { material, parts: [part], sources: [mesh] });
+      opaqueParts.push(part);
+      opaqueSources.push(mesh);
     }
   }
-  for (const bucket of buckets.values()) {
-    if (bucket.parts.length < 2) {
-      for (const p of bucket.parts) p.dispose();
-      continue;
-    }
-    const merged = BufferGeometryUtils.mergeGeometries(bucket.parts, false);
-    for (const p of bucket.parts) p.dispose();
-    if (!merged) continue;
+
+  // Shared vertex-coloured toon material: one program, one draw per landmark.
+  const opaqueMaterial = variantMaterial(MAT.stone());
+  opaqueMaterial.vertexColors = true;
+
+  const commit = (parts: THREE.BufferGeometry[], sources: THREE.Mesh[], material: THREE.Material, name: string): void => {
+    if (parts.length < 1) return;
+    const merged = parts.length === 1
+      ? parts[0]!
+      : BufferGeometryUtils.mergeGeometries(parts, false);
+    if (!merged) return;
     merged.computeBoundingBox();
     merged.computeBoundingSphere();
-    for (const source of bucket.sources) source.removeFromParent();
-    const mesh = new THREE.Mesh(merged, bucket.material);
-    mesh.name = 'basin-merged';
+    for (const source of sources) source.removeFromParent();
+    for (const p of parts) p.dispose();
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.name = name;
     mesh.receiveShadow = true;
     group.add(mesh);
-  }
+  };
+
+  commit(opaqueParts, opaqueSources, opaqueMaterial, 'basin-merged');
+  commit(glowParts, glowSources, MAT.shojiGlow(), 'basin-glow');
 }

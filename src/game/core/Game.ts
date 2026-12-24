@@ -1447,7 +1447,7 @@ export class Game {
     const pz = this.player?.group.position.z ?? 0;
     const nearHearth =
       Math.hypot(px - this.worldManager.campfirePosition.x, pz - this.worldManager.campfirePosition.z) < 9 ||
-      this.basinSystem.hearths.some((h) => h.lit && Math.hypot(px - h.x, pz - h.z) < 9);
+      this.basinSystem.isNearHearth(px, pz, 9);
     const state = this.animations.state;
     this.survival.update(dt, {
       weather: this.world.weather,
