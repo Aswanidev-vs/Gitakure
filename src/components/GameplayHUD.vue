@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import type { CameraMode } from '@/types';
 import type { GoalState } from '@/types/gameplay';
 import type { MapMarker } from '@/game/map/mapData';
+import type { BasinSnapshot } from '@/game/core/GameBridge';
 import CharacterPortrait from './CharacterPortrait.vue';
 import Minimap from './Minimap.vue';
 
@@ -24,6 +25,7 @@ const props = defineProps<{
   mapMarkers?: readonly MapMarker[];
   goal?: GoalState | null;
   daySummary?: string | null;
+  basin?: BasinSnapshot | null;
 }>();
 
 const emit = defineEmits<{
@@ -31,6 +33,7 @@ const emit = defineEmits<{
   'open-map': [];
   'open-inventory': [];
   'open-notes': [];
+  'open-ledger': [];
   'toggle-camera': [];
 }>();
 
@@ -109,6 +112,12 @@ const showSummary = computed(() => !!props.daySummary && props.timeOfDay >= 0.7)
             <span class="day-sep" aria-hidden="true">·</span>
             <span class="day-season">{{ seasonLabel }}</span>
           </span>
+        </div>
+
+        <div v-if="basin" class="basin-line" aria-label="Current place">
+          <span class="basin-name">{{ basin.name }}</span>
+          <span class="day-sep" aria-hidden="true">·</span>
+          <span class="basin-culture">{{ basin.culture }}, {{ basin.epithet }}</span>
         </div>
 
         <div class="vitals" role="group" aria-label="Condition">
@@ -230,6 +239,15 @@ const showSummary = computed(() => !!props.daySummary && props.timeOfDay >= 0.7)
         <kbd class="keycap" aria-hidden="true">J</kbd>
       </button>
 
+      <button class="dock-btn" type="button" title="Living Ledger (L)" @click="emit('open-ledger')">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 16c3-6 6-6 9 0s6 6 9 0" />
+          <path d="M3 10c3-6 6-6 9 0s6 6 9 0" opacity="0.55" />
+        </svg>
+        <span class="dock-text">Ledger</span>
+        <kbd class="keycap" aria-hidden="true">L</kbd>
+      </button>
+
       <button class="dock-btn" type="button" title="World Map (M)" @click="emit('open-map')">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5 9 4Z" />
@@ -333,6 +351,27 @@ const showSummary = computed(() => !!props.daySummary && props.timeOfDay >= 0.7)
   display: flex;
   align-items: center;
   min-height: 16px;
+}
+
+.basin-line {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin: 3px 0 4px;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(12, 8, 5, 0.5);
+}
+
+.basin-name {
+  font-weight: 600;
+  color: var(--hud-cream);
+}
+
+.basin-culture {
+  font-weight: 500;
+  color: var(--hud-muted, var(--n-400));
 }
 
 .day-chip {

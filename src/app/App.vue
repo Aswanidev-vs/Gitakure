@@ -10,6 +10,8 @@ import MainMenu from '@/components/MainMenu.vue';
 import SettingsModal from '@/components/SettingsModal.vue';
 import InventoryModal from '@/components/InventoryModal.vue';
 import GameplayHUD from '@/components/GameplayHUD.vue';
+import LifeLedgerModal from '@/components/LifeLedgerModal.vue';
+import type { BasinSnapshot, LifeLedgerSnapshot } from '@/game/core/GameBridge';
 import DialogueBox from '@/components/DialogueBox.vue';
 import WorldMapModal from '@/components/WorldMapModal.vue';
 import FieldNotesModal from '@/components/FieldNotesModal.vue';
@@ -36,6 +38,7 @@ const timeOfDay = ref(0.25);
 const day = ref(1);
 const season = ref('spring');
 const weather = ref('clear');
+const basin = ref<BasinSnapshot | null>(null);
 const characterGender = ref<'female' | 'male'>(settings.characterModel ?? 'female');
 const inventoryItems = ref<InventoryItem[]>([]);
 const notesEntries = ref<FieldNoteEntry[]>([]);
@@ -44,6 +47,8 @@ const showSettings = ref(false);
 const showInventory = ref(false);
 const showMap = ref(false);
 const showNotes = ref(false);
+const showLedger = ref(false);
+const lifeLedger = ref<LifeLedgerSnapshot | null>(null);
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -72,6 +77,10 @@ const offSnapshot = gameBridge.on('snapshot', (e) => {
   day.value = e.snapshot.day;
   season.value = e.snapshot.season;
   weather.value = e.snapshot.weather;
+  basin.value = e.snapshot.basin;
+});
+const offLedger = gameBridge.on('lifeLedger', (e) => {
+  lifeLedger.value = e.ledger;
 });
 const offInventory = gameBridge.on('inventory', (e) => {
   inventoryItems.value = e.items;
@@ -133,7 +142,7 @@ function togglePause() {
 // so closing does not undo a deliberate P pause.
 const gameplayFocus = computed(() => gameplay.state.focus);
 const modalOpen = computed(() =>
-  showSettings.value || showInventory.value || showMap.value || showNotes.value,
+  showSettings.value || showInventory.value || showMap.value || showNotes.value || showLedger.value,
 );
 const uiOwnsInput = computed(() => modalOpen.value || !!gameplayFocus.value);
 
@@ -276,6 +285,8 @@ function onKey(e: KeyboardEvent) {
     }
     if (showNotes.value) {
       showNotes.value = false;
+    } else if (showLedger.value) {
+      showLedger.value = false;
     } else if (showMap.value) {
       showMap.value = false;
     } else if (showInventory.value) {
@@ -298,6 +309,11 @@ function onKey(e: KeyboardEvent) {
   if (e.code === 'KeyJ' && (showNotes.value || !uiOwnsInput.value)) {
     e.preventDefault();
     showNotes.value = !showNotes.value;
+    return;
+  }
+  if (e.code === 'KeyL' && (showLedger.value || !uiOwnsInput.value)) {
+    e.preventDefault();
+    showLedger.value = !showLedger.value;
     return;
   }
   if ((e.code === 'KeyI' || e.code === 'Tab') && (showInventory.value || !uiOwnsInput.value)) {
@@ -361,6 +377,7 @@ onBeforeUnmount(() => {
   offSnapshot();
   offInventory();
   offNotes();
+  offLedger();
   offDialogue();
   offPlayState();
   offBuildProgress();
@@ -401,6 +418,7 @@ onBeforeUnmount(() => {
       :day="day"
       :season="season"
       :weather="weather"
+      :basin="basin"
       :fps="fps"
       :show-time="settings.showTime"
       :show-fps="settings.showFps"
@@ -418,6 +436,7 @@ onBeforeUnmount(() => {
       @open-map="showMap = true"
       @open-inventory="showInventory = true"
       @open-notes="showNotes = true"
+      @open-ledger="showLedger = true"
       @toggle-camera="toggleCamera"
     />
 
@@ -451,6 +470,12 @@ onBeforeUnmount(() => {
       :open="showNotes"
       :entries="notesEntries"
       @close="showNotes = false"
+    />
+
+    <LifeLedgerModal
+      :open="showLedger"
+      :ledger="lifeLedger"
+      @close="showLedger = false"
     />
 
     <DialogueBox

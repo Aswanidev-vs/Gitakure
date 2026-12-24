@@ -6,7 +6,7 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GameLoop } from './GameLoop';
-import { GameBridge, gameBridge, type FieldNoteEntry, type GameCommand } from './GameBridge';
+import { GameBridge, gameBridge, type FieldNoteEntry, type GameCommand, type LifeLedgerSnapshot } from './GameBridge';
 import { resolveGraphics } from './GameConfig';
 import { Renderer } from '@/game/rendering/Renderer';
 import { ResolutionScaler } from '@/game/rendering/ResolutionScaler';
@@ -19,6 +19,8 @@ import { AtmosphereClock } from '@/game/rendering/AtmosphereClock';
 import { InteractionLabel } from '@/game/rendering/InteractionLabel';
 import { CloudSystem } from '@/game/rendering/CloudSystem';
 import { WorldManager } from '@/game/world/WorldManager';
+import { BasinSystem, CLIMATES, CULTURES, type BasinInfo } from '@/game/world/BasinSystem';
+import { DeltaStore, HOME_CELL, migrateLegacySaves } from '@/game/world/DeltaStore';
 import { Player } from '@/game/entities/Player';
 import { Campfire } from '@/game/entities/Campfire';
 import { NPC, type NPCRole, type NPCScheduleEntry } from '@/game/entities/NPC';
@@ -37,6 +39,7 @@ import { Boat } from '@/game/entities/Boat';
 import { createStoneLantern } from '@/game/procedural/props';
 import { setSurfaceAnisotropy } from '@/game/procedural/textures';
 import { Rng } from '@/utils/rng';
+import { db } from '@/database/db';
 import { gameStateRepo, settingsRepo } from '@/database/repositories';
 import { DEFAULT_SETTINGS, isLegacyBrokenLowGraphics, type GameSettings, type PlayerState, type WorldState } from '@/types';
 import { AnimationStateMachine, ONE_SHOT_STATES, type AnimState } from '@/game/animations/AnimationStateMachine';
@@ -45,6 +48,13 @@ import { PlayerStats } from '@/game/gameplay/PlayerStats';
 import { GameplayRuntime } from '@/game/gameplay/GameplayRuntime';
 import { GameDirector, type ShrineBlessingId } from '@/game/gameplay/GameDirector';
 import { PlayerController } from '@/game/gameplay/PlayerController';
+import { ASPIRATIONS, AspirationSystem, type MeasureKey } from '@/game/gameplay/AspirationSystem';
+import { MelodySystem } from '@/game/gameplay/MelodySystem';
+import { SurvivalSystem } from '@/game/gameplay/SurvivalSystem';
+import { ThinningSystem } from '@/game/gameplay/ThinningSystem';
+import { CombatSystem } from '@/game/gameplay/CombatSystem';
+import { CombatAI, type ThreatKind } from '@/game/gameplay/CombatAI';
+import { ThreatVisuals } from '@/game/rendering/ThreatVisuals';
 import type { GameplayContext, WorldClock } from '@/game/gameplay/types';
 import { FeedbackSystem, type FeedbackCue } from '@/game/systems/FeedbackSystem';
 import { InputContext } from '@/game/input/InputContext';
@@ -232,6 +242,21 @@ export class Game {
   /** Drives a constant set of real point lights from the nearest lantern/fire sources. */
   private readonly lightPool: PointLightPool;
   private lastSaveTime = 0;
+  /** Infinite basin identity, culture and streamed landmarks. */
+  private readonly basinSystem: BasinSystem;
+  /** Durable per-basin player edits, with one-time legacy save migration. */
+  private readonly deltaStore = new DeltaStore();
+  /** Self-chosen life directions and the world's living melody. */
+  private readonly aspirations = new AspirationSystem();
+  private readonly melody = new MelodySystem(1);
+  private melodyTimer = 0;
+  /** Soft survival gauges and the seasonal dusk hazard (Calm Mode aware). */
+  private readonly survival = new SurvivalSystem();
+  private readonly thinning = new ThinningSystem();
+  private readonly combat = new CombatSystem();
+  private readonly combatAI = new CombatAI();
+  private readonly threatVisuals = new ThreatVisuals();
+  private threatSpawnTimer = 0;
   /** Adaptive resolution policy, fed by real render frame times. */
   private readonly resolution = new ResolutionScaler();
   private appliedRenderScale = 1;
@@ -312,6 +337,10 @@ export class Game {
     this.clouds = new CloudSystem(this.sceneManager.scene);
     this.worldManager = new WorldManager(1);
     this.sceneManager.scene.add(this.worldManager.group);
+    this.basinSystem = new BasinSystem(1, this.worldManager.terrain);
+    this.sceneManager.scene.add(this.basinSystem.group);
+    this.sceneManager.scene.add(this.threatVisuals.group);
+    this.combatAI.bindCombat(this.combat);
     this.waterField = new WaterField(this.worldManager.terrain);
     this.playRuntime = new GameplayRuntime({
       stats: this.stats,
@@ -512,6 +541,9 @@ export class Game {
     this.camera.setFollowDistance(this.settings.camera.followDistance);
     this.camera.setFov(this.settings.camera.fov);
     this.camera.setMode(this.settings.camera.mode);
+    this.survival.setCalmMode(this.settings.calmMode);
+    this.thinning.setCalmMode(this.settings.calmMode);
+    this.combat.setCalmMode(this.settings.calmMode);
     // MSAA samples and bloom/FXAA are baked into the composer chain, so a
     // saved quality (or antialias) that differs from the constructor's must
     // rebuild the chain rather than just resize it.
@@ -559,6 +591,25 @@ export class Game {
       } catch {
         // Dexie unavailable — start fresh.
       }
+      try {
+        await migrateLegacySaves(db);
+        await this.deltaStore.load();
+        const lit = this.deltaStore
+          .editsFor(HOME_CELL)
+          .filter((e) => e.kind === 'hearth' && e.data?.lit !== false)
+          .map((e) => e.id);
+        this.basinSystem.restoreLitHearths(lit);
+        const life = this.deltaStore.editsFor(HOME_CELL).find((e) => e.id === 'life-ledger');
+        if (life?.data?.aspirations) this.aspirations.load(life.data.aspirations);
+        if (life?.data?.melody) this.melody.load(life.data.melody);
+        if (life?.data?.survival) this.survival.load(life.data.survival);
+        if (life?.data?.thinning) this.thinning.load(life.data.thinning);
+        this.survival.setCalmMode(this.settings.calmMode);
+        this.thinning.setCalmMode(this.settings.calmMode);
+        this.combat.setCalmMode(this.settings.calmMode);
+      } catch {
+        // IndexedDB unavailable — wander without persistent deltas.
+      }
 
       await this.buildPhase('Opening the journey', 0.05);
       await this.buildWorld();
@@ -574,6 +625,7 @@ export class Game {
       this.loop.start();
       this.bridge.send({ type: 'inventory', items: this.inventory.list() });
       this.emitNotes();
+      this.emitLifeLedger();
       this.bridge.send({ type: 'ready' });
     } finally {
       this.starting = false;
@@ -1165,6 +1217,7 @@ export class Game {
     // F (and legacy E) interacts.
     window.addEventListener('keydown', this.onInteractKey);
     window.addEventListener('keydown', this.onGiftKey);
+    window.addEventListener('keydown', this.onCombatKey);
     // Audio must start on a user gesture (browser autoplay policy).
     window.addEventListener('pointerdown', this.onFirstGesture);
     window.addEventListener('keydown', this.onFirstGesture);
@@ -1367,11 +1420,125 @@ export class Game {
    * and publish the new goal state. Modules never write UI state directly. */
   private reportAction(action: string, payload: Record<string, unknown> = {}, announce = true) {
     const result = this.director.reportAction(action, payload);
+    this.recordLifeVerb(action, payload);
     this.director.syncDay(this.timeSystem.day, this.world.season);
     if (result.changed.includes('world')) this.applyWorldChanges();
     if (announce && result.text) this.playRuntime.toast(result.text, result.success ? 'success' : 'warn');
     this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
+    this.emitLifeLedger();
     return result;
+  }
+
+  private emitLifeLedger(): void {
+    const ledger: LifeLedgerSnapshot = {
+      aspirations: this.aspirations.snapshot(),
+      catalog: ASPIRATIONS.map((a) => ({ id: a.id, title: a.title, hint: a.hint })),
+      dayLine: this.melody.dayLine(),
+      basin: this.basinSnapshot(),
+      unlocks: [...this.aspirations.unlocks],
+      daySummary: this.playRuntime.state().daySummary ?? null,
+    };
+    this.bridge.send({ type: 'lifeLedger', ledger });
+  }
+
+  /** Soft gauges and seasonal Thinning, with gentle non-punitive intervention. */
+  private updateSurvival(dt: number): void {
+    const px = this.player?.group.position.x ?? 0;
+    const pz = this.player?.group.position.z ?? 0;
+    const nearHearth =
+      Math.hypot(px - this.worldManager.campfirePosition.x, pz - this.worldManager.campfirePosition.z) < 9 ||
+      this.basinSystem.isNearHearth(px, pz, 9);
+    const state = this.animations.state;
+    this.survival.update(dt, {
+      weather: this.world.weather,
+      season: this.world.season as import('@/types').Season,
+      timeOfDay: this.world.time,
+      running: state === 'run',
+      swimming: this.movement?.isSwimming ?? false,
+      resting: state === 'sit',
+      nearHearth,
+    });
+    const intervention = this.survival.state().intervention;
+    if (intervention) {
+      if (intervention === 'meal') this.survival.eatMeal('simple');
+      else this.survival.restAtHearth();
+      this.playRuntime.toast(
+        intervention === 'meal'
+          ? 'A warm bowl from a neighbour steadies you.'
+          : 'A lit hearth quietly takes you in.',
+        'info',
+      );
+    }
+    const litHearths = this.basinSystem.hearths.filter((h) => h.lit).length + (nearHearth ? 1 : 0);
+    this.thinning.update(
+      this.world.time,
+      this.world.season as import('@/types').Season,
+      this.world.weather,
+      litHearths,
+    );
+  }
+
+  /** Bounded mercy-first threats: ≤6 AI, ≤6 pooled visual meshes, no loot or XP. */
+  private updateDusk(dt: number): void {
+    this.combat.update(dt);
+    const px = this.player?.group.position.x ?? 0;
+    const pz = this.player?.group.position.z ?? 0;
+    const list = this.combatAI.list;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const threat = list[i]!;
+      if (threat.state !== 'calmed') continue;
+      threat.calmTimer += dt;
+      if (threat.calmTimer > 6) {
+        list.splice(i, 1);
+        this.thinning.clearThreats(1);
+      }
+    }
+    this.threatSpawnTimer += dt;
+    if (this.threatSpawnTimer >= 12 && this.thinning.threatBudget > this.combatAI.activeCount) {
+      this.threatSpawnTimer = 0;
+      const descriptor = this.thinning.spawnPulse();
+      if (descriptor) {
+        const angle = this.elapsedTime * 2.399963;
+        const x = px + Math.cos(angle) * 16;
+        const z = pz + Math.sin(angle) * 16;
+        const kind: ThreatKind =
+          descriptor.kind === 'shade' ? 'hollow' : this.world.weather === 'heavyRain' ? 'rooter' : 'drifter';
+        this.combatAI.spawn(kind, descriptor.id, x, z);
+        this.playRuntime.toast(
+          kind === 'hollow'
+            ? 'A dusk-shade gathers — Z calms and relights it.'
+            : 'A wary traveller stirs — parry opens a peaceful way.',
+          'warn',
+        );
+      }
+    }
+    this.combatAI.update(dt, { playerX: px, playerZ: pz, calmMode: this.settings.calmMode });
+    if (this.combatAI.activeCount > 0 || this.threatVisuals.group.children.length > 0) {
+      this.threatVisuals.sync(list, (x, z) => this.worldManager.heightAt(x, z), this.elapsedTime);
+    }
+  }
+
+  /** Feed real verbs into the Gentle Melody and self-chosen Aspirations. */
+  private recordLifeVerb(action: string, payload: Record<string, unknown>): void {
+    const culture = this.basinSystem.currentBasin.culture;
+    if (action === 'lantern') this.thinning.relight();
+    else if (action === 'rest') this.survival.restAtHearth();
+    else if (action === 'cook' || action === 'share') this.survival.eatMeal('good');
+    const notes = this.melody.recordVerb(action, culture);
+    for (const note of notes.slice(0, 2)) this.audioSystem.playMelodyNote(note.hz, note.gain * 1.8);
+    let measure: MeasureKey | null = null;
+    if (action === 'lantern') measure = 'lanternsRelit';
+    else if (action === 'cook' || action === 'share') measure = 'sharedMeals';
+    else if (action === 'gift') measure = 'giftsGiven';
+    else if (action === 'paddle') measure = 'basinsVisited';
+    else if (action === 'rest') measure = 'hearthsWoken';
+    else if (action === 'gather' && payload.item === 'seed_rice') measure = 'structuresBuilt';
+    if (!measure) return;
+    const gained = this.aspirations.record(measure);
+    if (gained.length > 0) {
+      this.playRuntime.toast(`A quiet milestone: ${gained.join(', ')}`, 'success');
+      this.audioSystem.playWaterChime();
+    }
   }
 
   /** Re-apply saved consequences after the world exists. Idempotent. */
@@ -1651,6 +1818,36 @@ export class Game {
     }
   };
 
+  /** Protective action kit: R strike, RMB heavy, Q dash, C dodge, X parry, Z Spirit Pulse. */
+  private onCombatKey = (e: KeyboardEvent): void => {
+    if (!this.running || this.isMenuMode || e.repeat || this.inputContext.locked || this.playRuntime.focus) return;
+    const px = this.player?.group.position.x ?? 0;
+    const pz = this.player?.group.position.z ?? 0;
+    let handled = true;
+    if (e.code === 'KeyR') {
+      const outcome = this.combat.light();
+      if (outcome.success) this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 0.8);
+    } else if (e.code === 'KeyQ') {
+      this.combat.dash();
+    } else if (e.code === 'KeyC') {
+      const outcome = this.combat.dodge();
+      if (outcome.success) this.survival.applyPoise(-2);
+    } else if (e.code === 'KeyX') {
+      const outcome = this.combat.parry();
+      if (outcome.success) this.audioSystem.playWaterChime();
+    } else if (e.code === 'KeyZ') {
+      const outcome = this.combat.spiritPulse(px, pz, 6, this.combatAI.list);
+      if (outcome.success) {
+        this.thinning.relight();
+        this.audioSystem.playBell();
+        this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1.2, pz, 1.4);
+      }
+    } else {
+      handled = false;
+    }
+    if (handled) e.preventDefault();
+  };
+
   private onGiftKey = (e: KeyboardEvent): void => {
     if (e.code !== 'KeyG' || e.repeat) return;
     if (this.inputContext.locked || this.playRuntime.focus) return;
@@ -1744,8 +1941,16 @@ export class Game {
   private onPointerUp = (): void => {
     if (!this.dragging) return;
     this.dragging = false;
-    if (this.dragButton === 0 && this.dragDistance < 6) {
+    if (this.dragDistance >= 6) return;
+    if (this.dragButton === 0) {
       this.interactions?.interact();
+    } else if (this.dragButton === 2 && this.running && !this.isMenuMode) {
+      const outcome = this.combat.heavy();
+      if (outcome.success) {
+        const px = this.player?.group.position.x ?? 0;
+        const pz = this.player?.group.position.z ?? 0;
+        this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 1.1);
+      }
     }
   };
 
@@ -1818,6 +2023,29 @@ export class Game {
         this.atmosphere.sample.sunStrength,
         raining,
       );
+      const entered = this.basinSystem.update(this.player.group.position.x, this.player.group.position.z);
+      if (entered && this.running) {
+        const culture = CULTURES[entered.culture];
+        this.playRuntime.toast(`${entered.name} · ${culture.name}, ${culture.epithet}`, 'info');
+        this.aspirations.record('basinsVisited');
+        this.emitLifeLedger();
+      }
+      this.melodyTimer += dt;
+      if (this.melodyTimer >= 7) {
+        this.melodyTimer = 0;
+        const raining = this.weatherSystem.current === 'lightRain' || this.weatherSystem.current === 'heavyRain';
+        const phrase = this.melody.ambientPhrase(
+          {
+            river: raining ? 0.9 : 0.45,
+            breeze: this.weatherSystem.current === 'mist' ? 0.25 : 0.6,
+            culture: this.basinSystem.currentBasin.culture,
+            litHearths: this.basinSystem.hearths.filter((h) => h.lit).length,
+          },
+          this.world.time,
+        );
+        const note = phrase[phrase.length - 1];
+        if (note) this.audioSystem.playMelodyNote(note.hz, 0.55);
+      }
       this.movement?.setDynamicCylinders(this.worldManager.wilderness.trunks);
     }
 
@@ -1829,6 +2057,8 @@ export class Game {
     this.weatherSystem.update(dt, camPos);
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
     this.updateRainGround(dt);
+    this.updateSurvival(dt);
+    this.updateDusk(dt);
     // Campfire crackle fades in as the player comes within earshot.
     if (this.player) {
       const d = this.player.group.position.distanceTo(this.worldManager.campfirePosition);
@@ -2043,6 +2273,19 @@ export class Game {
       cameraMode: this.camera.cameraMode,
       fps: this.fps,
       drawCalls: this.renderer.instance.info.render.calls,
+      basin: this.basinSnapshot(),
+    };
+  }
+
+  private basinSnapshot(): { key: string; name: string; culture: string; epithet: string; climate: string } {
+    const info: BasinInfo = this.basinSystem.currentBasin;
+    const culture = CULTURES[info.culture];
+    return {
+      key: info.key,
+      name: info.name,
+      culture: culture.name,
+      epithet: culture.epithet,
+      climate: CLIMATES[info.climate],
     };
   }
 
@@ -2207,7 +2450,16 @@ export class Game {
         // down too, not just the bridge commands that check `locked`.
         this.movement?.setInputSuppressed(this.inputContext.locked || this.manuallyPaused);
         break;
-      case 'playAction':
+      case 'playAction': {
+        const payload = cmd.payload as { id?: unknown } | undefined;
+        if (cmd.action === 'life.choose' && typeof payload?.id === 'string' && this.aspirations.choose(payload.id)) {
+          this.emitLifeLedger();
+          break;
+        }
+        if (cmd.action === 'life.release' && typeof payload?.id === 'string' && this.aspirations.release(payload.id)) {
+          this.emitLifeLedger();
+          break;
+        }
         if (this.playRuntime.handleAction(cmd.action, cmd.payload)) {
           if (cmd.action === 'cooking.cook') {
             this.director.recordActivity('cooked');
@@ -2220,6 +2472,7 @@ export class Game {
           this.bridge.send({ type: 'playState', state: this.playRuntime.state() });
         }
         break;
+      }
       case 'setPaused':
         this.manuallyPaused = cmd.paused;
         this.movement?.setInputSuppressed(cmd.paused || this.inputContext.locked);
@@ -2230,6 +2483,13 @@ export class Game {
           this.movement?.setVirtualInput(0, 0, false);
           this.loop.stop();
         } else if (this.running && !this.suspendedByPage) this.loop.start();
+        break;
+      case 'setCalmMode':
+        this.settings.calmMode = cmd.value;
+        this.survival.setCalmMode(cmd.value);
+        this.thinning.setCalmMode(cmd.value);
+        this.combat.setCalmMode(cmd.value);
+        if (cmd.value) this.playRuntime.toast('Calm Mode: the valley keeps its quiet.', 'success');
         break;
       case 'setReducedMotion':
         this.settings.reducedMotion = cmd.value;
@@ -2377,6 +2637,13 @@ export class Game {
         this.playRuntime.serialize(),
       )
       .catch(() => {});
+    this.deltaStore.setData(HOME_CELL, 'life-ledger', 'note', {
+      aspirations: this.aspirations.serialize(),
+      melody: this.melody.serialize(),
+      survival: this.survival.serialize(),
+      thinning: this.thinning.serialize(),
+    });
+    void this.deltaStore.flush().catch(() => {});
   }
 
   private onPageSave = (): void => {
@@ -2409,6 +2676,7 @@ export class Game {
     window.removeEventListener('pagehide', this.onPageSave);
     window.removeEventListener('keydown', this.onInteractKey);
     window.removeEventListener('keydown', this.onGiftKey);
+    window.removeEventListener('keydown', this.onCombatKey);
     window.removeEventListener('pointerdown', this.onFirstGesture);
     window.removeEventListener('keydown', this.onFirstGesture);
     const canvas = this.renderer.domElement;
@@ -2421,6 +2689,10 @@ export class Game {
     this.interactions?.dispose();
     this.campfire?.dispose();
     this.playRuntime.dispose();
+    void this.deltaStore.flush().catch(() => {});
+    this.basinSystem.dispose();
+    this.threatVisuals.dispose();
+    this.combatAI.dispose();
     this.animations.dispose();
     this.inputContext.clear();
     this.context = null;

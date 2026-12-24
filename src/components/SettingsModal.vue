@@ -51,6 +51,7 @@ function resetDefaults() {
   draft.showTime = true;
   draft.showWeather = true;
   draft.showFps = false;
+  draft.calmMode = false;
 }
 
 function apply() {
@@ -60,6 +61,7 @@ function apply() {
   gameBridge.emit({ type: 'setFollowDistance', distance: draft.camera.followDistance });
   gameBridge.emit({ type: 'setFov', fov: draft.camera.fov });
   gameBridge.emit({ type: 'setReducedMotion', value: draft.reducedMotion });
+  gameBridge.emit({ type: 'setCalmMode', value: draft.calmMode });
   emit('change', plainSettings(draft));
   emit('close');
 }
@@ -363,6 +365,14 @@ function apply() {
                 <input v-model="draft.showFps" type="checkbox" aria-label="Show FPS counter" />
                 <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
                 <span class="switch-word">{{ draft.showFps ? 'On' : 'Off' }}</span>
+              </label>
+            </div>
+            <div class="control-row">
+              <span class="row-label">Calm Mode (removes hostile threats)</span>
+              <label class="switch">
+                <input v-model="draft.calmMode" type="checkbox" aria-label="Calm Mode" />
+                <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+                <span class="switch-word">{{ draft.calmMode ? 'On' : 'Off' }}</span>
               </label>
             </div>
           </template>

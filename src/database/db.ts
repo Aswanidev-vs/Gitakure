@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { PlayerState, WorldState, GameSettings } from '@/types';
+import type { WorldDelta } from '@/game/world/DeltaStore';
 
 // Versioned IndexedDB schema via Dexie (spec §17). Persists player position,
 // world state, settings, and discovered GitHub memories.
@@ -45,6 +46,8 @@ export class GitakureDB extends Dexie {
   settings!: Table<{ key: string; value: GameSettings }, string>;
   memories!: Table<MemoryRecord, string>;
   githubMeta!: Table<GithubMetaRecord, number>;
+  /** One row per 256 m basin: durable player edits and world flags. */
+  deltas!: Table<WorldDelta, string>;
 
   constructor() {
     super('gitakure');
@@ -69,6 +72,15 @@ export class GitakureDB extends Dexie {
             for (const field of DROPPED_SAVE_FIELDS) delete rec[field];
           }),
       );
+    // Basin deltas: additive table only, existing save rows are untouched.
+    // migrateLegacySaves() wraps the newest cozy save into origin basin 0:0.
+    this.version(3).stores({
+      gameState: '++id,updatedAt',
+      settings: 'key',
+      memories: 'id,username,discovered,kind',
+      githubMeta: '++id,username',
+      deltas: 'cell,updatedAt',
+    });
   }
 }
 
