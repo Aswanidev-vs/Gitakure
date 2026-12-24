@@ -49,6 +49,8 @@ export interface GameSettings {
   showTime: boolean;
   showWeather: boolean;
   showFps: boolean;
+  /** Calm Mode removes hostile threats and softens survival decay. */
+  calmMode: boolean;
 }
 
 export type ItemIcon =
@@ -105,6 +107,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   showTime: true,
   showWeather: true,
   showFps: false,
+  calmMode: false,
 };
 
 /**

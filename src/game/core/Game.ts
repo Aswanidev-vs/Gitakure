@@ -50,6 +50,11 @@ import { GameDirector, type ShrineBlessingId } from '@/game/gameplay/GameDirecto
 import { PlayerController } from '@/game/gameplay/PlayerController';
 import { ASPIRATIONS, AspirationSystem, type MeasureKey } from '@/game/gameplay/AspirationSystem';
 import { MelodySystem } from '@/game/gameplay/MelodySystem';
+import { SurvivalSystem } from '@/game/gameplay/SurvivalSystem';
+import { ThinningSystem } from '@/game/gameplay/ThinningSystem';
+import { CombatSystem } from '@/game/gameplay/CombatSystem';
+import { CombatAI, type ThreatKind } from '@/game/gameplay/CombatAI';
+import { ThreatVisuals } from '@/game/rendering/ThreatVisuals';
 import type { GameplayContext, WorldClock } from '@/game/gameplay/types';
 import { FeedbackSystem, type FeedbackCue } from '@/game/systems/FeedbackSystem';
 import { InputContext } from '@/game/input/InputContext';
@@ -245,6 +250,13 @@ export class Game {
   private readonly aspirations = new AspirationSystem();
   private readonly melody = new MelodySystem(1);
   private melodyTimer = 0;
+  /** Soft survival gauges and the seasonal dusk hazard (Calm Mode aware). */
+  private readonly survival = new SurvivalSystem();
+  private readonly thinning = new ThinningSystem();
+  private readonly combat = new CombatSystem();
+  private readonly combatAI = new CombatAI();
+  private readonly threatVisuals = new ThreatVisuals();
+  private threatSpawnTimer = 0;
   /** Adaptive resolution policy, fed by real render frame times. */
   private readonly resolution = new ResolutionScaler();
   private appliedRenderScale = 1;
@@ -327,6 +339,8 @@ export class Game {
     this.sceneManager.scene.add(this.worldManager.group);
     this.basinSystem = new BasinSystem(1, this.worldManager.terrain);
     this.sceneManager.scene.add(this.basinSystem.group);
+    this.sceneManager.scene.add(this.threatVisuals.group);
+    this.combatAI.bindCombat(this.combat);
     this.waterField = new WaterField(this.worldManager.terrain);
     this.playRuntime = new GameplayRuntime({
       stats: this.stats,
@@ -527,6 +541,9 @@ export class Game {
     this.camera.setFollowDistance(this.settings.camera.followDistance);
     this.camera.setFov(this.settings.camera.fov);
     this.camera.setMode(this.settings.camera.mode);
+    this.survival.setCalmMode(this.settings.calmMode);
+    this.thinning.setCalmMode(this.settings.calmMode);
+    this.combat.setCalmMode(this.settings.calmMode);
     // MSAA samples and bloom/FXAA are baked into the composer chain, so a
     // saved quality (or antialias) that differs from the constructor's must
     // rebuild the chain rather than just resize it.
@@ -585,6 +602,11 @@ export class Game {
         const life = this.deltaStore.editsFor(HOME_CELL).find((e) => e.id === 'life-ledger');
         if (life?.data?.aspirations) this.aspirations.load(life.data.aspirations);
         if (life?.data?.melody) this.melody.load(life.data.melody);
+        if (life?.data?.survival) this.survival.load(life.data.survival);
+        if (life?.data?.thinning) this.thinning.load(life.data.thinning);
+        this.survival.setCalmMode(this.settings.calmMode);
+        this.thinning.setCalmMode(this.settings.calmMode);
+        this.combat.setCalmMode(this.settings.calmMode);
       } catch {
         // IndexedDB unavailable — wander without persistent deltas.
       }
@@ -1195,6 +1217,7 @@ export class Game {
     // F (and legacy E) interacts.
     window.addEventListener('keydown', this.onInteractKey);
     window.addEventListener('keydown', this.onGiftKey);
+    window.addEventListener('keydown', this.onCombatKey);
     // Audio must start on a user gesture (browser autoplay policy).
     window.addEventListener('pointerdown', this.onFirstGesture);
     window.addEventListener('keydown', this.onFirstGesture);
@@ -1418,9 +1441,87 @@ export class Game {
     this.bridge.send({ type: 'lifeLedger', ledger });
   }
 
+  /** Soft gauges and seasonal Thinning, with gentle non-punitive intervention. */
+  private updateSurvival(dt: number): void {
+    const px = this.player?.group.position.x ?? 0;
+    const pz = this.player?.group.position.z ?? 0;
+    const nearHearth =
+      Math.hypot(px - this.worldManager.campfirePosition.x, pz - this.worldManager.campfirePosition.z) < 9 ||
+      this.basinSystem.hearths.some((h) => h.lit && Math.hypot(px - h.x, pz - h.z) < 9);
+    const state = this.animations.state;
+    this.survival.update(dt, {
+      weather: this.world.weather,
+      season: this.world.season as import('@/types').Season,
+      timeOfDay: this.world.time,
+      running: state === 'run',
+      swimming: this.movement?.isSwimming ?? false,
+      resting: state === 'sit',
+      nearHearth,
+    });
+    const intervention = this.survival.state().intervention;
+    if (intervention) {
+      if (intervention === 'meal') this.survival.eatMeal('simple');
+      else this.survival.restAtHearth();
+      this.playRuntime.toast(
+        intervention === 'meal'
+          ? 'A warm bowl from a neighbour steadies you.'
+          : 'A lit hearth quietly takes you in.',
+        'info',
+      );
+    }
+    const litHearths = this.basinSystem.hearths.filter((h) => h.lit).length + (nearHearth ? 1 : 0);
+    this.thinning.update(
+      this.world.time,
+      this.world.season as import('@/types').Season,
+      this.world.weather,
+      litHearths,
+    );
+  }
+
+  /** Bounded mercy-first threats: ≤6 AI, ≤6 pooled visual meshes, no loot or XP. */
+  private updateDusk(dt: number): void {
+    this.combat.update(dt);
+    const px = this.player?.group.position.x ?? 0;
+    const pz = this.player?.group.position.z ?? 0;
+    const list = this.combatAI.list;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const threat = list[i]!;
+      if (threat.state !== 'calmed') continue;
+      threat.calmTimer += dt;
+      if (threat.calmTimer > 6) {
+        list.splice(i, 1);
+        this.thinning.clearThreats(1);
+      }
+    }
+    this.threatSpawnTimer += dt;
+    if (this.threatSpawnTimer >= 12 && this.thinning.threatBudget > this.combatAI.activeCount) {
+      this.threatSpawnTimer = 0;
+      const descriptor = this.thinning.spawnPulse();
+      if (descriptor) {
+        const angle = this.elapsedTime * 2.399963;
+        const x = px + Math.cos(angle) * 16;
+        const z = pz + Math.sin(angle) * 16;
+        const kind: ThreatKind =
+          descriptor.kind === 'shade' ? 'hollow' : this.world.weather === 'heavyRain' ? 'rooter' : 'drifter';
+        this.combatAI.spawn(kind, descriptor.id, x, z);
+        this.playRuntime.toast(
+          kind === 'hollow'
+            ? 'A dusk-shade gathers — Z calms and relights it.'
+            : 'A wary traveller stirs — parry opens a peaceful way.',
+          'warn',
+        );
+      }
+    }
+    this.combatAI.update(dt, { playerX: px, playerZ: pz, calmMode: this.settings.calmMode });
+    this.threatVisuals.sync(list, (x, z) => this.worldManager.heightAt(x, z), this.elapsedTime);
+  }
+
   /** Feed real verbs into the Gentle Melody and self-chosen Aspirations. */
   private recordLifeVerb(action: string, payload: Record<string, unknown>): void {
     const culture = this.basinSystem.currentBasin.culture;
+    if (action === 'lantern') this.thinning.relight();
+    else if (action === 'rest') this.survival.restAtHearth();
+    else if (action === 'cook' || action === 'share') this.survival.eatMeal('good');
     const notes = this.melody.recordVerb(action, culture);
     for (const note of notes.slice(0, 2)) this.audioSystem.playMelodyNote(note.hz, note.gain * 1.8);
     let measure: MeasureKey | null = null;
@@ -1715,6 +1816,36 @@ export class Game {
     }
   };
 
+  /** Protective action kit: R strike, RMB heavy, Q dash, C dodge, X parry, Z Spirit Pulse. */
+  private onCombatKey = (e: KeyboardEvent): void => {
+    if (!this.running || this.isMenuMode || e.repeat || this.inputContext.locked || this.playRuntime.focus) return;
+    const px = this.player?.group.position.x ?? 0;
+    const pz = this.player?.group.position.z ?? 0;
+    let handled = true;
+    if (e.code === 'KeyR') {
+      const outcome = this.combat.light();
+      if (outcome.success) this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 0.8);
+    } else if (e.code === 'KeyQ') {
+      this.combat.dash();
+    } else if (e.code === 'KeyC') {
+      const outcome = this.combat.dodge();
+      if (outcome.success) this.survival.applyPoise(-2);
+    } else if (e.code === 'KeyX') {
+      const outcome = this.combat.parry();
+      if (outcome.success) this.audioSystem.playWaterChime();
+    } else if (e.code === 'KeyZ') {
+      const outcome = this.combat.spiritPulse(px, pz, 6, this.combatAI.list);
+      if (outcome.success) {
+        this.thinning.relight();
+        this.audioSystem.playBell();
+        this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1.2, pz, 1.4);
+      }
+    } else {
+      handled = false;
+    }
+    if (handled) e.preventDefault();
+  };
+
   private onGiftKey = (e: KeyboardEvent): void => {
     if (e.code !== 'KeyG' || e.repeat) return;
     if (this.inputContext.locked || this.playRuntime.focus) return;
@@ -1808,8 +1939,16 @@ export class Game {
   private onPointerUp = (): void => {
     if (!this.dragging) return;
     this.dragging = false;
-    if (this.dragButton === 0 && this.dragDistance < 6) {
+    if (this.dragDistance >= 6) return;
+    if (this.dragButton === 0) {
       this.interactions?.interact();
+    } else if (this.dragButton === 2 && this.running && !this.isMenuMode) {
+      const outcome = this.combat.heavy();
+      if (outcome.success) {
+        const px = this.player?.group.position.x ?? 0;
+        const pz = this.player?.group.position.z ?? 0;
+        this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 1.1);
+      }
     }
   };
 
@@ -1916,6 +2055,8 @@ export class Game {
     this.weatherSystem.update(dt, camPos);
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
     this.updateRainGround(dt);
+    this.updateSurvival(dt);
+    this.updateDusk(dt);
     // Campfire crackle fades in as the player comes within earshot.
     if (this.player) {
       const d = this.player.group.position.distanceTo(this.worldManager.campfirePosition);
@@ -2341,6 +2482,13 @@ export class Game {
           this.loop.stop();
         } else if (this.running && !this.suspendedByPage) this.loop.start();
         break;
+      case 'setCalmMode':
+        this.settings.calmMode = cmd.value;
+        this.survival.setCalmMode(cmd.value);
+        this.thinning.setCalmMode(cmd.value);
+        this.combat.setCalmMode(cmd.value);
+        if (cmd.value) this.playRuntime.toast('Calm Mode: the valley keeps its quiet.', 'success');
+        break;
       case 'setReducedMotion':
         this.settings.reducedMotion = cmd.value;
         this.campfire?.setReducedMotion(cmd.value);
@@ -2490,6 +2638,8 @@ export class Game {
     this.deltaStore.setData(HOME_CELL, 'life-ledger', 'note', {
       aspirations: this.aspirations.serialize(),
       melody: this.melody.serialize(),
+      survival: this.survival.serialize(),
+      thinning: this.thinning.serialize(),
     });
     void this.deltaStore.flush().catch(() => {});
   }
@@ -2524,6 +2674,7 @@ export class Game {
     window.removeEventListener('pagehide', this.onPageSave);
     window.removeEventListener('keydown', this.onInteractKey);
     window.removeEventListener('keydown', this.onGiftKey);
+    window.removeEventListener('keydown', this.onCombatKey);
     window.removeEventListener('pointerdown', this.onFirstGesture);
     window.removeEventListener('keydown', this.onFirstGesture);
     const canvas = this.renderer.domElement;
@@ -2538,6 +2689,8 @@ export class Game {
     this.playRuntime.dispose();
     void this.deltaStore.flush().catch(() => {});
     this.basinSystem.dispose();
+    this.threatVisuals.dispose();
+    this.combatAI.dispose();
     this.animations.dispose();
     this.inputContext.clear();
     this.context = null;

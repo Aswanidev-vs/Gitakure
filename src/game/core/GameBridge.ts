@@ -77,6 +77,7 @@ export type GameCommand =
   | { type: 'interact' }
   | { type: 'playAction'; action: string; payload?: unknown }
   | { type: 'setReducedMotion'; value: boolean }
+  | { type: 'setCalmMode'; value: boolean }
   | { type: 'setTimeOfDay'; time: number }
   | { type: 'setSeason'; season: string }
   | { type: 'setWeather'; weather: string }
