@@ -2,6 +2,7 @@ import type { CameraMode, GameSettings, InventoryItem } from '@/types';
 import type { PlayState } from '@/types/gameplay';
 import type { MapMarker } from '@/game/map/mapData';
 import type { AspirationState } from '@/game/gameplay/AspirationSystem';
+import type { SurvivalState } from '@/game/gameplay/SurvivalSystem';
 
 // Typed message contract between the Vue/Pinia UI layer and the Three.js game.
 // Only serializable data crosses this boundary — never scene objects, meshes,
@@ -58,6 +59,7 @@ export type GameEvent =
   | { type: 'dialogue'; speaker: string; text: string }
   | { type: 'notes'; entries: FieldNoteEntry[] }
   | { type: 'lifeLedger'; ledger: LifeLedgerSnapshot }
+  | { type: 'survival'; state: SurvivalState; threatCount: number; intensity: number; calmMode: boolean }
   | { type: 'playState'; state: PlayState }
   | { type: 'pause' }
   | { type: 'resume' };

@@ -257,6 +257,9 @@ export class Game {
   private readonly combatAI = new CombatAI();
   private readonly threatVisuals = new ThreatVisuals();
   private threatSpawnTimer = 0;
+  /** Dynamic [F] prompt for the nearest streamed hearth. */
+  private hearthPromptId: string | null = null;
+  private survivalEmitTimer = 0;
   /** Adaptive resolution policy, fed by real render frame times. */
   private readonly resolution = new ResolutionScaler();
   private appliedRenderScale = 1;
@@ -1445,6 +1448,7 @@ export class Game {
   private updateSurvival(dt: number): void {
     const px = this.player?.group.position.x ?? 0;
     const pz = this.player?.group.position.z ?? 0;
+    this.syncHearthInteractable(px, pz);
     const nearHearth =
       Math.hypot(px - this.worldManager.campfirePosition.x, pz - this.worldManager.campfirePosition.z) < 9 ||
       this.basinSystem.isNearHearth(px, pz, 9);
@@ -1476,6 +1480,71 @@ export class Game {
       this.world.weather,
       litHearths,
     );
+    this.survivalEmitTimer += dt;
+    if (this.survivalEmitTimer >= 0.4) {
+      this.survivalEmitTimer = 0;
+      this.bridge.send({
+        type: 'survival',
+        state: this.survival.state(),
+        threatCount: this.combatAI.activeCount,
+        intensity: this.thinning.intensity,
+        calmMode: this.settings.calmMode,
+      });
+    }
+  }
+
+  /** Register a real [F] prompt when the player stands beside a woken hearth. */
+  private syncHearthInteractable(px: number, pz: number): void {
+    if (!this.interactions) return;
+    const nearest = this.basinSystem.nearestHearth(px, pz, 3.6);
+    if (!nearest) {
+      if (this.hearthPromptId) {
+        this.interactions.remove(this.hearthPromptId);
+        this.hearthPromptId = null;
+      }
+      return;
+    }
+    const id = `basin-hearth:${nearest.key}`;
+    if (this.hearthPromptId !== id) {
+      if (this.hearthPromptId) this.interactions.remove(this.hearthPromptId);
+      this.interactions.add({
+        id,
+        label: nearest.lit ? 'Rest & travel at hearth' : 'Wake this hearth',
+        position: new THREE.Vector3(nearest.x, nearest.y + 0.8, nearest.z),
+        radius: 3.6,
+        priority: 2,
+        onInteract: () => this.useHearth(nearest!.key, nearest!.x, nearest!.z),
+      });
+      this.hearthPromptId = id;
+    } else {
+      this.interactions.setPosition(id, new THREE.Vector3(nearest.x, nearest.y + 0.8, nearest.z));
+      this.interactions.setLabel(id, nearest.lit ? 'Rest & travel at hearth' : 'Wake this hearth');
+    }
+  }
+
+  /** Waking a hearth lights it, restores the soft gauges and records a delta. */
+  private useHearth(key: string, x: number, z: number): void {
+    const firstWake = !this.basinSystem.isHearthLit(key);
+    this.basinSystem.setHearthLit(key, true);
+    this.deltaStore.record(this.basinSystem.currentBasin.key, {
+      id: `hearth:${key}`,
+      kind: 'hearth',
+      x,
+      z,
+      data: { lit: true },
+    });
+    this.survival.restAtHearth();
+    this.thinning.relight();
+    this.timeSystem.setTime(MORNING_TIME);
+    this.world.time = MORNING_TIME;
+    this.applyTimeOfDay(MORNING_TIME, true);
+    if (firstWake) this.aspirations.record('hearthsWoken');
+    this.recordLifeVerb('rest', {});
+    this.playRuntime.toast(
+      firstWake ? 'A hearth wakes. Its light joins the valley.' : 'You rest by the hearth until morning.',
+      'success',
+    );
+    this.emitLifeLedger();
   }
 
   /** Bounded mercy-first threats: ≤6 AI, ≤6 pooled visual meshes, no loot or XP. */
