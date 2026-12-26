@@ -12,6 +12,8 @@ import InventoryModal from '@/components/InventoryModal.vue';
 import GameplayHUD from '@/components/GameplayHUD.vue';
 import LifeLedgerModal from '@/components/LifeLedgerModal.vue';
 import SurvivalHUD from '@/components/SurvivalHUD.vue';
+import WorkOrdersModal from '@/components/WorkOrdersModal.vue';
+import type { WorkOrdersSnapshot } from '@/game/core/GameBridge';
 import type { SurvivalState } from '@/game/gameplay/SurvivalSystem';
 import type { BasinSnapshot, LifeLedgerSnapshot } from '@/game/core/GameBridge';
 import DialogueBox from '@/components/DialogueBox.vue';
@@ -52,6 +54,8 @@ const showNotes = ref(false);
 const showLedger = ref(false);
 const lifeLedger = ref<LifeLedgerSnapshot | null>(null);
 const survivalHud = ref<{ state: SurvivalState; threatCount: number; intensity: number; calmMode: boolean } | null>(null);
+const showWorkOrders = ref(false);
+const workOrdersSnap = ref<WorkOrdersSnapshot | null>(null);
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -92,6 +96,9 @@ const offSurvival = gameBridge.on('survival', (e) => {
     intensity: e.intensity,
     calmMode: e.calmMode,
   };
+});
+const offWorkOrders = gameBridge.on('workOrders', (e) => {
+  workOrdersSnap.value = e.snapshot;
 });
 const offInventory = gameBridge.on('inventory', (e) => {
   inventoryItems.value = e.items;
@@ -153,7 +160,7 @@ function togglePause() {
 // so closing does not undo a deliberate P pause.
 const gameplayFocus = computed(() => gameplay.state.focus);
 const modalOpen = computed(() =>
-  showSettings.value || showInventory.value || showMap.value || showNotes.value || showLedger.value,
+  showSettings.value || showInventory.value || showMap.value || showNotes.value || showLedger.value || showWorkOrders.value,
 );
 const uiOwnsInput = computed(() => modalOpen.value || !!gameplayFocus.value);
 
@@ -298,6 +305,8 @@ function onKey(e: KeyboardEvent) {
       showNotes.value = false;
     } else if (showLedger.value) {
       showLedger.value = false;
+    } else if (showWorkOrders.value) {
+      showWorkOrders.value = false;
     } else if (showMap.value) {
       showMap.value = false;
     } else if (showInventory.value) {
@@ -325,6 +334,11 @@ function onKey(e: KeyboardEvent) {
   if (e.code === 'KeyL' && (showLedger.value || !uiOwnsInput.value)) {
     e.preventDefault();
     showLedger.value = !showLedger.value;
+    return;
+  }
+  if (e.code === 'KeyB' && (showWorkOrders.value || !uiOwnsInput.value)) {
+    e.preventDefault();
+    showWorkOrders.value = !showWorkOrders.value;
     return;
   }
   if ((e.code === 'KeyI' || e.code === 'Tab') && (showInventory.value || !uiOwnsInput.value)) {
@@ -390,6 +404,7 @@ onBeforeUnmount(() => {
   offNotes();
   offLedger();
   offSurvival();
+  offWorkOrders();
   offDialogue();
   offPlayState();
   offBuildProgress();
@@ -449,6 +464,7 @@ onBeforeUnmount(() => {
       @open-inventory="showInventory = true"
       @open-notes="showNotes = true"
       @open-ledger="showLedger = true"
+      @open-work="showWorkOrders = true"
       @toggle-camera="toggleCamera"
     />
 
@@ -495,6 +511,16 @@ onBeforeUnmount(() => {
       :open="showLedger"
       :ledger="lifeLedger"
       @close="showLedger = false"
+    />
+
+    <WorkOrdersModal
+      :open="showWorkOrders"
+      :orders="workOrdersSnap?.orders ?? []"
+      :workers="workOrdersSnap?.workers ?? []"
+      :completed="workOrdersSnap?.completed ?? []"
+      :shells="workOrdersSnap?.shells ?? 0"
+      :available="workOrdersSnap?.available ?? []"
+      @close="showWorkOrders = false"
     />
 
     <DialogueBox

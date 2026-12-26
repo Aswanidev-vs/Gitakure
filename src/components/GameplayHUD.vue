@@ -34,6 +34,7 @@ const emit = defineEmits<{
   'open-inventory': [];
   'open-notes': [];
   'open-ledger': [];
+  'open-work': [];
   'toggle-camera': [];
 }>();
 
@@ -237,6 +238,15 @@ const showSummary = computed(() => !!props.daySummary && props.timeOfDay >= 0.7)
         </svg>
         <span class="dock-text">Notes</span>
         <kbd class="keycap" aria-hidden="true">J</kbd>
+      </button>
+
+      <button class="dock-btn" type="button" title="Work Orders (B)" @click="emit('open-work')">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 20V9l8-5 8 5v11H4Z" />
+          <path d="M9 20v-6h6v6M9 11h6" />
+        </svg>
+        <span class="dock-text">Build</span>
+        <kbd class="keycap" aria-hidden="true">B</kbd>
       </button>
 
       <button class="dock-btn" type="button" title="Living Ledger (L)" @click="emit('open-ledger')">

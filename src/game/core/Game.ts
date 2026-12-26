@@ -6,7 +6,7 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GameLoop } from './GameLoop';
-import { GameBridge, gameBridge, type FieldNoteEntry, type GameCommand, type LifeLedgerSnapshot } from './GameBridge';
+import { GameBridge, gameBridge, type FieldNoteEntry, type GameCommand, type LifeLedgerSnapshot, type WorkOrdersSnapshot } from './GameBridge';
 import { resolveGraphics } from './GameConfig';
 import { Renderer } from '@/game/rendering/Renderer';
 import { ResolutionScaler } from '@/game/rendering/ResolutionScaler';
@@ -55,6 +55,8 @@ import { ThinningSystem } from '@/game/gameplay/ThinningSystem';
 import { CombatSystem } from '@/game/gameplay/CombatSystem';
 import { CombatAI, type ThreatKind } from '@/game/gameplay/CombatAI';
 import { ActionAnimator } from '@/game/gameplay/ActionAnimator';
+import { PROJECTS, WORKERS, WorkOrderSystem, type CompensationInput } from '@/game/gameplay/WorkOrderSystem';
+import { ConstructionVisuals } from '@/game/rendering/ConstructionVisuals';
 import { ThreatVisuals } from '@/game/rendering/ThreatVisuals';
 import type { GameplayContext, WorldClock } from '@/game/gameplay/types';
 import { FeedbackSystem, type FeedbackCue } from '@/game/systems/FeedbackSystem';
@@ -257,6 +259,9 @@ export class Game {
   private readonly combat = new CombatSystem();
   private readonly combatAI = new CombatAI();
   private readonly actionAnimator = new ActionAnimator();
+  /** Hired labour, staged construction sites and their world persistence. */
+  private readonly workOrders = new WorkOrderSystem(80);
+  private readonly constructionVisuals = new ConstructionVisuals();
   private readonly threatVisuals = new ThreatVisuals();
   private threatSpawnTimer = 0;
   /** Dynamic [F] prompt for the nearest streamed hearth. */
@@ -345,6 +350,7 @@ export class Game {
     this.basinSystem = new BasinSystem(1, this.worldManager.terrain);
     this.sceneManager.scene.add(this.basinSystem.group);
     this.sceneManager.scene.add(this.threatVisuals.group);
+    this.sceneManager.scene.add(this.constructionVisuals.group);
     this.combatAI.bindCombat(this.combat);
     this.waterField = new WaterField(this.worldManager.terrain);
     this.playRuntime = new GameplayRuntime({
@@ -609,6 +615,7 @@ export class Game {
         if (life?.data?.melody) this.melody.load(life.data.melody);
         if (life?.data?.survival) this.survival.load(life.data.survival);
         if (life?.data?.thinning) this.thinning.load(life.data.thinning);
+        if (life?.data?.workOrders) this.workOrders.load(life.data.workOrders);
         this.survival.setCalmMode(this.settings.calmMode);
         this.thinning.setCalmMode(this.settings.calmMode);
         this.combat.setCalmMode(this.settings.calmMode);
@@ -631,6 +638,7 @@ export class Game {
       this.bridge.send({ type: 'inventory', items: this.inventory.list() });
       this.emitNotes();
       this.emitLifeLedger();
+      this.emitWorkOrders();
       this.bridge.send({ type: 'ready' });
     } finally {
       this.starting = false;
@@ -880,6 +888,15 @@ export class Game {
         return;
       }
       this.interactionLabel.set(prompt, this.interactions?.active?.position);
+    });
+    // Physical community board: hire workers and watch structures rise nearby.
+    this.interactions.add({
+      id: 'work-board',
+      label: 'Work Order board',
+      position: this.worldManager.campfirePosition.clone().add(new THREE.Vector3(3.2, 0.6, 2.6)),
+      radius: 3.4,
+      priority: 1,
+      onInteract: () => this.emitWorkOrders(),
     });
 
     // Deep channels become swim zones; the same sampler floats the canoe.
@@ -1584,10 +1601,63 @@ export class Game {
         );
       }
     }
-    this.combatAI.update(dt, { playerX: px, playerZ: pz, calmMode: this.settings.calmMode });
-    if (this.combatAI.activeCount > 0 || this.threatVisuals.group.children.length > 0) {
-      this.threatVisuals.sync(list, (x, z) => this.worldManager.heightAt(x, z), this.elapsedTime);
+    this.combatAI.update(dt, {
+      playerX: px,
+      playerZ: pz,
+      calmMode: this.settings.calmMode,
+      invulnerable: this.combat.invulnerable,
+      parrying: this.combat.parryWindow > 0,
+      onPlayerHit: (_threat, damage) => this.onThreatHit(damage),
+    });
+    // sync() animates both threat silhouettes and pooled FX (pulse, parry, dodge).
+    this.threatVisuals.sync(list, (x, z) => this.worldManager.heightAt(x, z), this.elapsedTime);
+  }
+
+  /** Non-punitive hit response: softens Poise and Vitality, never kills. */
+  private onThreatHit(damage: number): void {
+    const amount = Math.max(0, Math.min(12, damage));
+    this.survival.applyPoise(-amount * 2.2);
+    this.stats.health = Math.max(1, this.stats.health - amount);
+    this.worldManager.emitFx('dust', this.playerState.position[0], this.playerState.position[1] + 0.6, this.playerState.position[2], 0.9);
+    if (this.stats.health <= 12) {
+      // A passing neighbour's lamp guides the player home; no death screen.
+      this.stats.sleep();
+      this.playRuntime.toast('A kind lamp sees you safely back to the hearth.', 'info');
+    } else {
+      this.playRuntime.toast('You step back, unharmed but unsettled.', 'warn');
     }
+  }
+
+  private emitWorkOrders(): void {
+    const snapshot: WorkOrdersSnapshot = {
+      orders: this.workOrders.activeOrders,
+      workers: [...WORKERS],
+      completed: this.workOrders.completedOrders,
+      shells: this.workOrders.shells,
+      available: [...this.workOrders.availableProjects()],
+    };
+    this.bridge.send({ type: 'workOrders', snapshot });
+  }
+
+  /** Advance hired labour, persist completed structures and stage their visuals. */
+  private updateEconomy(dt: number): void {
+    const completed = this.workOrders.update(dt, { shells: this.workOrders.shells });
+    for (const project of completed) {
+      const cell = this.basinSystem.currentBasin.key;
+      this.deltaStore.record(cell, {
+        id: `project:${project.id}`,
+        kind: 'structure',
+        x: project.x,
+        z: project.z,
+        data: { projectId: project.projectId, flags: project.flags },
+      });
+      this.aspirations.record('structuresBuilt');
+      this.worldManager.emitFx('sparkle', project.x, this.worldManager.heightAt(project.x, project.z) + 1.5, project.z, 1.3);
+      this.playRuntime.toast(`${PROJECTS[project.projectId]?.name ?? project.projectId} wakes. The valley remembers.`, 'success');
+      this.emitLifeLedger();
+    }
+    if (completed.length > 0) this.emitWorkOrders();
+    this.constructionVisuals.sync(this.workOrders.activeOrders, (x, z) => this.worldManager.heightAt(x, z), this.elapsedTime);
   }
 
   /** Feed real verbs into the Gentle Melody and self-chosen Aspirations. */
@@ -1906,24 +1976,41 @@ export class Game {
     const pose = this.actionAnimator.trigger(action);
     if (!pose) return;
     this.setAnimState(pose.state, pose.duration);
-    let outcome;
+    const yaw = this.playerState.rotation;
+    const facingX = Math.sin(yaw);
+    const facingZ = Math.cos(yaw);
+    const groundY = this.worldManager.heightAt(px, pz) + 1;
     if (action === 'light') {
-      outcome = this.combat.light();
-      if (outcome.success) this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 0.8);
+      const outcome = this.combat.light(px, pz, this.combatAI.list, facingX, facingZ);
+      if (outcome.success) {
+        this.worldManager.emitFx('sparkle', px + facingX * 1.4, groundY, pz + facingZ * 1.4, 0.8);
+        this.audioSystem.playPickup();
+        if (outcome.mercyOpen) this.playRuntime.toast('A mercy opening — step back or use Spirit Pulse.', 'info');
+      }
     } else if (action === 'dash') {
-      outcome = this.combat.dash();
+      this.combat.dash();
+      this.threatVisuals.dodgeAfterimage(px, pz, groundY);
     } else if (action === 'dodge') {
-      outcome = this.combat.dodge();
-      if (outcome.success) this.survival.applyPoise(-2);
+      const outcome = this.combat.dodge();
+      if (outcome.success) {
+        this.survival.applyPoise(-2);
+        this.threatVisuals.dodgeAfterimage(px, pz, groundY);
+      }
     } else if (action === 'parry') {
-      outcome = this.combat.parry();
-      if (outcome.success) this.audioSystem.playWaterChime();
+      const outcome = this.combat.parry();
+      if (outcome.success) {
+        this.audioSystem.playWaterChime();
+        this.threatVisuals.parryFlash(px + facingX, pz + facingZ, groundY);
+      }
     } else {
-      outcome = this.combat.spiritPulse(px, pz, 6, this.combatAI.list);
+      const outcome = this.combat.spiritPulse(px, pz, 6, this.combatAI.list);
       if (outcome.success) {
         this.thinning.relight();
         this.audioSystem.playBell();
-        this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1.2, pz, 1.4);
+        this.threatVisuals.spiritPulse(px, pz, 6, groundY);
+        this.worldManager.emitFx('sparkle', px, groundY + 0.2, pz, 1.4);
+        const calmed = outcome.affectedIds?.length ?? 0;
+        if (calmed > 0) this.playRuntime.toast('Warm light settles over the fray.', 'success');
       }
     }
   };
@@ -2028,11 +2115,13 @@ export class Game {
       const pose = this.actionAnimator.trigger('heavy');
       if (pose) {
         this.setAnimState(pose.state, pose.duration);
-        const outcome = this.combat.heavy();
+        const px = this.player?.group.position.x ?? 0;
+        const pz = this.player?.group.position.z ?? 0;
+        const yaw = this.playerState.rotation;
+        const outcome = this.combat.heavy(px, pz, this.combatAI.list, Math.sin(yaw), Math.cos(yaw));
         if (outcome.success) {
-          const px = this.player?.group.position.x ?? 0;
-          const pz = this.player?.group.position.z ?? 0;
           this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 1.1);
+          this.audioSystem.playThud();
         }
       }
     }
@@ -2143,6 +2232,7 @@ export class Game {
     this.updateRainGround(dt);
     this.updateSurvival(dt);
     this.updateDusk(dt);
+    this.updateEconomy(dt);
     // Campfire crackle fades in as the player comes within earshot.
     if (this.player) {
       const d = this.player.group.position.distanceTo(this.worldManager.campfirePosition);
@@ -2544,6 +2634,45 @@ export class Game {
           this.emitLifeLedger();
           break;
         }
+        if (cmd.action === 'work.open') {
+          this.emitWorkOrders();
+          break;
+        }
+        if (cmd.action === 'work.place') {
+          const p = cmd.payload as { projectId?: string; workerId?: string; compensation?: string } | undefined;
+          const yaw = this.playerState.rotation;
+          const x = this.playerState.position[0] + Math.sin(yaw) * 5;
+          const z = this.playerState.position[2] + Math.cos(yaw) * 5;
+          const order = this.workOrders.place(
+            p?.projectId ?? '',
+            x,
+            z,
+            p?.workerId ?? '',
+            (p?.compensation ?? 'shells') as CompensationInput,
+            { shells: this.workOrders.shells },
+          );
+          if (order) {
+            this.deltaStore.record(this.basinSystem.currentBasin.key, {
+              id: `order:${order.id}`,
+              kind: 'structure',
+              x,
+              z,
+              data: { projectId: order.projectId, workerId: order.workerId },
+            });
+            this.worldManager.emitFx('soil', x, this.worldManager.heightAt(x, z) + 0.2, z, 0.9);
+            this.playRuntime.toast('A worker sets out to wake a new structure.', 'success');
+          } else {
+            this.playRuntime.toast('That order cannot be placed here just now.', 'warn');
+          }
+          this.emitWorkOrders();
+          break;
+        }
+        if (cmd.action === 'work.cancel') {
+          const refund = this.workOrders.cancel(String(payload?.id ?? ''), { shells: this.workOrders.shells });
+          this.playRuntime.toast(refund > 0 ? `Order withdrawn — ${Math.round(refund)} shells returned.` : 'Order withdrawn.', 'info');
+          this.emitWorkOrders();
+          break;
+        }
         if (this.playRuntime.handleAction(cmd.action, cmd.payload)) {
           if (cmd.action === 'cooking.cook') {
             this.director.recordActivity('cooked');
@@ -2726,6 +2855,7 @@ export class Game {
       melody: this.melody.serialize(),
       survival: this.survival.serialize(),
       thinning: this.thinning.serialize(),
+      workOrders: this.workOrders.serialize(),
     });
     void this.deltaStore.flush().catch(() => {});
   }
@@ -2776,6 +2906,7 @@ export class Game {
     void this.deltaStore.flush().catch(() => {});
     this.basinSystem.dispose();
     this.threatVisuals.dispose();
+    this.constructionVisuals.dispose();
     this.combatAI.dispose();
     this.animations.dispose();
     this.inputContext.clear();
