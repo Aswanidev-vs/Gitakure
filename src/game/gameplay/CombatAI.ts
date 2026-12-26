@@ -21,6 +21,9 @@ export interface Threat {
   relit: boolean;
   fed: boolean;
   calmed: boolean;
+  mercyOpen?: boolean;
+  mercyPromptOpen?: boolean;
+  mercyPrompted?: boolean;
   calm(method?: string): void;
   stagger(seconds?: number): void;
 }
@@ -44,6 +47,9 @@ export class ThreatImpl implements Threat {
   relit = false;
   fed = false;
   calmed = false;
+  mercyOpen = false;
+  mercyPromptOpen = false;
+  mercyPrompted = false;
   constructor(kind: ThreatKind, id: string, x: number, z: number, dur: number) {
     this.kind = kind;
     this.id = id;
@@ -69,18 +75,24 @@ export interface CombatAIContext {
   calmMode?: boolean;
   spiritPulse?: boolean;
   pulse?: { x: number; z: number; radius?: number } | null;
-  combat?: { consumeSpiritPulse?: () => { x: number; z: number; radius: number } | null; consumePulse?: () => { x: number; z: number; radius: number } | null } | null;
+  combat?: unknown;
+  invulnerable?: boolean;
+  parrying?: boolean;
+  onPlayerHit?: (threat: Threat, damage: number) => void;
+  refundStamina?: (threat: Threat) => void;
+  onParrySuccess?: (threat: Threat) => void;
+  strikeRange?: number;
 }
 
 export class CombatAI {
   static readonly MAX_ACTIVE = 6;
   private readonly threatsArr: ThreatImpl[] = [];
   threats: ThreatImpl[] = this.threatsArr;
-  private combat: any = null;
-  constructor(combat?: any) {
+  private combat: unknown = null;
+  constructor(combat?: unknown) {
     this.combat = combat ?? null;
   }
-  bindCombat(combat: any): void { this.combat = combat; }
+  bindCombat(combat: unknown): void { this.combat = combat; }
   get activeCount(): number { return this.threatsArr.length; }
   get list(): ThreatImpl[] { return this.threatsArr; }
   spawn(kind: ThreatKind, id: string, x: number, z: number): ThreatImpl | null {
@@ -126,10 +138,9 @@ export class CombatAI {
       t.fed = true;
     }
     if (t.kind === 'drifter') {
-      if (m.includes('disarm')) t.disarmed = true;
-      else t.disarmed = true;
+      t.disarmed = true;
       t.recruitable = true;
-      if (m.includes('hearth') || m.includes('recruit') || m.includes('offer') || m.includes('right')) t.hearthRightOffered = true;
+      if (m.includes('hearth') || m.includes('recruit') || m.includes('offer') || m.includes('right') || m.includes('disarm')) t.hearthRightOffered = true;
       else t.hearthRightOffered = true;
     }
     if (t.kind === 'hollow') {
@@ -137,8 +148,35 @@ export class CombatAI {
     }
     return true;
   }
+  mercyPrompt(threatOrId: Threat | string): boolean {
+    const t = typeof threatOrId === 'string' ? this.get(threatOrId) : (threatOrId as ThreatImpl);
+    if (!t) return false;
+    if (t.state !== 'calmed') {
+      t.state = 'stagger';
+      t.staggerTimer = Math.max(t.staggerTimer, 0.6);
+    }
+    t.mercyOpen = true;
+    t.mercyPromptOpen = true;
+    t.mercyPrompted = true;
+    if (t.kind === 'drifter') t.disarmed = true;
+    return true;
+  }
   private updateThreat(t: ThreatImpl, dt: number, ctx: CombatAIContext): void {
     if (ctx.calmMode) { t.calm('calmMode'); return; }
+    const px = ctx.playerX ?? 0;
+    const pz = ctx.playerZ ?? 0;
+    const moveStates = t.state === 'idle' || t.state === 'telegraph';
+    if (moveStates) {
+      const dx = px - t.x;
+      const dz = pz - t.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 1.85 && dist > 0.001) {
+        const speed = t.kind === 'rooter' ? 2.2 : t.kind === 'drifter' ? 1.5 : 1.0;
+        const step = Math.min(dist - 1.8, speed * dt);
+        t.x += (dx / dist) * step;
+        t.z += (dz / dist) * step;
+      }
+    }
     switch (t.state) {
       case 'idle':
         t.idleTimer -= dt;
@@ -146,7 +184,32 @@ export class CombatAI {
         break;
       case 'telegraph':
         t.telegraphTimer -= dt;
-        if (t.telegraphTimer <= 0) { t.state = 'recover'; t.recoverTimer = 0.4; }
+        if (t.telegraphTimer <= 0) {
+          const dx2 = px - t.x;
+          const dz2 = pz - t.z;
+          const dist2 = Math.hypot(dx2, dz2);
+          const range = ctx.strikeRange ?? 2.0;
+          if (dist2 <= range) {
+            if (ctx.parrying) {
+              t.stagger(0.4);
+              const combat = ctx.combat ?? this.combat;
+              if (combat && typeof combat === 'object') {
+                const c = combat as Record<string, unknown>;
+                if (typeof c.stamina === 'number' && typeof c.maxStamina === 'number') {
+                  c.stamina = Math.min(c.maxStamina as number, (c.stamina as number) + 6);
+                }
+              }
+              if (typeof ctx.refundStamina === 'function') ctx.refundStamina(t);
+              if (typeof ctx.onParrySuccess === 'function') ctx.onParrySuccess(t);
+            } else if (!ctx.invulnerable) {
+              if (typeof ctx.onPlayerHit === 'function') {
+                const damage = t.kind === 'rooter' ? 12 : t.kind === 'drifter' ? 8 : 6;
+                ctx.onPlayerHit(t, damage);
+              }
+            }
+          }
+          if ((t as ThreatImpl).state !== 'stagger') { t.state = 'recover'; t.recoverTimer = 0.4; }
+        }
         break;
       case 'recover':
         t.recoverTimer -= dt;
@@ -172,12 +235,15 @@ export class CombatAI {
       this.applySpiritPulse(c.playerX ?? 0, c.playerZ ?? 0, 6);
     }
     const combatRef = c.combat ?? this.combat;
-    if (combatRef && typeof combatRef.consumeSpiritPulse === 'function') {
-      const p = combatRef.consumeSpiritPulse();
-      if (p) this.applySpiritPulse(p.x, p.z, p.radius);
-    } else if (combatRef && typeof combatRef.consumePulse === 'function') {
-      const p = combatRef.consumePulse();
-      if (p) this.applySpiritPulse(p.x, p.z, p.radius);
+    if (combatRef && typeof combatRef === 'object') {
+      const cr = combatRef as Record<string, unknown>;
+      if (typeof cr.consumeSpiritPulse === 'function') {
+        const p = (cr.consumeSpiritPulse as () => { x: number; z: number; radius: number } | null)();
+        if (p) this.applySpiritPulse(p.x, p.z, p.radius);
+      } else if (typeof cr.consumePulse === 'function') {
+        const p = (cr.consumePulse as () => { x: number; z: number; radius: number } | null)();
+        if (p) this.applySpiritPulse(p.x, p.z, p.radius);
+      }
     }
     const step = Math.max(0, dt);
     for (let i = 0; i < this.threatsArr.length; i++) {
