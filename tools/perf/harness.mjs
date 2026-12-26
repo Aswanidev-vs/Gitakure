@@ -299,7 +299,10 @@ async function launchBrowser() {
     '--autoplay-policy=no-user-gesture-required',
   ];
 
-  const attempts = [{ label: 'bundled revision', options: { headless: true, args } }];
+  // Prefer a cached full Chromium build (real GPU path on Windows) over the
+  // bundled headless shell, which can fall back to a software rasteriser and
+  // report meaningless frame times even when the renderer string looks valid.
+  const attempts = [];
   const cached = findCachedChromium();
   if (cached) {
     attempts.push({
@@ -307,6 +310,7 @@ async function launchBrowser() {
       options: { headless: true, args, executablePath: cached.exe },
     });
   }
+  attempts.push({ label: 'bundled revision', options: { headless: true, args } });
 
   const errors = [];
   for (const attempt of attempts) {
