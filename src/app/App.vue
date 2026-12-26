@@ -11,6 +11,8 @@ import SettingsModal from '@/components/SettingsModal.vue';
 import InventoryModal from '@/components/InventoryModal.vue';
 import GameplayHUD from '@/components/GameplayHUD.vue';
 import LifeLedgerModal from '@/components/LifeLedgerModal.vue';
+import SurvivalHUD from '@/components/SurvivalHUD.vue';
+import type { SurvivalState } from '@/game/gameplay/SurvivalSystem';
 import type { BasinSnapshot, LifeLedgerSnapshot } from '@/game/core/GameBridge';
 import DialogueBox from '@/components/DialogueBox.vue';
 import WorldMapModal from '@/components/WorldMapModal.vue';
@@ -49,6 +51,7 @@ const showMap = ref(false);
 const showNotes = ref(false);
 const showLedger = ref(false);
 const lifeLedger = ref<LifeLedgerSnapshot | null>(null);
+const survivalHud = ref<{ state: SurvivalState; threatCount: number; intensity: number; calmMode: boolean } | null>(null);
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -81,6 +84,14 @@ const offSnapshot = gameBridge.on('snapshot', (e) => {
 });
 const offLedger = gameBridge.on('lifeLedger', (e) => {
   lifeLedger.value = e.ledger;
+});
+const offSurvival = gameBridge.on('survival', (e) => {
+  survivalHud.value = {
+    state: e.state,
+    threatCount: e.threatCount,
+    intensity: e.intensity,
+    calmMode: e.calmMode,
+  };
 });
 const offInventory = gameBridge.on('inventory', (e) => {
   inventoryItems.value = e.items;
@@ -378,6 +389,7 @@ onBeforeUnmount(() => {
   offInventory();
   offNotes();
   offLedger();
+  offSurvival();
   offDialogue();
   offPlayState();
   offBuildProgress();
@@ -440,6 +452,13 @@ onBeforeUnmount(() => {
       @toggle-camera="toggleCamera"
     />
 
+    <SurvivalHUD
+      v-if="started && survivalHud"
+      :state="survivalHud.state"
+      :threat-count="survivalHud.threatCount"
+      :intensity="survivalHud.intensity"
+      :calm-mode="survivalHud.calmMode"
+    />
     <ToastLine v-if="started" :toast="gameplay.state.toast" />
     <GameplayOverlay v-if="started" />
 

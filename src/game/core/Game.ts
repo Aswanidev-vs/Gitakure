@@ -54,6 +54,7 @@ import { SurvivalSystem } from '@/game/gameplay/SurvivalSystem';
 import { ThinningSystem } from '@/game/gameplay/ThinningSystem';
 import { CombatSystem } from '@/game/gameplay/CombatSystem';
 import { CombatAI, type ThreatKind } from '@/game/gameplay/CombatAI';
+import { ActionAnimator } from '@/game/gameplay/ActionAnimator';
 import { ThreatVisuals } from '@/game/rendering/ThreatVisuals';
 import type { GameplayContext, WorldClock } from '@/game/gameplay/types';
 import { FeedbackSystem, type FeedbackCue } from '@/game/systems/FeedbackSystem';
@@ -255,6 +256,7 @@ export class Game {
   private readonly thinning = new ThinningSystem();
   private readonly combat = new CombatSystem();
   private readonly combatAI = new CombatAI();
+  private readonly actionAnimator = new ActionAnimator();
   private readonly threatVisuals = new ThreatVisuals();
   private threatSpawnTimer = 0;
   /** Dynamic [F] prompt for the nearest streamed hearth. */
@@ -1549,6 +1551,7 @@ export class Game {
 
   /** Bounded mercy-first threats: ≤6 AI, ≤6 pooled visual meshes, no loot or XP. */
   private updateDusk(dt: number): void {
+    this.actionAnimator.update(dt);
     this.combat.update(dt);
     const px = this.player?.group.position.x ?? 0;
     const pz = this.player?.group.position.z ?? 0;
@@ -1892,29 +1895,37 @@ export class Game {
     if (!this.running || this.isMenuMode || e.repeat || this.inputContext.locked || this.playRuntime.focus) return;
     const px = this.player?.group.position.x ?? 0;
     const pz = this.player?.group.position.z ?? 0;
-    let handled = true;
-    if (e.code === 'KeyR') {
-      const outcome = this.combat.light();
+    let action: 'light' | 'heavy' | 'dodge' | 'parry' | 'dash' | 'spiritPulse' | null = null;
+    if (e.code === 'KeyR') action = 'light';
+    else if (e.code === 'KeyQ') action = 'dash';
+    else if (e.code === 'KeyC') action = 'dodge';
+    else if (e.code === 'KeyX') action = 'parry';
+    else if (e.code === 'KeyZ') action = 'spiritPulse';
+    if (!action) return;
+    e.preventDefault();
+    const pose = this.actionAnimator.trigger(action);
+    if (!pose) return;
+    this.setAnimState(pose.state, pose.duration);
+    let outcome;
+    if (action === 'light') {
+      outcome = this.combat.light();
       if (outcome.success) this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 0.8);
-    } else if (e.code === 'KeyQ') {
-      this.combat.dash();
-    } else if (e.code === 'KeyC') {
-      const outcome = this.combat.dodge();
+    } else if (action === 'dash') {
+      outcome = this.combat.dash();
+    } else if (action === 'dodge') {
+      outcome = this.combat.dodge();
       if (outcome.success) this.survival.applyPoise(-2);
-    } else if (e.code === 'KeyX') {
-      const outcome = this.combat.parry();
+    } else if (action === 'parry') {
+      outcome = this.combat.parry();
       if (outcome.success) this.audioSystem.playWaterChime();
-    } else if (e.code === 'KeyZ') {
-      const outcome = this.combat.spiritPulse(px, pz, 6, this.combatAI.list);
+    } else {
+      outcome = this.combat.spiritPulse(px, pz, 6, this.combatAI.list);
       if (outcome.success) {
         this.thinning.relight();
         this.audioSystem.playBell();
         this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1.2, pz, 1.4);
       }
-    } else {
-      handled = false;
     }
-    if (handled) e.preventDefault();
   };
 
   private onGiftKey = (e: KeyboardEvent): void => {
@@ -2014,11 +2025,15 @@ export class Game {
     if (this.dragButton === 0) {
       this.interactions?.interact();
     } else if (this.dragButton === 2 && this.running && !this.isMenuMode) {
-      const outcome = this.combat.heavy();
-      if (outcome.success) {
-        const px = this.player?.group.position.x ?? 0;
-        const pz = this.player?.group.position.z ?? 0;
-        this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 1.1);
+      const pose = this.actionAnimator.trigger('heavy');
+      if (pose) {
+        this.setAnimState(pose.state, pose.duration);
+        const outcome = this.combat.heavy();
+        if (outcome.success) {
+          const px = this.player?.group.position.x ?? 0;
+          const pz = this.player?.group.position.z ?? 0;
+          this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 1.1);
+        }
       }
     }
   };

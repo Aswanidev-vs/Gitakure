@@ -103,6 +103,7 @@ describe('AnimationStateMachine crossfading', () => {
     expect([...ANIM_STATES]).toEqual([
       'idle', 'walk', 'run', 'jump', 'swim', 'sit', 'fish_cast', 'fish_reel',
       'farm_till', 'farm_water', 'pet', 'cook',
+      'combat_strike', 'combat_heavy', 'combat_dodge', 'combat_dash', 'combat_parry', 'combat_pulse',
     ]);
   });
 
