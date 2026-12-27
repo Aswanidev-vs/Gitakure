@@ -176,7 +176,7 @@ describe('cancel refund', () => {
     const order = sys.place('bathHouse', 0, 0, worker.id, worker.preference)!;
     sys.update(0, ctx);
     // partial progress
-    clock.day += 1;
+    clock.day += 0.2;
     sys.update(0, ctx);
     const before = sys['shells'];
     const refund = sys.cancel(order.id, ctx);

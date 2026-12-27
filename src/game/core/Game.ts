@@ -250,6 +250,8 @@ export class Game {
   /** Drives a constant set of real point lights from the nearest lantern/fire sources. */
   private readonly lightPool: PointLightPool;
   private lastSaveTime = 0;
+  /** Brief freeze on a heavy hit for tactile feedback. */
+  private hitStopTimer = 0;
   /** Infinite basin identity, culture and streamed landmarks. */
   private readonly basinSystem: BasinSystem;
   /** Durable per-basin player edits, with one-time legacy save migration. */
@@ -275,6 +277,7 @@ export class Game {
   private threatSpawnTimer = 0;
   /** Dynamic [F] prompt for the nearest streamed hearth. */
   private hearthPromptId: string | null = null;
+  private gatherPromptId: string | null = null;
   private survivalEmitTimer = 0;
   private scenarioEmitTimer = 0;
   private lastScenarioKey = '';
@@ -1483,6 +1486,7 @@ export class Game {
     const px = this.player?.group.position.x ?? 0;
     const pz = this.player?.group.position.z ?? 0;
     this.syncHearthInteractable(px, pz);
+    this.syncGatherInteractable(px, pz);
     const nearHearth =
       Math.hypot(px - this.worldManager.campfirePosition.x, pz - this.worldManager.campfirePosition.z) < 9 ||
       this.basinSystem.isNearHearth(px, pz, 9);
@@ -1581,6 +1585,51 @@ export class Game {
     this.emitLifeLedger();
   }
 
+  /** Register a [F] gather prompt when the player stands beside a tree. */
+  private syncGatherInteractable(px: number, pz: number): void {
+    if (!this.interactions) return;
+    // Find the nearest wilderness trunk within reach.
+    let nearest: { x: number; z: number } | null = null;
+    let best = 2.6;
+    for (const t of this.worldManager.wilderness.trunks) {
+      const d = Math.hypot(px - t.x, pz - t.z);
+      if (d < best) {
+        best = d;
+        nearest = { x: t.x, z: t.z };
+      }
+    }
+    if (!nearest) {
+      if (this.gatherPromptId) {
+        this.interactions.remove(this.gatherPromptId);
+        this.gatherPromptId = null;
+      }
+      return;
+    }
+    const id = 'gather-wood';
+    if (this.gatherPromptId !== id) {
+      if (this.gatherPromptId) this.interactions.remove(this.gatherPromptId);
+      this.interactions.add({
+        id,
+        label: 'Gather wood',
+        position: new THREE.Vector3(nearest.x, this.worldManager.heightAt(nearest.x, nearest.z) + 0.8, nearest.z),
+        radius: 2.6,
+        priority: 0,
+        onInteract: () => this.gatherWood(nearest!.x, nearest!.z),
+      });
+      this.gatherPromptId = id;
+    } else {
+      this.interactions.setPosition(id, new THREE.Vector3(nearest.x, this.worldManager.heightAt(nearest.x, nearest.z) + 0.8, nearest.z));
+    }
+  }
+
+  private gatherWood(x: number, z: number): void {
+    this.inventory.add('wood', 1);
+    this.director.recordActivity('harvested');
+    this.worldManager.emitFx('soil', x, this.worldManager.heightAt(x, z) + 0.6, z, 0.8);
+    this.playRuntime.toast('You gather a sturdy log.', 'success');
+    this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+  }
+
   /** Bounded mercy-first threats: ≤6 AI, ≤6 pooled visual meshes, no loot or XP. */
   private updateDusk(dt: number): void {
     this.actionAnimator.update(dt);
@@ -1634,6 +1683,7 @@ export class Game {
     this.survival.applyPoise(-amount * 2.2);
     this.stats.health = Math.max(1, this.stats.health - amount);
     this.worldManager.emitFx('dust', this.playerState.position[0], this.playerState.position[1] + 0.6, this.playerState.position[2], 0.9);
+    this.bridge.send({ type: 'hit', amount, x: this.playerState.position[0], z: this.playerState.position[2] });
     if (this.stats.health <= 12) {
       // A passing neighbour's lamp guides the player home; no death screen.
       this.stats.sleep();
@@ -1662,8 +1712,8 @@ export class Game {
     const tutorialCtx: TutorialContext = {
       playerX: px,
       playerZ: pz,
-      talkedToday: this.npcTalkDay.size,
-      gatheredReed: this.inventory.count('reed') + this.inventory.count('wood') + this.inventory.count('bamboo'),
+      talkedToday: this.npcTalkDay.size + this.director.state().dayLog.talked,
+      gatheredReed: this.inventory.count('reed') + this.inventory.count('wood') + this.inventory.count('bamboo') + this.director.state().dayLog.harvested + this.director.state().dayLog.fished,
       cookedMeal: this.director.state().dayLog.cooked,
       hearthWoken: this.basinSystem.litHearthCount() + 1,
       rested: this.campfireSat ? 1 : 0,
@@ -2092,6 +2142,7 @@ export class Game {
       if (outcome.success) {
         this.worldManager.emitFx('sparkle', px + facingX * 1.4, groundY, pz + facingZ * 1.4, 0.8);
         this.audioSystem.playPickup();
+        if (outcome.hitStop) this.hitStopTimer = Math.max(this.hitStopTimer, outcome.hitStop);
         if (outcome.mercyOpen) this.playRuntime.toast('A mercy opening — step back or use Spirit Pulse.', 'info');
       }
     } else if (action === 'dash') {
@@ -2229,6 +2280,7 @@ export class Game {
         if (outcome.success) {
           this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 1.1);
           this.audioSystem.playThud();
+          if (outcome.hitStop) this.hitStopTimer = Math.max(this.hitStopTimer, outcome.hitStop);
         }
       }
     }
@@ -2267,6 +2319,10 @@ export class Game {
   private elapsedTime = 0;
   private update(dt: number): void {
     if (!this.running) return;
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      return;
+    }
     this.elapsedTime += dt;
     if (this.expressionLeft > 0) {
       this.expressionLeft -= dt;

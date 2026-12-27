@@ -70,6 +70,7 @@ export type GameEvent =
   | { type: 'notes'; entries: FieldNoteEntry[] }
   | { type: 'lifeLedger'; ledger: LifeLedgerSnapshot }
   | { type: 'survival'; state: SurvivalState; threatCount: number; intensity: number; calmMode: boolean }
+  | { type: 'hit'; amount: number; x: number; z: number }
   | { type: 'scenario'; snapshot: ScenarioSnapshot }
   | { type: 'workOrders'; snapshot: WorkOrdersSnapshot }
   | { type: 'playState'; state: PlayState }

@@ -210,14 +210,14 @@ export const PROJECTS: (ProjectDef & { cost: number })[] & Record<string, Projec
   [] as unknown as (ProjectDef & { cost: number })[] & Record<string, ProjectDef>;
 
 const _projectDefs: ProjectDef[] = [
-  { id: 'bridge', name: 'Coir Bridge', kind: 'construction', cost: 12, buildDays: 2, effect: 'Spans a basin gap so travellers can cross.', flags: ['crossing'], requires: [] },
-  { id: 'lanternTower', name: 'Lantern Tower', kind: 'lantern', cost: 10, buildDays: 2, effect: 'Pushes back the Thinning with steady light.', flags: ['lanternLight'], requires: [] },
-  { id: 'dryingShed', name: 'Drying Shed', kind: 'food', cost: 8, buildDays: 1.5, effect: 'Unlocks preserved goods and smoked stores.', flags: ['preserveFood'], requires: [] },
-  { id: 'nursery', name: 'Nursery', kind: 'care', cost: 9, buildDays: 2, effect: 'Enables children and apprentices to grow.', flags: ['children'], requires: [] },
-  { id: 'bathHouse', name: 'Bath House', kind: 'care', cost: 11, buildDays: 2.5, effect: 'Offers safe rest and warm water.', flags: ['safeRest'], requires: [] },
-  { id: 'marketStall', name: 'Market Stall', kind: 'trade', cost: 6, buildDays: 1, effect: 'Opens trade and barter with caravans.', flags: ['trade'], requires: ['crossing'] },
-  { id: 'watchBell', name: 'Watch Bell', kind: 'warning', cost: 5, buildDays: 1, effect: 'Warns of surges and thinning nights.', flags: ['warning'], requires: ['lanternLight'] },
-  { id: 'boatDock', name: 'Boat Dock', kind: 'dock', cost: 14, buildDays: 3, effect: 'Allows boat travel and river trade.', flags: ['dock'], requires: ['crossing'] },
+  { id: 'bridge', name: 'Coir Bridge', kind: 'construction', cost: 12, buildDays: 0.5, effect: 'Spans a basin gap so travellers can cross.', flags: ['crossing'], requires: [] },
+  { id: 'lanternTower', name: 'Lantern Tower', kind: 'lantern', cost: 10, buildDays: 0.5, effect: 'Pushes back the Thinning with steady light.', flags: ['lanternLight'], requires: [] },
+  { id: 'dryingShed', name: 'Drying Shed', kind: 'food', cost: 8, buildDays: 0.4, effect: 'Unlocks preserved goods and smoked stores.', flags: ['preserveFood'], requires: [] },
+  { id: 'nursery', name: 'Nursery', kind: 'care', cost: 9, buildDays: 0.5, effect: 'Enables children and apprentices to grow.', flags: ['children'], requires: [] },
+  { id: 'bathHouse', name: 'Bath House', kind: 'care', cost: 11, buildDays: 0.6, effect: 'Offers safe rest and warm water.', flags: ['safeRest'], requires: [] },
+  { id: 'marketStall', name: 'Market Stall', kind: 'trade', cost: 6, buildDays: 0.25, effect: 'Opens trade and barter with caravans.', flags: ['trade'], requires: ['crossing'] },
+  { id: 'watchBell', name: 'Watch Bell', kind: 'warning', cost: 5, buildDays: 0.25, effect: 'Warns of surges and thinning nights.', flags: ['warning'], requires: ['lanternLight'] },
+  { id: 'boatDock', name: 'Boat Dock', kind: 'dock', cost: 14, buildDays: 0.75, effect: 'Allows boat travel and river trade.', flags: ['dock'], requires: ['crossing'] },
 ];
 
 for (const p of _projectDefs) (PROJECTS as unknown as ProjectDef[]).push(p);

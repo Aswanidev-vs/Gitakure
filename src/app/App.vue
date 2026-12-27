@@ -12,6 +12,7 @@ import InventoryModal from '@/components/InventoryModal.vue';
 import GameplayHUD from '@/components/GameplayHUD.vue';
 import LifeLedgerModal from '@/components/LifeLedgerModal.vue';
 import SurvivalHUD from '@/components/SurvivalHUD.vue';
+import HitFlash from '@/components/HitFlash.vue';
 import WorkOrdersModal from '@/components/WorkOrdersModal.vue';
 import ScenarioObjective from '@/components/ScenarioObjective.vue';
 import type { ScenarioSnapshot } from '@/game/gameplay/ScenarioDirector';
@@ -59,6 +60,7 @@ const survivalHud = ref<{ state: SurvivalState; threatCount: number; intensity: 
 const showWorkOrders = ref(false);
 const workOrdersSnap = ref<WorkOrdersSnapshot | null>(null);
 const scenarioSnap = ref<ScenarioSnapshot | null>(null);
+const hitFlashTrigger = ref(0);
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -105,6 +107,9 @@ const offWorkOrders = gameBridge.on('workOrders', (e) => {
 });
 const offScenario = gameBridge.on('scenario', (e) => {
   scenarioSnap.value = e.snapshot;
+});
+const offHit = gameBridge.on('hit', () => {
+  hitFlashTrigger.value++;
 });
 const offInventory = gameBridge.on('inventory', (e) => {
   inventoryItems.value = e.items;
@@ -412,6 +417,7 @@ onBeforeUnmount(() => {
   offSurvival();
   offWorkOrders();
   offScenario();
+  offHit();
   offDialogue();
   offPlayState();
   offBuildProgress();
@@ -487,6 +493,7 @@ onBeforeUnmount(() => {
       :snapshot="scenarioSnap"
       @skip="gameBridge.emit({ type: 'playAction', action: 'scenario.skip' })"
     />
+    <HitFlash v-if="started" :trigger="hitFlashTrigger" />
     <ToastLine v-if="started" :toast="gameplay.state.toast" />
     <GameplayOverlay v-if="started" />
 
