@@ -276,6 +276,8 @@ export class Game {
   /** Dynamic [F] prompt for the nearest streamed hearth. */
   private hearthPromptId: string | null = null;
   private survivalEmitTimer = 0;
+  private scenarioEmitTimer = 0;
+  private lastScenarioKey = '';
   /** Adaptive resolution policy, fed by real render frame times. */
   private readonly resolution = new ResolutionScaler();
   private appliedRenderScale = 1;
@@ -1714,7 +1716,13 @@ export class Game {
     }
     this.tutorialMarker.update(this.elapsedTime);
     this.surgeFx.update(dt, this.elapsedTime, px, pz, (x, z) => this.worldManager.heightAt(x, z), this.scenarioDirector.surge.state === 'active');
-    this.emitScenario();
+    this.scenarioEmitTimer += dt;
+    const key = `${snap.kind}|${snap.title}|${snap.progress.toFixed(3)}|${snap.secondsLeft}|${snap.active}`;
+    if (this.scenarioEmitTimer >= 0.5 || key !== this.lastScenarioKey) {
+      this.scenarioEmitTimer = 0;
+      this.lastScenarioKey = key;
+      this.bridge.send({ type: 'scenario', snapshot: snap });
+    }
   }
 
   private emitWorkOrders(): void {
