@@ -740,6 +740,133 @@ export class AudioSystem {
     });
   }
 
+  /** Low-frequency threat growl on spawn (sawtooth, 60-120 Hz, 0.3 s). */
+  playThreatGrowl(kind: 'rooter' | 'drifter' | 'hollow'): void {
+    if (!this.ctx || !this.settings.sfx) return;
+    const freq = kind === 'rooter' ? 60 : kind === 'drifter' ? 90 : 120;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(30, freq * 0.6), t + 0.3);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.15, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    osc.connect(gain);
+    if (this.sfx) gain.connect(this.sfx);
+    osc.start(t);
+    osc.stop(t + 0.3);
+  }
+
+  /** Impact thud for combat hits. */
+  playHitSound(heavy: boolean): void {
+    if (!this.ctx || !this.settings.sfx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    if (heavy) {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(80, t);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.18, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      osc.connect(gain);
+      if (this.sfx) gain.connect(this.sfx);
+      osc.start(t);
+      osc.stop(t + 0.15);
+    } else {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(120, t);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.12, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+      osc.connect(gain);
+      if (this.sfx) gain.connect(this.sfx);
+      osc.start(t);
+      osc.stop(t + 0.1);
+    }
+  }
+
+  /** Tiny crackle for lantern flicker. */
+  playLanternFlicker(): void {
+    if (!this.ctx || !this.settings.sfx) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.03, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    src.connect(gain);
+    if (this.sfx) gain.connect(this.sfx);
+    src.start(t);
+    src.stop(t + 0.05);
+  }
+
+  /** Sparse pentatonic motif scaled by intensity (0..1). */
+  playAmbientMusic(intensity: number): void {
+    if (!this.ctx || !this.settings.music) return;
+    const level = Math.max(0, Math.min(1, intensity));
+    if (level <= 0) return;
+    const scale = scaleForSeason(this.season);
+    const freq = scale[Math.floor(Math.random() * scale.length)]!;
+    this.playMotifNote(freq, this.ctx.currentTime + 0.02, level);
+  }
+
+  /** Gentle bell chime for mercy resolution. */
+  playMercyChime(): void {
+    if (!this.ctx || !this.settings.sfx) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(523, t);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.12, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+    osc.connect(gain);
+    if (this.sfx) gain.connect(this.sfx);
+    osc.start(t);
+    osc.stop(t + 0.4);
+  }
+
+  /** Short ascending 3-note victory fanfare. */
+  playVictoryFanfare(): void {
+    if (!this.ctx || !this.settings.sfx) return;
+    const notes = [440, 554, 659];
+    notes.forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const at = this.ctx.currentTime + idx * 0.15;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, at);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.16, at);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.15);
+      osc.connect(gain);
+      if (this.sfx) gain.connect(this.sfx);
+      osc.start(at);
+      osc.stop(at + 0.15);
+    });
+  }
+
+  /** Descending 2-note defeat tone. */
+  playDefeatTone(): void {
+    if (!this.ctx || !this.settings.sfx) return;
+    const notes = [330, 220];
+    notes.forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const at = this.ctx.currentTime + idx * 0.2;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, at);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.16, at);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.2);
+      osc.connect(gain);
+      if (this.sfx) gain.connect(this.sfx);
+      osc.start(at);
+      osc.stop(at + 0.2);
+    });
+  }
+
   /** Resume the AudioContext after a user gesture. */
   resume(): void {
     void this.ctx?.resume();

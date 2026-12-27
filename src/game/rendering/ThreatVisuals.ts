@@ -19,9 +19,13 @@ interface ThreatSlot {
   kind: ThreatKind | null;
   state: string;
   mercyOpen: boolean;
+  telegraphTimer: number;
+  telegraphDuration: number;
   x: number;
   z: number;
   active: boolean;
+  staggerAnim: number;
+  lastState: string;
 }
 
 interface FxSlot {
@@ -100,9 +104,13 @@ export class ThreatVisuals {
       kind: null,
       state: 'idle',
       mercyOpen: false,
+      telegraphTimer: 0,
+      telegraphDuration: 1,
       x: 0,
       z: 0,
       active: false,
+      staggerAnim: 0,
+      lastState: 'idle',
     };
     // collect motes + arm references
     const hollow = variants.hollow;
@@ -214,6 +222,9 @@ export class ThreatVisuals {
       slot.mercyOpen = !!(rec.mercyOpen || rec.mercyPromptOpen || rec.mercyPrompted || threat.state === 'stagger');
       slot.x = Number.isFinite(threat.x) ? threat.x : 0;
       slot.z = Number.isFinite(threat.z) ? threat.z : 0;
+      const rec0 = threat as unknown as Record<string, unknown>;
+      slot.telegraphTimer = Number.isFinite(rec0.telegraphTimer) ? Number(rec0.telegraphTimer) : (Number.isFinite(threat.telegraphTimer) ? threat.telegraphTimer : 0);
+      slot.telegraphDuration = Number.isFinite(rec0.telegraphDuration) ? Number(rec0.telegraphDuration) : (Number.isFinite(threat.telegraphDuration) ? threat.telegraphDuration : 1);
     }
 
     // hide unused slots
@@ -238,31 +249,58 @@ export class ThreatVisuals {
       const h = heightAt(slot.x, slot.z);
       slot.group.position.set(slot.x, h, slot.z);
 
+      // stagger reaction tracking
+      if (slot.state === 'stagger' && slot.lastState !== 'stagger') {
+        slot.staggerAnim = 1;
+      }
+      if (slot.state !== 'stagger') {
+        slot.staggerAnim = Math.max(0, slot.staggerAnim - dt * 2.5);
+      } else {
+        slot.staggerAnim = Math.max(slot.staggerAnim, 0.001);
+      }
+      const stagger = slot.staggerAnim;
+      const staggerScale = 1 - 0.22 * stagger;
+      const staggerDip = -0.12 * stagger;
+
       // animation
       if (kind === 'rooter') {
         const bob = slot.state === 'telegraph'
           ? Math.sin(elapsed * 10) * 0.12
           : Math.sin(elapsed * 2) * 0.04;
-        variant.position.y = bob;
+        variant.position.y = bob + staggerDip;
+        variant.scale.setScalar(staggerScale);
       } else if (kind === 'drifter') {
         if (slot.arm) {
           const raised = slot.state === 'telegraph' ? 1 : 0;
           slot.arm.rotation.x = -raised * 1.2 + Math.sin(elapsed * 2) * 0.05;
         }
+        variant.position.y = staggerDip;
+        variant.scale.setScalar(staggerScale);
       } else if (kind === 'hollow') {
-        slot.group.position.y = h + 1.0 + Math.sin(elapsed * 1.5) * 0.15;
+        slot.group.position.y = h + 1.0 + Math.sin(elapsed * 1.5) * 0.15 + staggerDip;
         for (let i = 0; i < slot.motes.length; i++) {
           const m = slot.motes[i]!;
           const a = elapsed * 1.2 + i * 1.57;
           m.position.set(Math.cos(a) * 0.45, Math.sin(a * 0.7) * 0.2, Math.sin(a) * 0.45);
         }
+        variant.scale.setScalar(staggerScale);
       }
 
-      // ground ring
+      // ground ring (telegraph expands 0->1.5 over telegraphDuration)
       slot.groundRing.visible = true;
-      slot.groundRing.material = slot.mercyOpen ? this.matMercy : this.matDanger;
-      const ringScale = slot.state === 'telegraph' ? 1 + Math.sin(elapsed * 6) * 0.08 : 1;
-      slot.groundRing.scale.setScalar(ringScale);
+      if (slot.state === 'telegraph') {
+        slot.groundRing.material = this.matDanger;
+        const telDur = slot.telegraphDuration > 0 ? slot.telegraphDuration : 1;
+        const telTimer = slot.telegraphTimer;
+        const progress = telDur > 0 ? Math.max(0, Math.min(1, 1 - telTimer / telDur)) : 1;
+        const ringScale = progress * 1.5;
+        slot.groundRing.scale.setScalar(Math.max(0.01, ringScale));
+      } else {
+        slot.groundRing.material = slot.mercyOpen ? this.matMercy : this.matDanger;
+        slot.groundRing.scale.setScalar(1);
+      }
+
+      slot.lastState = slot.state;
     }
 
     // update fx pool

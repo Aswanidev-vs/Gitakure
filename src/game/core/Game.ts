@@ -60,6 +60,8 @@ import type { TutorialContext } from '@/game/gameplay/TutorialQuestline';
 import type { Season } from '@/types';
 import { TutorialMarker } from '@/game/rendering/TutorialMarker';
 import { SurgeFx } from '@/game/rendering/SurgeFx';
+import { ScreenShake } from '@/game/rendering/ScreenShake';
+import { CombatFx } from '@/game/rendering/CombatFx';
 import { PROJECTS, WORKERS, WorkOrderSystem, type CompensationInput } from '@/game/gameplay/WorkOrderSystem';
 import { ConstructionVisuals } from '@/game/rendering/ConstructionVisuals';
 import { ThreatVisuals } from '@/game/rendering/ThreatVisuals';
@@ -270,6 +272,11 @@ export class Game {
   private readonly scenarioDirector = new ScenarioDirector();
   private readonly tutorialMarker = new TutorialMarker();
   private readonly surgeFx = new SurgeFx();
+  private readonly screenShake = new ScreenShake();
+  private readonly combatFx = new CombatFx();
+  private shakeOffset = { x: 0, y: 0 };
+  private ambientMusicTimer = 0;
+  private lanternFlickerTimer = 0;
   /** Hired labour, staged construction sites and their world persistence. */
   private readonly workOrders = new WorkOrderSystem(80);
   private readonly constructionVisuals = new ConstructionVisuals();
@@ -367,6 +374,7 @@ export class Game {
     this.sceneManager.scene.add(this.constructionVisuals.group);
     this.sceneManager.scene.add(this.tutorialMarker.group);
     this.sceneManager.scene.add(this.surgeFx.group);
+    this.sceneManager.scene.add(this.combatFx.group);
     this.combatAI.bindCombat(this.combat);
     this.waterField = new WaterField(this.worldManager.terrain);
     this.playRuntime = new GameplayRuntime({
@@ -1511,7 +1519,12 @@ export class Game {
         'info',
       );
     }
-    const litHearths = this.basinSystem.hearths.filter((h) => h.lit).length + (nearHearth ? 1 : 0);
+    this.lanternFlickerTimer += dt;
+    if (this.lanternFlickerTimer >= 2.5 && nearHearth) {
+      this.lanternFlickerTimer = 0;
+      this.audioSystem.playLanternFlicker();
+    }
+    const litHearths = this.basinSystem.litHearthCount() + (nearHearth ? 1 : 0);
     this.thinning.update(
       this.world.time,
       this.world.season as import('@/types').Season,
@@ -1657,6 +1670,8 @@ export class Game {
         const kind: ThreatKind =
           descriptor.kind === 'shade' ? 'hollow' : this.world.weather === 'heavyRain' ? 'rooter' : 'drifter';
         this.combatAI.spawn(kind, descriptor.id, x, z);
+        this.audioSystem.playThreatGrowl(kind === 'hollow' ? 'hollow' : kind === 'rooter' ? 'rooter' : 'drifter');
+        this.combatFx.spawnTelegraph(x, z, 3.2, 0.9, 0xc83e2b);
         this.playRuntime.toast(
           kind === 'hollow'
             ? 'A dusk-shade gathers — Z calms and relights it.'
@@ -1673,6 +1688,7 @@ export class Game {
       parrying: this.combat.parryWindow > 0,
       onPlayerHit: (_threat, damage) => this.onThreatHit(damage),
     });
+    this.combatFx.update(dt, this.elapsedTime);
     // sync() animates both threat silhouettes and pooled FX (pulse, parry, dodge).
     this.threatVisuals.sync(list, (x, z) => this.worldManager.heightAt(x, z), this.elapsedTime);
   }
@@ -1683,6 +1699,10 @@ export class Game {
     this.survival.applyPoise(-amount * 2.2);
     this.stats.health = Math.max(1, this.stats.health - amount);
     this.worldManager.emitFx('dust', this.playerState.position[0], this.playerState.position[1] + 0.6, this.playerState.position[2], 0.9);
+    this.combatFx.spawnHitSpark(this.playerState.position[0], this.playerState.position[1] + 0.8, this.playerState.position[2], 0xc83e2b);
+    this.screenShake.punch(0.55);
+    this.audioSystem.playHitSound(true);
+    this.hitStopTimer = Math.max(this.hitStopTimer, 0.08);
     this.bridge.send({ type: 'hit', amount, x: this.playerState.position[0], z: this.playerState.position[2] });
     if (this.stats.health <= 1) {
       // A passing neighbour's lamp guides the player home; no death screen.
@@ -1735,6 +1755,7 @@ export class Game {
       },
       onVictory: () => {
         this.surgeFx.stop();
+        this.audioSystem.playVictoryFanfare();
         this.playRuntime.toast('The valley holds. The night yields.', 'success');
         this.aspirations.record('lanternsRelit', 3);
         this.stats.sleep();
@@ -1742,6 +1763,7 @@ export class Game {
       },
       onDefeat: () => {
         this.surgeFx.stop();
+        this.audioSystem.playDefeatTone();
         this.playRuntime.toast('A kind lamp sees you safely back to the hearth.', 'info');
         this.stats.sleep();
       },
@@ -2151,9 +2173,14 @@ export class Game {
       const outcome = this.combat.light(px, pz, this.combatAI.list, facingX, facingZ);
       if (outcome.success) {
         this.worldManager.emitFx('sparkle', px + facingX * 1.4, groundY, pz + facingZ * 1.4, 0.8);
+        this.combatFx.spawnHitSpark(px + facingX * 1.4, groundY, pz + facingZ * 1.4);
         this.audioSystem.playPickup();
+        this.audioSystem.playHitSound(false);
         if (outcome.hitStop) this.hitStopTimer = Math.max(this.hitStopTimer, outcome.hitStop);
-        if (outcome.mercyOpen) this.playRuntime.toast('A mercy opening — step back or use Spirit Pulse.', 'info');
+        if (outcome.mercyOpen) {
+          this.playRuntime.toast('A mercy opening — step back or use Spirit Pulse.', 'info');
+          this.audioSystem.playMercyChime();
+        }
       }
     } else if (action === 'dash') {
       this.combat.dash();
@@ -2175,6 +2202,8 @@ export class Game {
       if (outcome.success) {
         this.thinning.relight();
         this.audioSystem.playBell();
+        this.audioSystem.playMercyChime();
+        this.combatFx.spawnTelegraph(px, pz, 6, 0.6, 0xd9a441);
         this.threatVisuals.spiritPulse(px, pz, 6, groundY);
         this.worldManager.emitFx('sparkle', px, groundY + 0.2, pz, 1.4);
         const calmed = outcome.affectedIds?.length ?? 0;
@@ -2289,7 +2318,9 @@ export class Game {
         const outcome = this.combat.heavy(px, pz, this.combatAI.list, Math.sin(yaw), Math.cos(yaw));
         if (outcome.success) {
           this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 1.1);
+          this.combatFx.spawnHitSpark(px, this.worldManager.heightAt(px, pz) + 1, pz, 0xffaa44);
           this.audioSystem.playThud();
+          this.audioSystem.playHitSound(true);
           if (outcome.hitStop) this.hitStopTimer = Math.max(this.hitStopTimer, outcome.hitStop);
         }
       }
@@ -2403,6 +2434,12 @@ export class Game {
     this.weatherSystem.update(dt, camPos);
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
     this.updateRainGround(dt);
+    this.shakeOffset = this.screenShake.update(dt);
+    this.ambientMusicTimer += dt;
+    if (this.ambientMusicTimer >= 5) {
+      this.ambientMusicTimer = 0;
+      this.audioSystem.playAmbientMusic(this.thinning.intensity * 0.3 + 0.25);
+    }
     this.updateSurvival(dt);
     this.updateDusk(dt);
     this.updateEconomy(dt);
@@ -2692,8 +2729,15 @@ export class Game {
     }
 
     this.sky.update();
+    const cam = this.camera.camera;
+    const ox = cam.position.x;
+    const oy = cam.position.y;
+    cam.position.x += this.shakeOffset.x;
+    cam.position.y += this.shakeOffset.y;
     if (this.composer) this.composer.render();
-    else this.renderer.instance.render(this.sceneManager.scene, this.camera.camera);
+    else this.renderer.instance.render(this.sceneManager.scene, cam);
+    cam.position.x = ox;
+    cam.position.y = oy;
     this.interactionLabel.render(this.camera.camera);
 
     if (this.snapshotTimer >= 0.25) {
@@ -3088,6 +3132,8 @@ export class Game {
     this.basinSystem.dispose();
     this.threatVisuals.dispose();
     this.constructionVisuals.dispose();
+    this.screenShake.reset();
+    this.combatFx.dispose();
     this.tutorialMarker.dispose();
     this.surgeFx.dispose();
     this.combatAI.dispose();
