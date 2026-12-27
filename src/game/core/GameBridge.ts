@@ -4,6 +4,7 @@ import type { MapMarker } from '@/game/map/mapData';
 import type { AspirationState } from '@/game/gameplay/AspirationSystem';
 import type { SurvivalState } from '@/game/gameplay/SurvivalSystem';
 import type { WorkOrder, WorkerDef, CompletedProject } from '@/game/gameplay/WorkOrderSystem';
+import type { ScenarioSnapshot } from '@/game/gameplay/ScenarioDirector';
 
 // Typed message contract between the Vue/Pinia UI layer and the Three.js game.
 // Only serializable data crosses this boundary — never scene objects, meshes,
@@ -69,6 +70,7 @@ export type GameEvent =
   | { type: 'notes'; entries: FieldNoteEntry[] }
   | { type: 'lifeLedger'; ledger: LifeLedgerSnapshot }
   | { type: 'survival'; state: SurvivalState; threatCount: number; intensity: number; calmMode: boolean }
+  | { type: 'scenario'; snapshot: ScenarioSnapshot }
   | { type: 'workOrders'; snapshot: WorkOrdersSnapshot }
   | { type: 'playState'; state: PlayState }
   | { type: 'pause' }

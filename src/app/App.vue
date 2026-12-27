@@ -13,6 +13,8 @@ import GameplayHUD from '@/components/GameplayHUD.vue';
 import LifeLedgerModal from '@/components/LifeLedgerModal.vue';
 import SurvivalHUD from '@/components/SurvivalHUD.vue';
 import WorkOrdersModal from '@/components/WorkOrdersModal.vue';
+import ScenarioObjective from '@/components/ScenarioObjective.vue';
+import type { ScenarioSnapshot } from '@/game/gameplay/ScenarioDirector';
 import type { WorkOrdersSnapshot } from '@/game/core/GameBridge';
 import type { SurvivalState } from '@/game/gameplay/SurvivalSystem';
 import type { BasinSnapshot, LifeLedgerSnapshot } from '@/game/core/GameBridge';
@@ -56,6 +58,7 @@ const lifeLedger = ref<LifeLedgerSnapshot | null>(null);
 const survivalHud = ref<{ state: SurvivalState; threatCount: number; intensity: number; calmMode: boolean } | null>(null);
 const showWorkOrders = ref(false);
 const workOrdersSnap = ref<WorkOrdersSnapshot | null>(null);
+const scenarioSnap = ref<ScenarioSnapshot | null>(null);
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -99,6 +102,9 @@ const offSurvival = gameBridge.on('survival', (e) => {
 });
 const offWorkOrders = gameBridge.on('workOrders', (e) => {
   workOrdersSnap.value = e.snapshot;
+});
+const offScenario = gameBridge.on('scenario', (e) => {
+  scenarioSnap.value = e.snapshot;
 });
 const offInventory = gameBridge.on('inventory', (e) => {
   inventoryItems.value = e.items;
@@ -405,6 +411,7 @@ onBeforeUnmount(() => {
   offLedger();
   offSurvival();
   offWorkOrders();
+  offScenario();
   offDialogue();
   offPlayState();
   offBuildProgress();
@@ -474,6 +481,11 @@ onBeforeUnmount(() => {
       :threat-count="survivalHud.threatCount"
       :intensity="survivalHud.intensity"
       :calm-mode="survivalHud.calmMode"
+    />
+    <ScenarioObjective
+      v-if="started && scenarioSnap"
+      :snapshot="scenarioSnap"
+      @skip="gameBridge.emit({ type: 'playAction', action: 'scenario.skip' })"
     />
     <ToastLine v-if="started" :toast="gameplay.state.toast" />
     <GameplayOverlay v-if="started" />

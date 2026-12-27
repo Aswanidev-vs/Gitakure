@@ -55,6 +55,11 @@ import { ThinningSystem } from '@/game/gameplay/ThinningSystem';
 import { CombatSystem } from '@/game/gameplay/CombatSystem';
 import { CombatAI, type ThreatKind } from '@/game/gameplay/CombatAI';
 import { ActionAnimator } from '@/game/gameplay/ActionAnimator';
+import { ScenarioDirector } from '@/game/gameplay/ScenarioDirector';
+import type { TutorialContext } from '@/game/gameplay/TutorialQuestline';
+import type { Season } from '@/types';
+import { TutorialMarker } from '@/game/rendering/TutorialMarker';
+import { SurgeFx } from '@/game/rendering/SurgeFx';
 import { PROJECTS, WORKERS, WorkOrderSystem, type CompensationInput } from '@/game/gameplay/WorkOrderSystem';
 import { ConstructionVisuals } from '@/game/rendering/ConstructionVisuals';
 import { ThreatVisuals } from '@/game/rendering/ThreatVisuals';
@@ -259,6 +264,10 @@ export class Game {
   private readonly combat = new CombatSystem();
   private readonly combatAI = new CombatAI();
   private readonly actionAnimator = new ActionAnimator();
+  /** Guided tutorial + boss-style Thinning Surge coordinator. */
+  private readonly scenarioDirector = new ScenarioDirector();
+  private readonly tutorialMarker = new TutorialMarker();
+  private readonly surgeFx = new SurgeFx();
   /** Hired labour, staged construction sites and their world persistence. */
   private readonly workOrders = new WorkOrderSystem(80);
   private readonly constructionVisuals = new ConstructionVisuals();
@@ -351,6 +360,8 @@ export class Game {
     this.sceneManager.scene.add(this.basinSystem.group);
     this.sceneManager.scene.add(this.threatVisuals.group);
     this.sceneManager.scene.add(this.constructionVisuals.group);
+    this.sceneManager.scene.add(this.tutorialMarker.group);
+    this.sceneManager.scene.add(this.surgeFx.group);
     this.combatAI.bindCombat(this.combat);
     this.waterField = new WaterField(this.worldManager.terrain);
     this.playRuntime = new GameplayRuntime({
@@ -616,6 +627,7 @@ export class Game {
         if (life?.data?.survival) this.survival.load(life.data.survival);
         if (life?.data?.thinning) this.thinning.load(life.data.thinning);
         if (life?.data?.workOrders) this.workOrders.load(life.data.workOrders);
+        if (life?.data?.scenario) this.scenarioDirector.load(life.data.scenario);
         this.survival.setCalmMode(this.settings.calmMode);
         this.thinning.setCalmMode(this.settings.calmMode);
         this.combat.setCalmMode(this.settings.calmMode);
@@ -639,6 +651,7 @@ export class Game {
       this.emitNotes();
       this.emitLifeLedger();
       this.emitWorkOrders();
+      this.emitScenario();
       this.bridge.send({ type: 'ready' });
     } finally {
       this.starting = false;
@@ -1628,6 +1641,82 @@ export class Game {
     }
   }
 
+  private emitScenario(): void {
+    this.bridge.send({ type: 'scenario', snapshot: this.scenarioDirector.snapshot() });
+  }
+
+  /** Drive the guided tutorial and boss-style Thinning Surge, plus their visuals. */
+  private updateScenario(dt: number): void {
+    const px = this.player?.group.position.x ?? 0;
+    const pz = this.player?.group.position.z ?? 0;
+    const tutorialCtx: TutorialContext = {
+      playerX: px,
+      playerZ: pz,
+      talkedToday: this.npcTalkDay.size,
+      gatheredReed: this.inventory.count('reed') + this.inventory.count('wood') + this.inventory.count('bamboo'),
+      cookedMeal: this.director.state().dayLog.cooked,
+      hearthWoken: this.basinSystem.litHearthCount() + 1,
+      rested: this.campfireSat ? 1 : 0,
+    };
+    const nearHearth = Math.hypot(px - this.worldManager.campfirePosition.x, pz - this.worldManager.campfirePosition.z) < 9 || this.basinSystem.isNearHearth(px, pz, 9);
+    const surgeCtxFactory = () => ({
+      timeOfDay: this.world.time,
+      season: this.world.season as Season,
+      day: this.world.day,
+      intensity: this.thinning.intensity,
+      litHearths: this.basinSystem.litHearthCount() + (nearHearth ? 1 : 0),
+      playerX: px,
+      playerZ: pz,
+      threatsSpawned: (threats: Array<{ kind: 'hollow' | 'rooter' | 'drifter'; id: string; x: number; z: number }>) => {
+        for (const t of threats) this.combatAI.spawn(t.kind, t.id, t.x, t.z);
+        this.playRuntime.toast('The Thinning surges — wake the lanterns!', 'warn');
+        this.surgeFx.start(px, pz, (x, z) => this.worldManager.heightAt(x, z));
+      },
+      onVictory: () => {
+        this.surgeFx.stop();
+        this.playRuntime.toast('The valley holds. The night yields.', 'success');
+        this.aspirations.record('lanternsRelit', 3);
+        this.stats.sleep();
+        this.emitLifeLedger();
+      },
+      onDefeat: () => {
+        this.surgeFx.stop();
+        this.playRuntime.toast('A kind lamp sees you safely back to the hearth.', 'info');
+        this.stats.sleep();
+      },
+      onTick: (_s: number, _p: number) => {},
+    });
+    this.scenarioDirector.update(dt, {
+      tutorialCtx,
+      surgeCtx: surgeCtxFactory,
+      day: this.world.day,
+      timeOfDay: this.world.time,
+      season: this.world.season,
+      intensity: this.thinning.intensity,
+    });
+
+    const snap = this.scenarioDirector.snapshot();
+    if (snap.kind === 'tutorial' && snap.active) {
+      const step = this.scenarioDirector.tutorial.currentStep;
+      if (step === 'walk-overlook') this.tutorialMarker.setTarget(12, this.worldManager.heightAt(12, -14) + 0.5, -14, snap.title);
+      else if (step === 'greet-villager') this.tutorialMarker.setTarget(this.worldManager.campfirePosition.x, this.worldManager.campfirePosition.y + 1, this.worldManager.campfirePosition.z, snap.title);
+      else if (step === 'gather-reed') {
+        const rx = this.worldManager.terrain.riverCenterAt(0);
+        this.tutorialMarker.setTarget(rx, this.worldManager.heightAt(rx, 0) + 0.5, 0, snap.title);
+      } else if (step === 'cook-meal') this.tutorialMarker.setTarget(this.worldManager.campfirePosition.x, this.worldManager.campfirePosition.y + 1, this.worldManager.campfirePosition.z, snap.title);
+      else {
+        const h = this.basinSystem.nearestHearth(px, pz, 200) ?? this.basinSystem.hearths[0];
+        if (h) this.tutorialMarker.setTarget(h.x, h.y + 1, h.z, snap.title);
+        else this.tutorialMarker.clear();
+      }
+    } else {
+      this.tutorialMarker.clear();
+    }
+    this.tutorialMarker.update(this.elapsedTime);
+    this.surgeFx.update(dt, this.elapsedTime, px, pz, (x, z) => this.worldManager.heightAt(x, z), this.scenarioDirector.surge.state === 'active');
+    this.emitScenario();
+  }
+
   private emitWorkOrders(): void {
     const snapshot: WorkOrdersSnapshot = {
       orders: this.workOrders.activeOrders,
@@ -2233,6 +2322,7 @@ export class Game {
     this.updateSurvival(dt);
     this.updateDusk(dt);
     this.updateEconomy(dt);
+    this.updateScenario(dt);
     // Campfire crackle fades in as the player comes within earshot.
     if (this.player) {
       const d = this.player.group.position.distanceTo(this.worldManager.campfirePosition);
@@ -2667,6 +2757,12 @@ export class Game {
           this.emitWorkOrders();
           break;
         }
+        if (cmd.action === 'scenario.skip') {
+          this.scenarioDirector.skipTutorial();
+          this.tutorialMarker.clear();
+          this.emitScenario();
+          break;
+        }
         if (cmd.action === 'work.cancel') {
           const refund = this.workOrders.cancel(String(payload?.id ?? ''), { shells: this.workOrders.shells });
           this.playRuntime.toast(refund > 0 ? `Order withdrawn — ${Math.round(refund)} shells returned.` : 'Order withdrawn.', 'info');
@@ -2856,6 +2952,7 @@ export class Game {
       survival: this.survival.serialize(),
       thinning: this.thinning.serialize(),
       workOrders: this.workOrders.serialize(),
+      scenario: this.scenarioDirector.serialize(),
     });
     void this.deltaStore.flush().catch(() => {});
   }
@@ -2907,6 +3004,8 @@ export class Game {
     this.basinSystem.dispose();
     this.threatVisuals.dispose();
     this.constructionVisuals.dispose();
+    this.tutorialMarker.dispose();
+    this.surgeFx.dispose();
     this.combatAI.dispose();
     this.animations.dispose();
     this.inputContext.clear();
