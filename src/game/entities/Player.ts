@@ -25,7 +25,13 @@ export type PlayerAnim =
   | 'pet'
   | 'cook'
   | 'harvest'
-  | 'wave';
+  | 'wave'
+  | 'combat_strike'
+  | 'combat_heavy'
+  | 'combat_dodge'
+  | 'combat_dash'
+  | 'combat_parry'
+  | 'combat_pulse';
 
 /** Above this speed the walk cycle is promoted to a run. */
 const RUN_SPEED = 4.4;
@@ -61,6 +67,12 @@ const STATE_TO_ANIM: Record<AnimState, PlayerAnim> = {
   farm_water: 'farm_water',
   pet: 'pet',
   cook: 'cook',
+  combat_strike: 'combat_strike',
+  combat_heavy: 'combat_heavy',
+  combat_dodge: 'combat_dodge',
+  combat_dash: 'combat_dash',
+  combat_parry: 'combat_parry',
+  combat_pulse: 'combat_pulse',
 };
 
 /**
@@ -158,7 +170,11 @@ export class Player {
   setAnim(anim: PlayerAnim): void {
     // One-shot actions finish on their own timer; don't let the per-frame
     // locomotion state cut them short.
-    if (this.actionTimer > 0 && (this.anim === 'harvest' || this.anim === 'wave')) return;
+    const oneShotAnims: readonly PlayerAnim[] = [
+      'harvest', 'wave', 'combat_strike', 'combat_heavy',
+      'combat_dodge', 'combat_dash', 'combat_parry', 'combat_pulse',
+    ];
+    if (this.actionTimer > 0 && oneShotAnims.includes(this.anim)) return;
     this.transitionTo(anim);
   }
 
@@ -461,6 +477,60 @@ export class Player {
         pose.armL = -0.1;
       }
       pose.torsoY = base - pulse * 0.03;
+    } else if (anim === 'combat_strike') {
+      // Fast forward torso twist + arm sweep.
+      const p = this.pulse();
+      pose.torsoY = base - p * 0.02;
+      pose.torsoX = p * 0.35;
+      pose.armR = -0.4 - p * 1.6;
+      pose.armL = 0.2 - p * 0.5;
+      pose.legL = -0.12 * p;
+      pose.legR = 0.12 * p;
+    } else if (anim === 'combat_heavy') {
+      // Wind-up then overhead swing.
+      const p = this.pulse();
+      pose.torsoY = base - p * 0.06;
+      pose.torsoX = -0.35 + p * 0.9;
+      pose.armR = -2.6 + p * 3.2;
+      pose.armL = -1.6 + p * 1.9;
+      pose.legL = -0.18;
+      pose.legR = 0.18;
+    } else if (anim === 'combat_dodge') {
+      // Low crouch / roll lean.
+      const p = this.pulse();
+      pose.torsoY = base - 0.35 + p * 0.15;
+      pose.torsoX = 0.55 - p * 0.2;
+      pose.legL = -1.1 + p * 0.3;
+      pose.legR = -1.1 + p * 0.3;
+      pose.armL = -0.6 + p * 0.4;
+      pose.armR = -0.6 + p * 0.4;
+      pose.headY = head - 0.25 + p * 0.1;
+    } else if (anim === 'combat_dash') {
+      // Low forward lean with trailing arm, distinct from the roll crouch.
+      const p = this.pulse();
+      pose.torsoY = base - 0.14;
+      pose.torsoX = 0.35 - p * 0.15;
+      pose.armL = -0.45 + p * 0.25;
+      pose.armR = 0.55 - p * 0.25;
+      pose.legL = -0.55 + p * 0.35;
+      pose.legR = 0.45 - p * 0.3;
+    } else if (anim === 'combat_parry') {
+      // Braced crossed arms.
+      const p = this.pulse();
+      pose.torsoY = base - 0.05 * p;
+      pose.torsoX = 0.12 * p;
+      pose.armL = -1.3 + p * 0.1;
+      pose.armR = 1.3 - p * 0.1;
+      pose.legL = -0.18;
+      pose.legR = 0.18;
+    } else if (anim === 'combat_pulse') {
+      // Both arms rise with a slight asymmetric sweep to read as an outward pulse.
+      const p = this.pulse();
+      pose.torsoY = base + p * 0.04;
+      pose.armL = -1.9 - p * 0.65;
+      pose.armR = -1.9 - p * 0.15;
+      pose.legL = -0.1;
+      pose.legR = 0.1;
     }
 
     return pose;

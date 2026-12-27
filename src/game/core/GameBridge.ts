@@ -2,6 +2,9 @@ import type { CameraMode, GameSettings, InventoryItem } from '@/types';
 import type { PlayState } from '@/types/gameplay';
 import type { MapMarker } from '@/game/map/mapData';
 import type { AspirationState } from '@/game/gameplay/AspirationSystem';
+import type { SurvivalState } from '@/game/gameplay/SurvivalSystem';
+import type { WorkOrder, WorkerDef, CompletedProject } from '@/game/gameplay/WorkOrderSystem';
+import type { ScenarioSnapshot } from '@/game/gameplay/ScenarioDirector';
 
 // Typed message contract between the Vue/Pinia UI layer and the Three.js game.
 // Only serializable data crosses this boundary — never scene objects, meshes,
@@ -33,6 +36,14 @@ export interface LifeLedgerSnapshot {
   daySummary: string | null;
 }
 
+export interface WorkOrdersSnapshot {
+  orders: WorkOrder[];
+  workers: WorkerDef[];
+  completed: CompletedProject[];
+  shells: number;
+  available: string[];
+}
+
 export interface BasinSnapshot {
   key: string;
   name: string;
@@ -58,6 +69,10 @@ export type GameEvent =
   | { type: 'dialogue'; speaker: string; text: string }
   | { type: 'notes'; entries: FieldNoteEntry[] }
   | { type: 'lifeLedger'; ledger: LifeLedgerSnapshot }
+  | { type: 'survival'; state: SurvivalState; threatCount: number; intensity: number; calmMode: boolean }
+  | { type: 'hit'; amount: number; x: number; z: number }
+  | { type: 'scenario'; snapshot: ScenarioSnapshot }
+  | { type: 'workOrders'; snapshot: WorkOrdersSnapshot }
   | { type: 'playState'; state: PlayState }
   | { type: 'pause' }
   | { type: 'resume' };

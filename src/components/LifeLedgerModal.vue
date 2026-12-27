@@ -105,6 +105,71 @@ function release(id: string): void {
 </template>
 
 <style scoped>
+.notes-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 57;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--gk-scrim);
+  font-family: var(--font-body);
+}
+
+.notes-leaf {
+  display: flex;
+  flex-direction: column;
+  width: min(580px, 94vw);
+  max-height: min(86vh, 680px);
+  overflow-y: auto;
+  border: 1px solid var(--parchment-border);
+  border-bottom: 2px solid var(--gk-accent);
+  border-radius: 12px;
+  background: var(--n-800);
+  color: var(--n-50);
+  box-shadow: var(--gk-shadow);
+}
+
+.notes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 22px 10px;
+}
+
+.notes-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--n-50);
+}
+
+.text-close {
+  border: 0;
+  background: transparent;
+  color: var(--n-200);
+  font-family: var(--font-body);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.text-close:hover,
+.text-close:focus-visible {
+  color: var(--gk-accent);
+}
+
+.notes-empty {
+  margin: 0 22px;
+  font-size: 12px;
+  color: var(--n-400);
+}
+
+.notes-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 22px 16px;
+}
+
 .ledger-place {
   display: flex;
   flex-wrap: wrap;

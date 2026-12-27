@@ -6,7 +6,7 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GameLoop } from './GameLoop';
-import { GameBridge, gameBridge, type FieldNoteEntry, type GameCommand, type LifeLedgerSnapshot } from './GameBridge';
+import { GameBridge, gameBridge, type FieldNoteEntry, type GameCommand, type LifeLedgerSnapshot, type WorkOrdersSnapshot } from './GameBridge';
 import { resolveGraphics } from './GameConfig';
 import { Renderer } from '@/game/rendering/Renderer';
 import { ResolutionScaler } from '@/game/rendering/ResolutionScaler';
@@ -54,6 +54,16 @@ import { SurvivalSystem } from '@/game/gameplay/SurvivalSystem';
 import { ThinningSystem } from '@/game/gameplay/ThinningSystem';
 import { CombatSystem } from '@/game/gameplay/CombatSystem';
 import { CombatAI, type ThreatKind } from '@/game/gameplay/CombatAI';
+import { ActionAnimator } from '@/game/gameplay/ActionAnimator';
+import { ScenarioDirector } from '@/game/gameplay/ScenarioDirector';
+import type { TutorialContext } from '@/game/gameplay/TutorialQuestline';
+import type { Season } from '@/types';
+import { TutorialMarker } from '@/game/rendering/TutorialMarker';
+import { SurgeFx } from '@/game/rendering/SurgeFx';
+import { ScreenShake } from '@/game/rendering/ScreenShake';
+import { CombatFx } from '@/game/rendering/CombatFx';
+import { PROJECTS, WORKERS, WorkOrderSystem, type CompensationInput } from '@/game/gameplay/WorkOrderSystem';
+import { ConstructionVisuals } from '@/game/rendering/ConstructionVisuals';
 import { ThreatVisuals } from '@/game/rendering/ThreatVisuals';
 import type { GameplayContext, WorldClock } from '@/game/gameplay/types';
 import { FeedbackSystem, type FeedbackCue } from '@/game/systems/FeedbackSystem';
@@ -242,6 +252,8 @@ export class Game {
   /** Drives a constant set of real point lights from the nearest lantern/fire sources. */
   private readonly lightPool: PointLightPool;
   private lastSaveTime = 0;
+  /** Brief freeze on a heavy hit for tactile feedback. */
+  private hitStopTimer = 0;
   /** Infinite basin identity, culture and streamed landmarks. */
   private readonly basinSystem: BasinSystem;
   /** Durable per-basin player edits, with one-time legacy save migration. */
@@ -255,8 +267,27 @@ export class Game {
   private readonly thinning = new ThinningSystem();
   private readonly combat = new CombatSystem();
   private readonly combatAI = new CombatAI();
+  private readonly actionAnimator = new ActionAnimator();
+  /** Guided tutorial + boss-style Thinning Surge coordinator. */
+  private readonly scenarioDirector = new ScenarioDirector();
+  private readonly tutorialMarker = new TutorialMarker();
+  private readonly surgeFx = new SurgeFx();
+  private readonly screenShake = new ScreenShake();
+  private readonly combatFx = new CombatFx();
+  private shakeOffset = { x: 0, y: 0 };
+  private ambientMusicTimer = 0;
+  private lanternFlickerTimer = 0;
+  /** Hired labour, staged construction sites and their world persistence. */
+  private readonly workOrders = new WorkOrderSystem(80);
+  private readonly constructionVisuals = new ConstructionVisuals();
   private readonly threatVisuals = new ThreatVisuals();
   private threatSpawnTimer = 0;
+  /** Dynamic [F] prompt for the nearest streamed hearth. */
+  private hearthPromptId: string | null = null;
+  private gatherPromptId: string | null = null;
+  private survivalEmitTimer = 0;
+  private scenarioEmitTimer = 0;
+  private lastScenarioKey = '';
   /** Adaptive resolution policy, fed by real render frame times. */
   private readonly resolution = new ResolutionScaler();
   private appliedRenderScale = 1;
@@ -340,6 +371,10 @@ export class Game {
     this.basinSystem = new BasinSystem(1, this.worldManager.terrain);
     this.sceneManager.scene.add(this.basinSystem.group);
     this.sceneManager.scene.add(this.threatVisuals.group);
+    this.sceneManager.scene.add(this.constructionVisuals.group);
+    this.sceneManager.scene.add(this.tutorialMarker.group);
+    this.sceneManager.scene.add(this.surgeFx.group);
+    this.sceneManager.scene.add(this.combatFx.group);
     this.combatAI.bindCombat(this.combat);
     this.waterField = new WaterField(this.worldManager.terrain);
     this.playRuntime = new GameplayRuntime({
@@ -604,6 +639,8 @@ export class Game {
         if (life?.data?.melody) this.melody.load(life.data.melody);
         if (life?.data?.survival) this.survival.load(life.data.survival);
         if (life?.data?.thinning) this.thinning.load(life.data.thinning);
+        if (life?.data?.workOrders) this.workOrders.load(life.data.workOrders);
+        if (life?.data?.scenario) this.scenarioDirector.load(life.data.scenario);
         this.survival.setCalmMode(this.settings.calmMode);
         this.thinning.setCalmMode(this.settings.calmMode);
         this.combat.setCalmMode(this.settings.calmMode);
@@ -626,6 +663,8 @@ export class Game {
       this.bridge.send({ type: 'inventory', items: this.inventory.list() });
       this.emitNotes();
       this.emitLifeLedger();
+      this.emitWorkOrders();
+      this.emitScenario();
       this.bridge.send({ type: 'ready' });
     } finally {
       this.starting = false;
@@ -875,6 +914,15 @@ export class Game {
         return;
       }
       this.interactionLabel.set(prompt, this.interactions?.active?.position);
+    });
+    // Physical community board: hire workers and watch structures rise nearby.
+    this.interactions.add({
+      id: 'work-board',
+      label: 'Work Order board',
+      position: this.worldManager.campfirePosition.clone().add(new THREE.Vector3(3.2, 0.6, 2.6)),
+      radius: 3.4,
+      priority: 1,
+      onInteract: () => this.emitWorkOrders(),
     });
 
     // Deep channels become swim zones; the same sampler floats the canoe.
@@ -1445,6 +1493,8 @@ export class Game {
   private updateSurvival(dt: number): void {
     const px = this.player?.group.position.x ?? 0;
     const pz = this.player?.group.position.z ?? 0;
+    this.syncHearthInteractable(px, pz);
+    this.syncGatherInteractable(px, pz);
     const nearHearth =
       Math.hypot(px - this.worldManager.campfirePosition.x, pz - this.worldManager.campfirePosition.z) < 9 ||
       this.basinSystem.isNearHearth(px, pz, 9);
@@ -1469,17 +1519,133 @@ export class Game {
         'info',
       );
     }
-    const litHearths = this.basinSystem.hearths.filter((h) => h.lit).length + (nearHearth ? 1 : 0);
+    this.lanternFlickerTimer += dt;
+    if (this.lanternFlickerTimer >= 2.5 && nearHearth) {
+      this.lanternFlickerTimer = 0;
+      this.audioSystem.playLanternFlicker();
+    }
+    const litHearths = this.basinSystem.litHearthCount() + (nearHearth ? 1 : 0);
     this.thinning.update(
       this.world.time,
       this.world.season as import('@/types').Season,
       this.world.weather,
       litHearths,
     );
+    this.survivalEmitTimer += dt;
+    if (this.survivalEmitTimer >= 0.4) {
+      this.survivalEmitTimer = 0;
+      this.bridge.send({
+        type: 'survival',
+        state: this.survival.state(),
+        threatCount: this.combatAI.activeCount,
+        intensity: this.thinning.intensity,
+        calmMode: this.settings.calmMode,
+      });
+    }
+  }
+
+  /** Register a real [F] prompt when the player stands beside a woken hearth. */
+  private syncHearthInteractable(px: number, pz: number): void {
+    if (!this.interactions) return;
+    const nearest = this.basinSystem.nearestHearth(px, pz, 3.6);
+    if (!nearest) {
+      if (this.hearthPromptId) {
+        this.interactions.remove(this.hearthPromptId);
+        this.hearthPromptId = null;
+      }
+      return;
+    }
+    const id = `basin-hearth:${nearest.key}`;
+    if (this.hearthPromptId !== id) {
+      if (this.hearthPromptId) this.interactions.remove(this.hearthPromptId);
+      this.interactions.add({
+        id,
+        label: nearest.lit ? 'Rest & travel at hearth' : 'Wake this hearth',
+        position: new THREE.Vector3(nearest.x, nearest.y + 0.8, nearest.z),
+        radius: 3.6,
+        priority: 2,
+        onInteract: () => this.useHearth(nearest!.key, nearest!.x, nearest!.z),
+      });
+      this.hearthPromptId = id;
+    } else {
+      this.interactions.setPosition(id, new THREE.Vector3(nearest.x, nearest.y + 0.8, nearest.z));
+      this.interactions.setLabel(id, nearest.lit ? 'Rest & travel at hearth' : 'Wake this hearth');
+    }
+  }
+
+  /** Waking a hearth lights it, restores the soft gauges and records a delta. */
+  private useHearth(key: string, x: number, z: number): void {
+    const firstWake = !this.basinSystem.isHearthLit(key);
+    this.basinSystem.setHearthLit(key, true);
+    this.deltaStore.record(this.basinSystem.currentBasin.key, {
+      id: `hearth:${key}`,
+      kind: 'hearth',
+      x,
+      z,
+      data: { lit: true },
+    });
+    this.survival.restAtHearth();
+    this.thinning.relight();
+    this.timeSystem.setTime(MORNING_TIME);
+    this.world.time = MORNING_TIME;
+    this.applyTimeOfDay(MORNING_TIME, true);
+    if (firstWake) this.aspirations.record('hearthsWoken');
+    this.recordLifeVerb('rest', {});
+    this.playRuntime.toast(
+      firstWake ? 'A hearth wakes. Its light joins the valley.' : 'You rest by the hearth until morning.',
+      'success',
+    );
+    this.emitLifeLedger();
+  }
+
+  /** Register a [F] gather prompt when the player stands beside a tree. */
+  private syncGatherInteractable(px: number, pz: number): void {
+    if (!this.interactions) return;
+    // Find the nearest wilderness trunk within reach.
+    let nearest: { x: number; z: number } | null = null;
+    let best = 2.6;
+    for (const t of this.worldManager.wilderness.trunks) {
+      const d = Math.hypot(px - t.x, pz - t.z);
+      if (d < best) {
+        best = d;
+        nearest = { x: t.x, z: t.z };
+      }
+    }
+    if (!nearest) {
+      if (this.gatherPromptId) {
+        this.interactions.remove(this.gatherPromptId);
+        this.gatherPromptId = null;
+      }
+      return;
+    }
+    const id = 'gather-wood';
+    if (this.gatherPromptId !== id) {
+      if (this.gatherPromptId) this.interactions.remove(this.gatherPromptId);
+      this.interactions.add({
+        id,
+        label: 'Gather wood',
+        position: new THREE.Vector3(nearest.x, this.worldManager.heightAt(nearest.x, nearest.z) + 0.8, nearest.z),
+        radius: 2.6,
+        priority: 0,
+        onInteract: () => this.gatherWood(nearest!.x, nearest!.z),
+      });
+      this.gatherPromptId = id;
+    } else {
+      this.interactions.setPosition(id, new THREE.Vector3(nearest.x, this.worldManager.heightAt(nearest.x, nearest.z) + 0.8, nearest.z));
+    }
+  }
+
+  private gatherWood(x: number, z: number): void {
+    this.inventory.add('wood', 1);
+    this.director.recordActivity('harvested');
+    this.worldManager.emitFx('soil', x, this.worldManager.heightAt(x, z) + 0.6, z, 0.8);
+    this.playRuntime.toast('You gather a sturdy log.', 'success');
+    this.bridge.send({ type: 'inventory', items: this.inventory.list() });
   }
 
   /** Bounded mercy-first threats: ≤6 AI, ≤6 pooled visual meshes, no loot or XP. */
   private updateDusk(dt: number): void {
+    this.actionAnimator.update(dt);
     this.combat.update(dt);
     const px = this.player?.group.position.x ?? 0;
     const pz = this.player?.group.position.z ?? 0;
@@ -1494,16 +1660,18 @@ export class Game {
       }
     }
     this.threatSpawnTimer += dt;
-    if (this.threatSpawnTimer >= 12 && this.thinning.threatBudget > this.combatAI.activeCount) {
+    if (this.threatSpawnTimer >= 6 && this.thinning.threatBudget > this.combatAI.activeCount) {
       this.threatSpawnTimer = 0;
       const descriptor = this.thinning.spawnPulse();
       if (descriptor) {
         const angle = this.elapsedTime * 2.399963;
-        const x = px + Math.cos(angle) * 16;
-        const z = pz + Math.sin(angle) * 16;
+        const x = px + Math.cos(angle) * 10;
+        const z = pz + Math.sin(angle) * 10;
         const kind: ThreatKind =
           descriptor.kind === 'shade' ? 'hollow' : this.world.weather === 'heavyRain' ? 'rooter' : 'drifter';
         this.combatAI.spawn(kind, descriptor.id, x, z);
+        this.audioSystem.playThreatGrowl(kind === 'hollow' ? 'hollow' : kind === 'rooter' ? 'rooter' : 'drifter');
+        this.combatFx.spawnTelegraph(x, z, 3.2, 0.9, 0xc83e2b);
         this.playRuntime.toast(
           kind === 'hollow'
             ? 'A dusk-shade gathers — Z calms and relights it.'
@@ -1512,10 +1680,173 @@ export class Game {
         );
       }
     }
-    this.combatAI.update(dt, { playerX: px, playerZ: pz, calmMode: this.settings.calmMode });
-    if (this.combatAI.activeCount > 0 || this.threatVisuals.group.children.length > 0) {
-      this.threatVisuals.sync(list, (x, z) => this.worldManager.heightAt(x, z), this.elapsedTime);
+    this.combatAI.update(dt, {
+      playerX: px,
+      playerZ: pz,
+      calmMode: this.settings.calmMode,
+      invulnerable: this.combat.invulnerable,
+      parrying: this.combat.parryWindow > 0,
+      onPlayerHit: (_threat, damage) => this.onThreatHit(damage),
+    });
+    this.combatFx.update(dt, this.elapsedTime);
+    // sync() animates both threat silhouettes and pooled FX (pulse, parry, dodge).
+    this.threatVisuals.sync(list, (x, z) => this.worldManager.heightAt(x, z), this.elapsedTime);
+  }
+
+  /** Non-punitive hit response: softens Poise and Vitality, never kills. */
+  private onThreatHit(damage: number): void {
+    const amount = Math.max(0, Math.min(12, damage));
+    this.survival.applyPoise(-amount * 2.2);
+    this.stats.health = Math.max(1, this.stats.health - amount);
+    this.worldManager.emitFx('dust', this.playerState.position[0], this.playerState.position[1] + 0.6, this.playerState.position[2], 0.9);
+    this.combatFx.spawnHitSpark(this.playerState.position[0], this.playerState.position[1] + 0.8, this.playerState.position[2], 0xc83e2b);
+    this.screenShake.punch(0.55);
+    this.audioSystem.playHitSound(true);
+    this.hitStopTimer = Math.max(this.hitStopTimer, 0.08);
+    this.bridge.send({ type: 'hit', amount, x: this.playerState.position[0], z: this.playerState.position[2] });
+    if (this.stats.health <= 1) {
+      // A passing neighbour's lamp guides the player home; no death screen.
+      this.stats.sleep();
+      this.survival.restAtHearth();
+      this.playRuntime.toast('A kind lamp sees you safely back to the hearth.', 'info');
+    } else {
+      this.playRuntime.toast('You step back, unharmed but unsettled.', 'warn');
     }
+  }
+
+  private emitScenario(): void {
+    this.bridge.send({ type: 'scenario', snapshot: this.scenarioDirector.snapshot() });
+  }
+
+  /** Drive the guided tutorial and boss-style Thinning Surge, plus their visuals. */
+  private updateScenario(dt: number): void {
+    const px = this.player?.group.position.x ?? 0;
+    const pz = this.player?.group.position.z ?? 0;
+    const tutorialActive = this.scenarioDirector.tutorial.active;
+    const surgeActive = this.scenarioDirector.surge.state === 'active';
+    const surgePossible = this.world.day >= 2 && this.world.time >= 0.68 && this.world.time <= 0.9;
+    // Skip the per-frame scenario work entirely when nothing can change.
+    if (!tutorialActive && !surgeActive && !surgePossible) {
+      this.tutorialMarker.clear();
+      return;
+    }
+    const tutorialCtx: TutorialContext = {
+      playerX: px,
+      playerZ: pz,
+      talkedToday: this.npcTalkDay.size + this.director.state().dayLog.talked,
+      gatheredReed: this.inventory.count('reed') + this.inventory.count('wood') + this.inventory.count('bamboo') + this.director.state().dayLog.harvested + this.director.state().dayLog.fished,
+      cookedMeal: this.director.state().dayLog.cooked,
+      hearthWoken: this.basinSystem.litHearthCount() + 1,
+      rested: this.campfireSat ? 1 : 0,
+    };
+    const nearHearth = Math.hypot(px - this.worldManager.campfirePosition.x, pz - this.worldManager.campfirePosition.z) < 9 || this.basinSystem.isNearHearth(px, pz, 9);
+    const surgeCtxFactory = () => ({
+      timeOfDay: this.world.time,
+      season: this.world.season as Season,
+      day: this.world.day,
+      intensity: this.thinning.intensity,
+      litHearths: this.basinSystem.litHearthCount() + (nearHearth ? 1 : 0),
+      playerX: px,
+      playerZ: pz,
+      threatsSpawned: (threats: Array<{ kind: 'hollow' | 'rooter' | 'drifter'; id: string; x: number; z: number }>) => {
+        for (const t of threats) this.combatAI.spawn(t.kind, t.id, t.x, t.z);
+        this.playRuntime.toast('The Thinning surges — wake the lanterns!', 'warn');
+        this.surgeFx.start(px, pz, (x, z) => this.worldManager.heightAt(x, z));
+      },
+      onVictory: () => {
+        this.surgeFx.stop();
+        this.audioSystem.playVictoryFanfare();
+        this.playRuntime.toast('The valley holds. The night yields.', 'success');
+        this.aspirations.record('lanternsRelit', 3);
+        this.stats.sleep();
+        this.emitLifeLedger();
+      },
+      onDefeat: () => {
+        this.surgeFx.stop();
+        this.audioSystem.playDefeatTone();
+        this.playRuntime.toast('A kind lamp sees you safely back to the hearth.', 'info');
+        this.stats.sleep();
+      },
+      onTick: (_s: number, _p: number) => {},
+    });
+    this.scenarioDirector.update(dt, {
+      tutorialCtx,
+      surgeCtx: surgeCtxFactory,
+      day: this.world.day,
+      timeOfDay: this.world.time,
+      season: this.world.season,
+      intensity: this.thinning.intensity,
+    });
+
+    // First combat encounter: a rooter stirs near the village once the player
+    // has reached the overlook, teaching strikes, parry and Spirit Pulse early.
+    if (this.scenarioDirector.tutorial.currentStep === 'greet-villager' && this.combatAI.activeCount === 0 && this.world.time >= 0.3) {
+      const rx = px + 8;
+      const rz = pz + 4;
+      this.combatAI.spawn('rooter', 'tutorial-rooter', rx, rz);
+      this.playRuntime.toast('A rooter stirs near the paddy. R strike · X parry · Z Spirit Pulse.', 'warn');
+    }
+
+    const snap = this.scenarioDirector.snapshot();
+    if (snap.kind === 'tutorial' && snap.active) {
+      const step = this.scenarioDirector.tutorial.currentStep;
+      if (step === 'walk-overlook') this.tutorialMarker.setTarget(12, this.worldManager.heightAt(12, -14) + 0.5, -14, snap.title);
+      else if (step === 'greet-villager') this.tutorialMarker.setTarget(this.worldManager.campfirePosition.x, this.worldManager.campfirePosition.y + 1, this.worldManager.campfirePosition.z, snap.title);
+      else if (step === 'gather-reed') {
+        const rx = this.worldManager.terrain.riverCenterAt(0);
+        this.tutorialMarker.setTarget(rx, this.worldManager.heightAt(rx, 0) + 0.5, 0, snap.title);
+      } else if (step === 'cook-meal') this.tutorialMarker.setTarget(this.worldManager.campfirePosition.x, this.worldManager.campfirePosition.y + 1, this.worldManager.campfirePosition.z, snap.title);
+      else {
+        const h = this.basinSystem.nearestHearth(px, pz, 200) ?? this.basinSystem.hearths[0];
+        if (h) this.tutorialMarker.setTarget(h.x, h.y + 1, h.z, snap.title);
+        else this.tutorialMarker.clear();
+      }
+    } else {
+      this.tutorialMarker.clear();
+    }
+    if (this.tutorialMarker.group.visible) this.tutorialMarker.update(this.elapsedTime);
+    if (surgeActive || this.surgeFx.group.children.some((c) => c.visible)) {
+      this.surgeFx.update(dt, this.elapsedTime, px, pz, (x, z) => this.worldManager.heightAt(x, z), surgeActive);
+    }
+    this.scenarioEmitTimer += dt;
+    const key = `${snap.kind}|${snap.title}|${snap.progress.toFixed(3)}|${snap.secondsLeft}|${snap.active}`;
+    if (this.scenarioEmitTimer >= 0.5 || key !== this.lastScenarioKey) {
+      this.scenarioEmitTimer = 0;
+      this.lastScenarioKey = key;
+      this.bridge.send({ type: 'scenario', snapshot: snap });
+    }
+  }
+
+  private emitWorkOrders(): void {
+    const snapshot: WorkOrdersSnapshot = {
+      orders: this.workOrders.activeOrders,
+      workers: [...WORKERS],
+      completed: this.workOrders.completedOrders,
+      shells: this.workOrders.shells,
+      available: [...this.workOrders.availableProjects()],
+    };
+    this.bridge.send({ type: 'workOrders', snapshot });
+  }
+
+  /** Advance hired labour, persist completed structures and stage their visuals. */
+  private updateEconomy(dt: number): void {
+    const completed = this.workOrders.update(dt, { shells: this.workOrders.shells });
+    for (const project of completed) {
+      const cell = this.basinSystem.currentBasin.key;
+      this.deltaStore.record(cell, {
+        id: `project:${project.id}`,
+        kind: 'structure',
+        x: project.x,
+        z: project.z,
+        data: { projectId: project.projectId, flags: project.flags },
+      });
+      this.aspirations.record('structuresBuilt');
+      this.worldManager.emitFx('sparkle', project.x, this.worldManager.heightAt(project.x, project.z) + 1.5, project.z, 1.3);
+      this.playRuntime.toast(`${PROJECTS[project.projectId]?.name ?? project.projectId} wakes. The valley remembers.`, 'success');
+      this.emitLifeLedger();
+    }
+    if (completed.length > 0) this.emitWorkOrders();
+    this.constructionVisuals.sync(this.workOrders.activeOrders, (x, z) => this.worldManager.heightAt(x, z), this.elapsedTime);
   }
 
   /** Feed real verbs into the Gentle Melody and self-chosen Aspirations. */
@@ -1823,29 +2154,62 @@ export class Game {
     if (!this.running || this.isMenuMode || e.repeat || this.inputContext.locked || this.playRuntime.focus) return;
     const px = this.player?.group.position.x ?? 0;
     const pz = this.player?.group.position.z ?? 0;
-    let handled = true;
-    if (e.code === 'KeyR') {
-      const outcome = this.combat.light();
-      if (outcome.success) this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 0.8);
-    } else if (e.code === 'KeyQ') {
+    let action: 'light' | 'heavy' | 'dodge' | 'parry' | 'dash' | 'spiritPulse' | null = null;
+    if (e.code === 'KeyR') action = 'light';
+    else if (e.code === 'KeyQ') action = 'dash';
+    else if (e.code === 'KeyC') action = 'dodge';
+    else if (e.code === 'KeyX') action = 'parry';
+    else if (e.code === 'KeyZ') action = 'spiritPulse';
+    if (!action) return;
+    e.preventDefault();
+    const pose = this.actionAnimator.trigger(action);
+    if (!pose) return;
+    this.setAnimState(pose.state, pose.duration);
+    const yaw = this.playerState.rotation;
+    const facingX = Math.sin(yaw);
+    const facingZ = Math.cos(yaw);
+    const groundY = this.worldManager.heightAt(px, pz) + 1;
+    if (action === 'light') {
+      const outcome = this.combat.light(px, pz, this.combatAI.list, facingX, facingZ);
+      if (outcome.success) {
+        this.worldManager.emitFx('sparkle', px + facingX * 1.4, groundY, pz + facingZ * 1.4, 0.8);
+        this.combatFx.spawnHitSpark(px + facingX * 1.4, groundY, pz + facingZ * 1.4);
+        this.audioSystem.playPickup();
+        this.audioSystem.playHitSound(false);
+        if (outcome.hitStop) this.hitStopTimer = Math.max(this.hitStopTimer, outcome.hitStop);
+        if (outcome.mercyOpen) {
+          this.playRuntime.toast('A mercy opening — step back or use Spirit Pulse.', 'info');
+          this.audioSystem.playMercyChime();
+        }
+      }
+    } else if (action === 'dash') {
       this.combat.dash();
-    } else if (e.code === 'KeyC') {
+      this.threatVisuals.dodgeAfterimage(px, pz, groundY);
+    } else if (action === 'dodge') {
       const outcome = this.combat.dodge();
-      if (outcome.success) this.survival.applyPoise(-2);
-    } else if (e.code === 'KeyX') {
+      if (outcome.success) {
+        this.survival.applyPoise(-2);
+        this.threatVisuals.dodgeAfterimage(px, pz, groundY);
+      }
+    } else if (action === 'parry') {
       const outcome = this.combat.parry();
-      if (outcome.success) this.audioSystem.playWaterChime();
-    } else if (e.code === 'KeyZ') {
+      if (outcome.success) {
+        this.audioSystem.playWaterChime();
+        this.threatVisuals.parryFlash(px + facingX, pz + facingZ, groundY);
+      }
+    } else {
       const outcome = this.combat.spiritPulse(px, pz, 6, this.combatAI.list);
       if (outcome.success) {
         this.thinning.relight();
         this.audioSystem.playBell();
-        this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1.2, pz, 1.4);
+        this.audioSystem.playMercyChime();
+        this.combatFx.spawnTelegraph(px, pz, 6, 0.6, 0xd9a441);
+        this.threatVisuals.spiritPulse(px, pz, 6, groundY);
+        this.worldManager.emitFx('sparkle', px, groundY + 0.2, pz, 1.4);
+        const calmed = outcome.affectedIds?.length ?? 0;
+        if (calmed > 0) this.playRuntime.toast('Warm light settles over the fray.', 'success');
       }
-    } else {
-      handled = false;
     }
-    if (handled) e.preventDefault();
   };
 
   private onGiftKey = (e: KeyboardEvent): void => {
@@ -1945,11 +2309,20 @@ export class Game {
     if (this.dragButton === 0) {
       this.interactions?.interact();
     } else if (this.dragButton === 2 && this.running && !this.isMenuMode) {
-      const outcome = this.combat.heavy();
-      if (outcome.success) {
+      const pose = this.actionAnimator.trigger('heavy');
+      if (pose) {
+        this.setAnimState(pose.state, pose.duration);
         const px = this.player?.group.position.x ?? 0;
         const pz = this.player?.group.position.z ?? 0;
-        this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 1.1);
+        const yaw = this.playerState.rotation;
+        const outcome = this.combat.heavy(px, pz, this.combatAI.list, Math.sin(yaw), Math.cos(yaw));
+        if (outcome.success) {
+          this.worldManager.emitFx('sparkle', px, this.worldManager.heightAt(px, pz) + 1, pz, 1.1);
+          this.combatFx.spawnHitSpark(px, this.worldManager.heightAt(px, pz) + 1, pz, 0xffaa44);
+          this.audioSystem.playThud();
+          this.audioSystem.playHitSound(true);
+          if (outcome.hitStop) this.hitStopTimer = Math.max(this.hitStopTimer, outcome.hitStop);
+        }
       }
     }
   };
@@ -1987,6 +2360,10 @@ export class Game {
   private elapsedTime = 0;
   private update(dt: number): void {
     if (!this.running) return;
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      return;
+    }
     this.elapsedTime += dt;
     if (this.expressionLeft > 0) {
       this.expressionLeft -= dt;
@@ -2057,8 +2434,16 @@ export class Game {
     this.weatherSystem.update(dt, camPos);
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
     this.updateRainGround(dt);
+    this.shakeOffset = this.screenShake.update(dt);
+    this.ambientMusicTimer += dt;
+    if (this.ambientMusicTimer >= 5) {
+      this.ambientMusicTimer = 0;
+      this.audioSystem.playAmbientMusic(this.thinning.intensity * 0.3 + 0.25);
+    }
     this.updateSurvival(dt);
     this.updateDusk(dt);
+    this.updateEconomy(dt);
+    this.updateScenario(dt);
     // Campfire crackle fades in as the player comes within earshot.
     if (this.player) {
       const d = this.player.group.position.distanceTo(this.worldManager.campfirePosition);
@@ -2344,8 +2729,15 @@ export class Game {
     }
 
     this.sky.update();
+    const cam = this.camera.camera;
+    const ox = cam.position.x;
+    const oy = cam.position.y;
+    cam.position.x += this.shakeOffset.x;
+    cam.position.y += this.shakeOffset.y;
     if (this.composer) this.composer.render();
-    else this.renderer.instance.render(this.sceneManager.scene, this.camera.camera);
+    else this.renderer.instance.render(this.sceneManager.scene, cam);
+    cam.position.x = ox;
+    cam.position.y = oy;
     this.interactionLabel.render(this.camera.camera);
 
     if (this.snapshotTimer >= 0.25) {
@@ -2458,6 +2850,51 @@ export class Game {
         }
         if (cmd.action === 'life.release' && typeof payload?.id === 'string' && this.aspirations.release(payload.id)) {
           this.emitLifeLedger();
+          break;
+        }
+        if (cmd.action === 'work.open') {
+          this.emitWorkOrders();
+          break;
+        }
+        if (cmd.action === 'work.place') {
+          const p = cmd.payload as { projectId?: string; workerId?: string; compensation?: string } | undefined;
+          const yaw = this.playerState.rotation;
+          const x = this.playerState.position[0] + Math.sin(yaw) * 5;
+          const z = this.playerState.position[2] + Math.cos(yaw) * 5;
+          const order = this.workOrders.place(
+            p?.projectId ?? '',
+            x,
+            z,
+            p?.workerId ?? '',
+            (p?.compensation ?? 'shells') as CompensationInput,
+            { shells: this.workOrders.shells },
+          );
+          if (order) {
+            this.deltaStore.record(this.basinSystem.currentBasin.key, {
+              id: `order:${order.id}`,
+              kind: 'structure',
+              x,
+              z,
+              data: { projectId: order.projectId, workerId: order.workerId },
+            });
+            this.worldManager.emitFx('soil', x, this.worldManager.heightAt(x, z) + 0.2, z, 0.9);
+            this.playRuntime.toast('A worker sets out to wake a new structure.', 'success');
+          } else {
+            this.playRuntime.toast('That order cannot be placed here just now.', 'warn');
+          }
+          this.emitWorkOrders();
+          break;
+        }
+        if (cmd.action === 'scenario.skip') {
+          this.scenarioDirector.skipTutorial();
+          this.tutorialMarker.clear();
+          this.emitScenario();
+          break;
+        }
+        if (cmd.action === 'work.cancel') {
+          const refund = this.workOrders.cancel(String(payload?.id ?? ''), { shells: this.workOrders.shells });
+          this.playRuntime.toast(refund > 0 ? `Order withdrawn — ${Math.round(refund)} shells returned.` : 'Order withdrawn.', 'info');
+          this.emitWorkOrders();
           break;
         }
         if (this.playRuntime.handleAction(cmd.action, cmd.payload)) {
@@ -2642,6 +3079,8 @@ export class Game {
       melody: this.melody.serialize(),
       survival: this.survival.serialize(),
       thinning: this.thinning.serialize(),
+      workOrders: this.workOrders.serialize(),
+      scenario: this.scenarioDirector.serialize(),
     });
     void this.deltaStore.flush().catch(() => {});
   }
@@ -2692,6 +3131,11 @@ export class Game {
     void this.deltaStore.flush().catch(() => {});
     this.basinSystem.dispose();
     this.threatVisuals.dispose();
+    this.constructionVisuals.dispose();
+    this.screenShake.reset();
+    this.combatFx.dispose();
+    this.tutorialMarker.dispose();
+    this.surgeFx.dispose();
     this.combatAI.dispose();
     this.animations.dispose();
     this.inputContext.clear();

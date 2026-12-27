@@ -24,6 +24,12 @@ export const ANIM_STATES = [
   'farm_water',
   'pet',
   'cook',
+  'combat_strike',
+  'combat_heavy',
+  'combat_dodge',
+  'combat_dash',
+  'combat_parry',
+  'combat_pulse',
 ] as const;
 
 export type AnimState = (typeof ANIM_STATES)[number];
@@ -40,6 +46,12 @@ export const ONE_SHOT_STATES: readonly AnimState[] = [
   'farm_water',
   'pet',
   'cook',
+  'combat_strike',
+  'combat_heavy',
+  'combat_dodge',
+  'combat_dash',
+  'combat_parry',
+  'combat_pulse',
 ];
 
 /**
@@ -63,6 +75,12 @@ const CLIP_ALIASES: Record<AnimState, readonly string[]> = {
   farm_water: ['farmwater', 'water', 'watering'],
   pet: ['pet', 'petting', 'stroke'],
   cook: ['cook', 'cooking', 'stir'],
+  combat_strike: ['combatstrike', 'strike', 'lightstrike', 'lightattack', 'attack'],
+  combat_heavy: ['combatheavy', 'heavy', 'heavystrike', 'overhead', 'swing'],
+  combat_dodge: ['combatdodge', 'dodge', 'roll', 'dodgeroll'],
+  combat_dash: ['combatdash', 'dash', 'lunge', 'sprintburst'],
+  combat_parry: ['combatparry', 'parry', 'block', 'brace'],
+  combat_pulse: ['combatpulse', 'pulse', 'spiritpulse', 'spirit'],
 };
 
 /** Fold a clip name ("m2m-mocap-fishing-cast") into comparable tokens. */

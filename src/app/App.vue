@@ -11,6 +11,13 @@ import SettingsModal from '@/components/SettingsModal.vue';
 import InventoryModal from '@/components/InventoryModal.vue';
 import GameplayHUD from '@/components/GameplayHUD.vue';
 import LifeLedgerModal from '@/components/LifeLedgerModal.vue';
+import SurvivalHUD from '@/components/SurvivalHUD.vue';
+import HitFlash from '@/components/HitFlash.vue';
+import WorkOrdersModal from '@/components/WorkOrdersModal.vue';
+import ScenarioObjective from '@/components/ScenarioObjective.vue';
+import type { ScenarioSnapshot } from '@/game/gameplay/ScenarioDirector';
+import type { WorkOrdersSnapshot } from '@/game/core/GameBridge';
+import type { SurvivalState } from '@/game/gameplay/SurvivalSystem';
 import type { BasinSnapshot, LifeLedgerSnapshot } from '@/game/core/GameBridge';
 import DialogueBox from '@/components/DialogueBox.vue';
 import WorldMapModal from '@/components/WorldMapModal.vue';
@@ -49,6 +56,11 @@ const showMap = ref(false);
 const showNotes = ref(false);
 const showLedger = ref(false);
 const lifeLedger = ref<LifeLedgerSnapshot | null>(null);
+const survivalHud = ref<{ state: SurvivalState; threatCount: number; intensity: number; calmMode: boolean } | null>(null);
+const showWorkOrders = ref(false);
+const workOrdersSnap = ref<WorkOrdersSnapshot | null>(null);
+const scenarioSnap = ref<ScenarioSnapshot | null>(null);
+const hitFlashTrigger = ref(0);
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -81,6 +93,23 @@ const offSnapshot = gameBridge.on('snapshot', (e) => {
 });
 const offLedger = gameBridge.on('lifeLedger', (e) => {
   lifeLedger.value = e.ledger;
+});
+const offSurvival = gameBridge.on('survival', (e) => {
+  survivalHud.value = {
+    state: e.state,
+    threatCount: e.threatCount,
+    intensity: e.intensity,
+    calmMode: e.calmMode,
+  };
+});
+const offWorkOrders = gameBridge.on('workOrders', (e) => {
+  workOrdersSnap.value = e.snapshot;
+});
+const offScenario = gameBridge.on('scenario', (e) => {
+  scenarioSnap.value = e.snapshot;
+});
+const offHit = gameBridge.on('hit', () => {
+  hitFlashTrigger.value++;
 });
 const offInventory = gameBridge.on('inventory', (e) => {
   inventoryItems.value = e.items;
@@ -142,7 +171,7 @@ function togglePause() {
 // so closing does not undo a deliberate P pause.
 const gameplayFocus = computed(() => gameplay.state.focus);
 const modalOpen = computed(() =>
-  showSettings.value || showInventory.value || showMap.value || showNotes.value || showLedger.value,
+  showSettings.value || showInventory.value || showMap.value || showNotes.value || showLedger.value || showWorkOrders.value,
 );
 const uiOwnsInput = computed(() => modalOpen.value || !!gameplayFocus.value);
 
@@ -287,6 +316,8 @@ function onKey(e: KeyboardEvent) {
       showNotes.value = false;
     } else if (showLedger.value) {
       showLedger.value = false;
+    } else if (showWorkOrders.value) {
+      showWorkOrders.value = false;
     } else if (showMap.value) {
       showMap.value = false;
     } else if (showInventory.value) {
@@ -314,6 +345,11 @@ function onKey(e: KeyboardEvent) {
   if (e.code === 'KeyL' && (showLedger.value || !uiOwnsInput.value)) {
     e.preventDefault();
     showLedger.value = !showLedger.value;
+    return;
+  }
+  if (e.code === 'KeyB' && (showWorkOrders.value || !uiOwnsInput.value)) {
+    e.preventDefault();
+    showWorkOrders.value = !showWorkOrders.value;
     return;
   }
   if ((e.code === 'KeyI' || e.code === 'Tab') && (showInventory.value || !uiOwnsInput.value)) {
@@ -378,6 +414,10 @@ onBeforeUnmount(() => {
   offInventory();
   offNotes();
   offLedger();
+  offSurvival();
+  offWorkOrders();
+  offScenario();
+  offHit();
   offDialogue();
   offPlayState();
   offBuildProgress();
@@ -437,9 +477,23 @@ onBeforeUnmount(() => {
       @open-inventory="showInventory = true"
       @open-notes="showNotes = true"
       @open-ledger="showLedger = true"
+      @open-work="showWorkOrders = true"
       @toggle-camera="toggleCamera"
     />
 
+    <SurvivalHUD
+      v-if="started && survivalHud"
+      :state="survivalHud.state"
+      :threat-count="survivalHud.threatCount"
+      :intensity="survivalHud.intensity"
+      :calm-mode="survivalHud.calmMode"
+    />
+    <ScenarioObjective
+      v-if="started && scenarioSnap"
+      :snapshot="scenarioSnap"
+      @skip="gameBridge.emit({ type: 'playAction', action: 'scenario.skip' })"
+    />
+    <HitFlash v-if="started" :trigger="hitFlashTrigger" />
     <ToastLine v-if="started" :toast="gameplay.state.toast" />
     <GameplayOverlay v-if="started" />
 
@@ -476,6 +530,16 @@ onBeforeUnmount(() => {
       :open="showLedger"
       :ledger="lifeLedger"
       @close="showLedger = false"
+    />
+
+    <WorkOrdersModal
+      :open="showWorkOrders"
+      :orders="workOrdersSnap?.orders ?? []"
+      :workers="workOrdersSnap?.workers ?? []"
+      :completed="workOrdersSnap?.completed ?? []"
+      :shells="workOrdersSnap?.shells ?? 0"
+      :available="workOrdersSnap?.available ?? []"
+      @close="showWorkOrders = false"
     />
 
     <DialogueBox

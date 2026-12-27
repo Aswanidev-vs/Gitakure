@@ -169,6 +169,22 @@ export class BasinSystem {
     return out;
   }
 
+  /** Nearest hearth within `maxDist` without allocating an array. */
+  nearestHearth(x: number, z: number, maxDist: number): HearthSite | null {
+    let best = maxDist;
+    let nearest: HearthSite | null = null;
+    for (const landmark of this.landmarks.values()) {
+      const h = landmark.hearth;
+      if (!h) continue;
+      const d = Math.hypot(x - h.x, z - h.z);
+      if (d < best) {
+        best = d;
+        nearest = h;
+      }
+    }
+    return nearest;
+  }
+
   litHearthCount(): number {
     let count = 0;
     for (const landmark of this.landmarks.values()) {
