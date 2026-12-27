@@ -1647,13 +1647,13 @@ export class Game {
       }
     }
     this.threatSpawnTimer += dt;
-    if (this.threatSpawnTimer >= 12 && this.thinning.threatBudget > this.combatAI.activeCount) {
+    if (this.threatSpawnTimer >= 6 && this.thinning.threatBudget > this.combatAI.activeCount) {
       this.threatSpawnTimer = 0;
       const descriptor = this.thinning.spawnPulse();
       if (descriptor) {
         const angle = this.elapsedTime * 2.399963;
-        const x = px + Math.cos(angle) * 16;
-        const z = pz + Math.sin(angle) * 16;
+        const x = px + Math.cos(angle) * 10;
+        const z = pz + Math.sin(angle) * 10;
         const kind: ThreatKind =
           descriptor.kind === 'shade' ? 'hollow' : this.world.weather === 'heavyRain' ? 'rooter' : 'drifter';
         this.combatAI.spawn(kind, descriptor.id, x, z);
@@ -1684,9 +1684,10 @@ export class Game {
     this.stats.health = Math.max(1, this.stats.health - amount);
     this.worldManager.emitFx('dust', this.playerState.position[0], this.playerState.position[1] + 0.6, this.playerState.position[2], 0.9);
     this.bridge.send({ type: 'hit', amount, x: this.playerState.position[0], z: this.playerState.position[2] });
-    if (this.stats.health <= 12) {
+    if (this.stats.health <= 1) {
       // A passing neighbour's lamp guides the player home; no death screen.
       this.stats.sleep();
+      this.survival.restAtHearth();
       this.playRuntime.toast('A kind lamp sees you safely back to the hearth.', 'info');
     } else {
       this.playRuntime.toast('You step back, unharmed but unsettled.', 'warn');
@@ -1754,6 +1755,15 @@ export class Game {
       season: this.world.season,
       intensity: this.thinning.intensity,
     });
+
+    // First combat encounter: a rooter stirs near the village once the player
+    // has reached the overlook, teaching strikes, parry and Spirit Pulse early.
+    if (this.scenarioDirector.tutorial.currentStep === 'greet-villager' && this.combatAI.activeCount === 0 && this.world.time >= 0.3) {
+      const rx = px + 8;
+      const rz = pz + 4;
+      this.combatAI.spawn('rooter', 'tutorial-rooter', rx, rz);
+      this.playRuntime.toast('A rooter stirs near the paddy. R strike · X parry · Z Spirit Pulse.', 'warn');
+    }
 
     const snap = this.scenarioDirector.snapshot();
     if (snap.kind === 'tutorial' && snap.active) {
