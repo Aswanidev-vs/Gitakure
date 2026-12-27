@@ -1651,6 +1651,14 @@ export class Game {
   private updateScenario(dt: number): void {
     const px = this.player?.group.position.x ?? 0;
     const pz = this.player?.group.position.z ?? 0;
+    const tutorialActive = this.scenarioDirector.tutorial.active;
+    const surgeActive = this.scenarioDirector.surge.state === 'active';
+    const surgePossible = this.world.day >= 2 && this.world.time >= 0.68 && this.world.time <= 0.9;
+    // Skip the per-frame scenario work entirely when nothing can change.
+    if (!tutorialActive && !surgeActive && !surgePossible) {
+      this.tutorialMarker.clear();
+      return;
+    }
     const tutorialCtx: TutorialContext = {
       playerX: px,
       playerZ: pz,
@@ -1714,8 +1722,10 @@ export class Game {
     } else {
       this.tutorialMarker.clear();
     }
-    this.tutorialMarker.update(this.elapsedTime);
-    this.surgeFx.update(dt, this.elapsedTime, px, pz, (x, z) => this.worldManager.heightAt(x, z), this.scenarioDirector.surge.state === 'active');
+    if (this.tutorialMarker.group.visible) this.tutorialMarker.update(this.elapsedTime);
+    if (surgeActive || this.surgeFx.group.children.some((c) => c.visible)) {
+      this.surgeFx.update(dt, this.elapsedTime, px, pz, (x, z) => this.worldManager.heightAt(x, z), surgeActive);
+    }
     this.scenarioEmitTimer += dt;
     const key = `${snap.kind}|${snap.title}|${snap.progress.toFixed(3)}|${snap.secondsLeft}|${snap.active}`;
     if (this.scenarioEmitTimer >= 0.5 || key !== this.lastScenarioKey) {
