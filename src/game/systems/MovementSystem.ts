@@ -302,6 +302,7 @@ export class MovementSystem implements CollisionResolver {
   private lastSurfaceY = Number.NaN;
   private waterField: WaterField | null = null;
   private swimming = false;
+  private gliding = false;
 
   constructor(
     private terrain: TerrainSystem,
@@ -362,6 +363,9 @@ export class MovementSystem implements CollisionResolver {
   /** True while the actor is swimming rather than walking. */
   get isSwimming(): boolean {
     return this.swimming;
+  }
+  get isGliding(): boolean {
+    return this.gliding;
   }
 
   /** Input is only read while enabled (menus and pauses disable it). */
@@ -588,6 +592,7 @@ export class MovementSystem implements CollisionResolver {
     else maxSpeed *= slopeSpeedFactor(this.terrain.slopeAt(position.x, position.z));
 
     this.targetSpeed = damp(this.targetSpeed, maxSpeed, hasInput ? this.cfg.accel : this.cfg.decel, dt);
+    if (this.gliding) this.targetSpeed *= 1.35;
 
     if (hasInput) {
       const dir = moveInputToDir(ix, iz, cameraYaw);
@@ -611,7 +616,8 @@ export class MovementSystem implements CollisionResolver {
     }
     // Vertical: a ballistic hop layered on top of the surface sample (terrain or
     // bridge deck). Deep water replaces the ground plane with buoyancy.
-    stepJump(this.jump, dt);
+    this.gliding = this.jump.airborne && running && !this.swimming;
+    stepJump(this.jump, dt, this.gliding ? -4 : GRAVITY);
     if (this.swimming && water) {
       if (this.jump.airborne) resetJumpState(this.jump);
       this.lastSurfaceY = water.surfaceY;

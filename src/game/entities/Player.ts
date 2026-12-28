@@ -59,6 +59,7 @@ const STATE_TO_ANIM: Record<AnimState, PlayerAnim> = {
   walk: 'walk',
   run: 'run',
   jump: 'jump',
+  glide: 'jump',
   swim: 'swim',
   sit: 'sit',
   fish_cast: 'fish_cast',
