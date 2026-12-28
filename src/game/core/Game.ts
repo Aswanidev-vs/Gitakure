@@ -1283,6 +1283,8 @@ export class Game {
 
     // F (and legacy E) interacts.
     window.addEventListener('keydown', this.onInteractKey);
+    window.addEventListener('keydown', this.onSurveyKeyDown);
+    window.addEventListener('keyup', this.onSurveyKeyUp);
     window.addEventListener('keydown', this.onGiftKey);
     window.addEventListener('keydown', this.onCombatKey);
     // Audio must start on a user gesture (browser autoplay policy).
@@ -1994,6 +1996,13 @@ export class Game {
     const favor = this.reportAction('repair' as any, {}, false);
     if (favor?.success) this.playRuntime.toast(favor.text, 'success');
   }
+
+  private onSurveyKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'KeyC' && !e.repeat) this.camera.setSurvey(true);
+  };
+  private onSurveyKeyUp = (e: KeyboardEvent): void => {
+    if (e.code === 'KeyC') this.camera.setSurvey(false);
+  };
 
   /** Resting always passes the day; the director only decides whether it
    * advances the current intention. */
@@ -3221,6 +3230,8 @@ export class Game {
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('pagehide', this.onPageSave);
     window.removeEventListener('keydown', this.onInteractKey);
+    window.removeEventListener('keydown', this.onSurveyKeyDown);
+    window.removeEventListener('keyup', this.onSurveyKeyUp);
     window.removeEventListener('keydown', this.onGiftKey);
     window.removeEventListener('keydown', this.onCombatKey);
     window.removeEventListener('pointerdown', this.onFirstGesture);

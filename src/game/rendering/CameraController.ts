@@ -64,6 +64,8 @@ export class CameraController {
   private baseFov: number;
   private currentFov: number;
   private speedFovBoost = 0;
+  private surveyActive = false;
+  private surveyFollowTarget = 0;
   private reducedMotion = false;
 
   private currentPos = new THREE.Vector3(0, 5, 10);
@@ -119,6 +121,10 @@ export class CameraController {
   setFollowDistance(d: number): void {
     this.followDistance = clamp(d, MIN_FOLLOW_DISTANCE, MAX_FOLLOW_DISTANCE);
   }
+  setSurvey(active: boolean): void {
+    this.surveyActive = active;
+    if (!active) this.surveyFollowTarget = 0;
+  }
 
   setFov(fov: number): void {
     this.baseFov = clamp(fov, 45, 50);
@@ -168,7 +174,7 @@ export class CameraController {
 
   /** Third-person camera offset from the focus for the current yaw/zoom. */
   private thirdPersonOffset(out: THREE.Vector3): THREE.Vector3 {
-    const behind = this.followDistance;
+    const behind = this.surveyActive ? (this.surveyFollowTarget || this.followDistance) : this.followDistance;
     const height = thirdPersonLift(behind);
     const dist = Math.hypot(behind, height);
     const pitch = Math.atan2(height, behind) + this.pitchOffset;
@@ -284,8 +290,11 @@ export class CameraController {
     }
 
     if (this.modeBlend > 0) this.modeBlend = Math.max(0, this.modeBlend - dt);
-    const targetFov = clamp(this.baseFov + this.speedFovBoost, 45, 50);
-    if (Math.abs(targetFov - this.currentFov) > 0.02) {
+    const surveyFov = this.surveyActive ? Math.min(72, this.baseFov + 16) : this.baseFov;
+    const targetFov = this.surveyActive ? surveyFov : clamp(this.baseFov + this.speedFovBoost, 45, 50);
+    const targetFollow = this.surveyActive ? Math.min(22, this.followDistance + 9) : this.followDistance;
+    this.surveyFollowTarget = THREE.MathUtils.lerp(this.surveyFollowTarget || this.followDistance, targetFollow, 0.12);
+    if (Math.abs(targetFov - this.currentFov) > 0.02 || this.surveyActive) {
       this.currentFov = damp(this.currentFov, targetFov, 5, dt);
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
