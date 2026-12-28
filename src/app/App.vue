@@ -13,6 +13,7 @@ import GameplayHUD from '@/components/GameplayHUD.vue';
 import LifeLedgerModal from '@/components/LifeLedgerModal.vue';
 import SurvivalHUD from '@/components/SurvivalHUD.vue';
 import HitFlash from '@/components/HitFlash.vue';
+import DamageNumber from '@/components/DamageNumber.vue';
 import WorkOrdersModal from '@/components/WorkOrdersModal.vue';
 import ScenarioObjective from '@/components/ScenarioObjective.vue';
 import type { ScenarioSnapshot } from '@/game/gameplay/ScenarioDirector';
@@ -61,6 +62,9 @@ const showWorkOrders = ref(false);
 const workOrdersSnap = ref<WorkOrdersSnapshot | null>(null);
 const scenarioSnap = ref<ScenarioSnapshot | null>(null);
 const hitFlashTrigger = ref(0);
+const damageNumbers = ref<Array<{ id: number; amount: number; x: number; y: number; critical: boolean }>>([]);
+let damageId = 0;
+function removeDamageNumber(id?: number) { if (id == null) return; damageNumbers.value = damageNumbers.value.filter((x) => x.id !== id); }
 
 const dialogueOpen = ref(false);
 const dialogueSpeaker = ref('');
@@ -108,8 +112,12 @@ const offWorkOrders = gameBridge.on('workOrders', (e) => {
 const offScenario = gameBridge.on('scenario', (e) => {
   scenarioSnap.value = e.snapshot;
 });
-const offHit = gameBridge.on('hit', () => {
+const offHit = gameBridge.on('hit', (e) => {
   hitFlashTrigger.value++;
+  const g = (window as any).__gitakure;
+  const pos = g?.worldToScreen ? g.worldToScreen(e.x, 1, e.z) : { x: window.innerWidth/2, y: window.innerHeight/2 };
+  damageNumbers.value.push({ id: ++damageId, amount: e.amount, x: pos.x, y: pos.y, critical: e.amount >= 8 });
+  window.setTimeout(() => { damageNumbers.value = damageNumbers.value.filter((d) => d.id !== damageId); }, 850);
 });
 const offInventory = gameBridge.on('inventory', (e) => {
   inventoryItems.value = e.items;
@@ -481,8 +489,7 @@ onBeforeUnmount(() => {
       @toggle-camera="toggleCamera"
     />
 
-    <SurvivalHUD
-      v-if="started && survivalHud"
+    <SurvivalHUD v-if="started && survivalHud && !(scenarioSnap?.active)"
       :state="survivalHud.state"
       :threat-count="survivalHud.threatCount"
       :intensity="survivalHud.intensity"
@@ -494,6 +501,7 @@ onBeforeUnmount(() => {
       @skip="gameBridge.emit({ type: 'playAction', action: 'scenario.skip' })"
     />
     <HitFlash v-if="started" :trigger="hitFlashTrigger" />
+    <DamageNumber v-for="d in damageNumbers" :key="d.id" :amount="d.amount" :x="d.x" :y="d.y" :critical="d.critical" @done="removeDamageNumber" />
     <ToastLine v-if="started" :toast="gameplay.state.toast" />
     <GameplayOverlay v-if="started" />
 

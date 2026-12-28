@@ -15,7 +15,7 @@ export class SceneManager {
     // the shared AtmosphereClock every time the time of day changes.
     this.scene.background = new THREE.Color(0xf2c9a0);
     // Gentle atmospheric haze so distant valleys, hills, and mountains sit back
-    this.fog = new THREE.FogExp2(0xf0c49a, 0.0038);
+    this.fog = new THREE.FogExp2(0xf0c49a, 0.0032);
     this.scene.fog = this.fog;
   }
 

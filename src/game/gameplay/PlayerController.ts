@@ -59,6 +59,7 @@ export class PlayerController {
     if (frame.menuMode) return 'sit';
     if (movement.isSitting) return 'sit';
     if (movement.isSwimming) return locomotionFor(speed, false, true);
+    if (movement.isGliding) return 'glide';
     if (movement.isAirborne) return 'jump';
     const state = locomotionFor(speed, speed > 4.2);
     // A held pose (fishing, cooking, petting) keeps the rig until released.

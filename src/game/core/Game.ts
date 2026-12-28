@@ -63,6 +63,7 @@ import { SurgeFx } from '@/game/rendering/SurgeFx';
 import { ScreenShake } from '@/game/rendering/ScreenShake';
 import { CombatFx } from '@/game/rendering/CombatFx';
 import { PROJECTS, WORKERS, WorkOrderSystem, type CompensationInput } from '@/game/gameplay/WorkOrderSystem';
+import { BridgeRepairSystem } from '@/game/gameplay/BridgeRepairSystem';
 import { ConstructionVisuals } from '@/game/rendering/ConstructionVisuals';
 import { ThreatVisuals } from '@/game/rendering/ThreatVisuals';
 import type { GameplayContext, WorldClock } from '@/game/gameplay/types';
@@ -279,6 +280,8 @@ export class Game {
   private lanternFlickerTimer = 0;
   /** Hired labour, staged construction sites and their world persistence. */
   private readonly workOrders = new WorkOrderSystem(80);
+  private readonly bridgeRepair = new BridgeRepairSystem();
+  private pagodaUnlocked = false;
   private readonly constructionVisuals = new ConstructionVisuals();
   private readonly threatVisuals = new ThreatVisuals();
   private threatSpawnTimer = 0;
@@ -446,6 +449,7 @@ export class Game {
       loopRunning: () => this.loop.isRunning,
       scene: this.sceneManager.scene,
       countMeshes: () => { let m=0,i=0,t=0; this.sceneManager.scene.traverse((o:any)=>{ if(o instanceof THREE.Mesh){ m++; if(o instanceof THREE.InstancedMesh) i++; const g=o.geometry; const idx=g.index; t += idx ? idx.count/3 : (g.attributes.position?.count??0)/3; } }); return { meshes:m, instanced:i, tris:Math.round(t) }; },
+      worldToScreen: (x:number,y:number,z:number) => { const v=new THREE.Vector3(x,y,z).project(this.camera.camera); const r=this.renderer.domElement.getBoundingClientRect(); return { x:(v.x*0.5+0.5)*r.width, y:(1-(v.y*0.5+0.5))*r.height }; },
       boating: () => this.boating,
       playState: () => this.playRuntime.state(),
       teleport: (x: number, z: number) => this.handleCommand({ type: 'teleport', x, y: 0, z }),
@@ -641,6 +645,8 @@ export class Game {
         if (life?.data?.thinning) this.thinning.load(life.data.thinning);
         if (life?.data?.workOrders) this.workOrders.load(life.data.workOrders);
         if (life?.data?.scenario) this.scenarioDirector.load(life.data.scenario);
+        this.bridgeRepair.loadFromFlag(this.deltaStore.hasFlag(HOME_CELL, 'creek-bridge-repaired'));
+        if (this.bridgeRepair.isRepaired()) this.applyBridgeRepairVisuals();
         this.survival.setCalmMode(this.settings.calmMode);
         this.thinning.setCalmMode(this.settings.calmMode);
         this.combat.setCalmMode(this.settings.calmMode);
@@ -1028,6 +1034,19 @@ export class Game {
         const favor = this.reportAction('lantern', {}, false);
         if (favor.success) this.playRuntime.toast(favor.text, 'success');
       });
+    // Community project: rebuild the creek bridge. A broken span becomes a
+    // shortcut and a new path to the pagoda once the village's wood and stone
+    // are gathered.
+    this.note('creek-bridge', 'The creek bridge', 'A broken span over the creek. The village has wood and stone enough to mend it.');
+    this.interactions.add({
+      id: 'creek-bridge',
+      label: 'Repair the creek bridge',
+      position: new THREE.Vector3(18, this.worldManager.heightAt(18, -2) + 0.5, -2),
+      radius: 3.0,
+      priority: 2,
+      onInteract: () => this.repairCreekBridge(),
+    });
+
     const southBridgeX = this.worldManager.terrain.riverCenterAt(28);
     addLandmark('south-bridge', 'Float a river Deepam', southBridgeX, 28, 2.8,
       'A glowing paper lantern drifts softly toward the southern bend.',
@@ -1264,6 +1283,8 @@ export class Game {
 
     // F (and legacy E) interacts.
     window.addEventListener('keydown', this.onInteractKey);
+    window.addEventListener('keydown', this.onSurveyKeyDown);
+    window.addEventListener('keyup', this.onSurveyKeyUp);
     window.addEventListener('keydown', this.onGiftKey);
     window.addEventListener('keydown', this.onCombatKey);
     // Audio must start on a user gesture (browser autoplay policy).
@@ -1887,6 +1908,101 @@ export class Game {
     this.stats.regenMultiplier = b === 'calm-waters' ? 1.2 : 1;
     this.stats.restoreMultiplier = b === 'sunlit-earth' ? 1.25 : 1;
   }
+
+  private applyBridgeRepairVisuals(): void {
+    // Make the rebuilt span visible: a warm plank walkway + a stone lantern
+    // at the north end. Idempotent.
+    this.pagodaUnlocked = true;
+    const scene = this.sceneManager.scene;
+    if (scene.getObjectByName('creek-bridge-repaired')) return;
+    const walkway = new THREE.Group();
+    walkway.name = 'creek-bridge-repaired';
+    const plankGeo = new THREE.BoxGeometry(0.9, 0.08, 0.35);
+    const plankMat = new THREE.MeshStandardMaterial({ color: 0x8a6a42, roughness: 0.85 });
+    for (let i = 0; i < 6; i++) {
+      const p = new THREE.Mesh(plankGeo, plankMat);
+      p.position.set(18 - 2.6 + i * 1.05, this.worldManager.heightAt(18, -2) + 0.46, -2 + (i % 2 === 0 ? 0.15 : -0.15));
+      p.rotation.y = (i % 2 === 0 ? 0.05 : -0.05);
+      walkway.add(p);
+    }
+    const lantern = createStoneLantern({ withLight: true });
+    lantern.name = 'creek-bridge-lantern';
+    lantern.position.set(18, this.worldManager.heightAt(18, -4) + 0.1, -4);
+    lantern.scale.setScalar(0.7);
+    walkway.add(lantern);
+    scene.add(walkway);
+    this.interactions?.setEnabled('creek-bridge', false);
+    // Reveal a new interactable on the north bank.
+    if (!this.pagodaUnlocked) {
+      this.interactions?.add({
+        id: 'pagoda-overlook',
+        label: 'Look out from the pagoda overlook',
+        position: new THREE.Vector3(0, this.worldManager.heightAt(0, -72) + 1.2, -72),
+        radius: 3.0,
+        onInteract: () => {
+          this.stats.restore(10);
+          this.audioSystem.playWaterChime();
+          this.bridge.send({ type: 'dialogue', speaker: 'You', text: 'The valley opens below. The river remembers every lantern you set upon it.' });
+        },
+      });
+      this.pagodaUnlocked = true;
+    }
+    // Hiroshi can now cross to the north bank each afternoon.
+    const hiroshi = this.npcs.find((n) => n.name === 'Hiroshi');
+    if (hiroshi) {
+      hiroshi.relocate(
+        new THREE.Vector3(2, this.worldManager.heightAt(2, -22), -22),
+        [
+          { start: 0, x: 6, z: 3 },
+          { start: 0.3, x: 2, z: -22 },
+          { start: 0.7, x: 6, z: 3 },
+        ],
+      );
+    }
+  }
+
+  private repairCreekBridge(): void {
+    if (this.bridgeRepair.isRepaired()) {
+      this.playRuntime.toast('The creek bridge is whole — the pagoda path is open.', 'info');
+      return;
+    }
+    const wood = this.inventory.count('wood');
+    const stone = this.inventory.count('stone');
+    const result = this.bridgeRepair.repair(wood, stone);
+    if (!result.success) {
+      this.bridge.send({ type: 'dialogue', speaker: 'You', text: result.message });
+      return;
+    }
+    if (result.consumed) {
+      this.inventory.remove('wood', result.consumed.wood);
+      this.inventory.remove('stone', result.consumed.stone);
+      this.bridge.send({ type: 'inventory', items: this.inventory.list() });
+    }
+    this.deltaStore.setFlag(HOME_CELL, 'creek-bridge-repaired', true);
+    this.deltaStore.record(HOME_CELL, {
+      id: 'creek-bridge-repaired',
+      kind: 'bridge',
+      x: 18,
+      z: -2,
+      data: { unlocked: result.unlocked },
+    });
+    void this.deltaStore.flush().catch(() => {});
+    this.applyBridgeRepairVisuals();
+    this.worldManager.emitFx('soil', 18, this.worldManager.heightAt(18, -2) + 0.6, -2, 1.2);
+    this.audioSystem.playThud();
+    this.audioSystem.playBell();
+    this.playRuntime.toast('The creek bridge is whole again.', 'success');
+    this.bridge.send({ type: 'dialogue', speaker: 'Hiroshi', text: 'You mended the old span. I can finally walk to the pagoda at dusk.' });
+    const favor = this.reportAction('repair' as any, {}, false);
+    if (favor?.success) this.playRuntime.toast(favor.text, 'success');
+  }
+
+  private onSurveyKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'KeyC' && !e.repeat) this.camera.setSurvey(true);
+  };
+  private onSurveyKeyUp = (e: KeyboardEvent): void => {
+    if (e.code === 'KeyC') this.camera.setSurvey(false);
+  };
 
   /** Resting always passes the day; the director only decides whether it
    * advances the current intention. */
@@ -3114,6 +3230,8 @@ export class Game {
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('pagehide', this.onPageSave);
     window.removeEventListener('keydown', this.onInteractKey);
+    window.removeEventListener('keydown', this.onSurveyKeyDown);
+    window.removeEventListener('keyup', this.onSurveyKeyUp);
     window.removeEventListener('keydown', this.onGiftKey);
     window.removeEventListener('keydown', this.onCombatKey);
     window.removeEventListener('pointerdown', this.onFirstGesture);
