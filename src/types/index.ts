@@ -101,7 +101,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   audio: { master: 0.8, ambience: 0.7, sfx: 0.8, music: false },
   // Over-the-shoulder follow: far enough that the traveller sits low in frame
   // (~22–25% of screen height) with the lane, village and horizon ahead.
-  camera: { mode: 'thirdPerson', followDistance: 6.8, fov: 50 },
+  camera: { mode: 'thirdPerson', followDistance: 9.5, fov: 55 },
   characterModel: 'female',
   reducedMotion: false,
   showTime: true,

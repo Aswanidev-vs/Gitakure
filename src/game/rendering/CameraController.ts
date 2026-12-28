@@ -36,7 +36,7 @@ const PITCH_MIN = -1.35;
 const PITCH_MAX = 1.35;
 // Follow-distance clamp shared by settings and wheel zoom.
 const MIN_FOLLOW_DISTANCE = 3.0;
-const MAX_FOLLOW_DISTANCE = 12.0;
+const MAX_FOLLOW_DISTANCE = 24.0;
 
 /**
  * Resting downward pitch of the third-person view (11°): low enough that the
@@ -44,7 +44,7 @@ const MAX_FOLLOW_DISTANCE = 12.0;
  * keep the path underfoot readable. The camera rides `focus + lift` above the
  * player, where lift = distance * tan(pitch).
  */
-const THIRD_PERSON_PITCH = (11 * Math.PI) / 180;
+const THIRD_PERSON_PITCH = (14 * Math.PI) / 180;
 const THIRD_PERSON_PITCH_TAN = Math.tan(THIRD_PERSON_PITCH);
 
 /** Camera lift above the focus point for a given follow distance. */
