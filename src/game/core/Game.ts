@@ -1999,8 +1999,6 @@ export class Game {
     this.audioSystem.playBell();
     this.playRuntime.toast('The creek bridge is whole again.', 'success');
     this.bridge.send({ type: 'dialogue', speaker: 'Hiroshi', text: 'You mended the old span. I can finally walk to the pagoda at dusk.' });
-    const favor = this.reportAction('repair' as any, {}, false);
-    if (favor?.success) this.playRuntime.toast(favor.text, 'success');
   }
 
   private onSurveyKeyDown = (e: KeyboardEvent): void => {
