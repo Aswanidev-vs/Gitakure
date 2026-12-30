@@ -168,6 +168,8 @@ export interface JumpState {
   landTimer: number;
   /** True for exactly the one step in which a touchdown settled. */
   justLanded: boolean;
+  /** Seconds spent airborne this jump (for glide activation delay). */
+  airtime: number;
 }
 
 export function createJumpState(): JumpState {
@@ -179,6 +181,7 @@ export function createJumpState(): JumpState {
     buffer: 0,
     landTimer: 0,
     justLanded: false,
+    airtime: 0,
   };
 }
 
@@ -191,6 +194,7 @@ export function resetJumpState(state: JumpState): void {
   state.buffer = 0;
   state.landTimer = 0;
   state.justLanded = false;
+  state.airtime = 0;
 }
 
 /** Launch, unless already in the air with no coyote grace left. */
@@ -234,8 +238,11 @@ export function stepJump(state: JumpState, dt: number, gravity = GRAVITY): void 
 
   if (!state.airborne) {
     state.coyote = COYOTE_TIME;
+    state.airtime = 0;
     return;
   }
+
+  state.airtime += dt;
 
   state.coyote = state.coyote > dt ? state.coyote - dt : 0;
 
@@ -246,6 +253,7 @@ export function stepJump(state: JumpState, dt: number, gravity = GRAVITY): void 
     state.velocity = 0;
     state.airborne = false;
     state.coyote = COYOTE_TIME;
+    state.airtime = 0;
     if (state.buffer > 0) {
       // A press held from just before touchdown: bounce straight back up.
       startJump(state);
@@ -587,6 +595,11 @@ export class MovementSystem implements CollisionResolver {
     // player keeps steering, the world just refuses to be crossed quickly.
     const water = this.waterField?.sample(position.x, position.z) ?? null;
     this.swimming = water?.deep ?? false;
+    // Glide only activates after a short airtime and while falling, so a
+    // normal jump is not immediately hijacked into a floaty glide.
+    const canGlide = this.jump.airborne && running && !this.swimming &&
+      this.jump.airtime > 0.15 && this.jump.velocity < 0;
+    this.gliding = canGlide;
     let maxSpeed = (hasInput ? (running ? this.cfg.runSpeed : this.cfg.walkSpeed) : 0) * this.speedMultiplier;
     if (this.gliding) maxSpeed *= 1.35;
     if (this.swimming) maxSpeed *= 0.55;
@@ -616,7 +629,6 @@ export class MovementSystem implements CollisionResolver {
     }
     // Vertical: a ballistic hop layered on top of the surface sample (terrain or
     // bridge deck). Deep water replaces the ground plane with buoyancy.
-    this.gliding = this.jump.airborne && running && !this.swimming;
     stepJump(this.jump, dt, this.gliding ? -4 : GRAVITY);
     if (this.swimming && water) {
       if (this.jump.airborne) resetJumpState(this.jump);
