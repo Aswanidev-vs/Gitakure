@@ -335,6 +335,9 @@ export class Game {
 
     this.loop = new GameLoop();
     this.renderer = new Renderer(container, resolveGraphics(this.settings.graphics.quality));
+    this.renderer.onContextLost = () => { this.playRuntime.toast('Graphics context lost — restoring...', 'warn'); };
+    this.renderer.onContextRestored = () => { this.renderer.instance.shadowMap.needsUpdate = true; this.playRuntime.toast('Graphics restored.', 'success'); };
+
     this.sceneManager = new SceneManager();
     this.camera = new CameraController(
       container.clientWidth / Math.max(1, container.clientHeight),
