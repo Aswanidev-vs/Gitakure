@@ -199,6 +199,10 @@ watch(modalOpen, (open) => {
   }
 });
 
+function onTouchCombat(code: string): void {
+  window.dispatchEvent(new KeyboardEvent("keydown", { code, bubbles: true }));
+}
+
 function onTouchMove(move: StickMove) {
   gameBridge.emit({ type: 'moveInput', x: move.x, z: move.z, run: move.run });
 }
@@ -512,6 +516,7 @@ onBeforeUnmount(() => {
       @jump="gameBridge.emit({ type: 'jump' })"
       @interact="gameBridge.emit({ type: 'interact' })"
       @map="showMap = true"
+      @combat="onTouchCombat"
     />
 
     <InventoryModal
