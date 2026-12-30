@@ -592,6 +592,9 @@ function renderReport(report) {
     lines.push(`${pad('  geometries', 30)}${pad(int(info.geometries), 16)}`);
     lines.push(`${pad('  textures', 30)}${pad(int(info.textures), 16)}`);
     lines.push(`${pad('  programs', 30)}${pad(int(info.programs), 16)}`);
+    if (typeof info.geometries === 'number' && info.geometries > 1000) {
+      lines.push('  LEAK WARNING: geometries > 1000 — possible disposal leak');
+    }
   } else {
     lines.push(`three.js renderer.info: not available (${info.reason})`);
   }
