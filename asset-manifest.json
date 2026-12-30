@@ -147,6 +147,18 @@
         "idle"
       ],
       "category": "character"
+    },
+    "brass_pot_01": {
+      "path": "assets/models/props/brass_pot_01.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "prop"
+    },
+    "antique_ceramic_vase_01": {
+      "path": "assets/models/props/antique_ceramic_vase_01.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "prop"
     }
   }
 }
