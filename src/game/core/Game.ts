@@ -61,6 +61,7 @@ import type { Season } from '@/types';
 import { TutorialMarker } from '@/game/rendering/TutorialMarker';
 import { SurgeFx } from '@/game/rendering/SurgeFx';
 import { FireflyParticles } from '@/game/rendering/FireflyParticles';
+import { CampfireFire } from '@/game/rendering/CampfireFire';
 import { ScreenShake } from '@/game/rendering/ScreenShake';
 import { CombatFx } from '@/game/rendering/CombatFx';
 import { PROJECTS, WORKERS, WorkOrderSystem, type CompensationInput } from '@/game/gameplay/WorkOrderSystem';
@@ -275,6 +276,7 @@ export class Game {
   private readonly tutorialMarker = new TutorialMarker();
   private readonly surgeFx = new SurgeFx();
   private readonly fireflies = new FireflyParticles();
+  private readonly campfireFire = new CampfireFire();
   private readonly screenShake = new ScreenShake();
   private readonly combatFx = new CombatFx();
   private shakeOffset = { x: 0, y: 0 };
@@ -383,6 +385,8 @@ export class Game {
     this.sceneManager.scene.add(this.tutorialMarker.group);
     this.sceneManager.scene.add(this.surgeFx.group);
     this.sceneManager.scene.add(this.fireflies.group);
+    this.campfireFire.setPosition(this.worldManager.campfirePosition.x, this.worldManager.campfirePosition.y, this.worldManager.campfirePosition.z);
+    this.sceneManager.scene.add(this.campfireFire.group);
     this.sceneManager.scene.add(this.combatFx.group);
     this.combatAI.bindCombat(this.combat);
     this.waterField = new WaterField(this.worldManager.terrain);
@@ -2564,6 +2568,7 @@ export class Game {
     const px = this.player?.group.position.x ?? 0;
     const pz = this.player?.group.position.z ?? 0;
     this.fireflies.update(dt, px, pz);
+    this.campfireFire.update(dt);
     this.fireflies.group.visible = this.world.time >= 0.65 || this.world.time < 0.25;
     this.ambientMusicTimer += dt;
     if (this.ambientMusicTimer >= 5) {
@@ -3267,6 +3272,7 @@ export class Game {
     this.screenShake.reset();
     this.combatFx.dispose();
     this.fireflies.dispose();
+    this.campfireFire.dispose();
     this.tutorialMarker.dispose();
     this.surgeFx.dispose();
     this.combatAI.dispose();
