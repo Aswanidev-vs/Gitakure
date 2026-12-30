@@ -2487,7 +2487,7 @@ export class Game {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
       return;
     }
-    this.elapsedTime += dt;
+    if (!document.hidden) this.elapsedTime += dt;
     if (this.expressionLeft > 0) {
       this.expressionLeft -= dt;
       if (this.expressionLeft <= 0) this.player?.setExpression('neutral');
