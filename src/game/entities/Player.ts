@@ -7,6 +7,7 @@ import {
   type CharacterRig,
 } from './CharacterFactory';
 import { createContactShadow } from './contactShadow';
+import { GltfCharacterLoader } from './GltfCharacterLoader';
 import { clamp, damp } from '@/utils/math';
 import type { AnimState } from '@/game/animations/AnimationStateMachine';
 
@@ -84,6 +85,8 @@ const STATE_TO_ANIM: Record<AnimState, PlayerAnim> = {
 export class Player {
   readonly group: THREE.Group;
   private currentRig: CharacterRig;
+  private gltfMixer: THREE.AnimationMixer | null = null;
+  private gltfIdleAction: THREE.AnimationAction | null = null;
   private gender: CharacterGender;
   private anim: PlayerAnim = 'idle';
   private walkPhase = 0;
@@ -109,7 +112,7 @@ export class Player {
   /** True while a timed pose owns the rig and must hand back to locomotion. */
   private poseHold = false;
 
-  constructor(gender: CharacterGender = 'female') {
+  constructor(gender: CharacterGender = 'female', useGltf = false) {
     this.gender = gender;
     this.group = new THREE.Group();
     this.group.name = 'player';
@@ -121,6 +124,24 @@ export class Player {
     this.currentRig = gender === 'female' ? buildFemaleCharacter() : buildMaleCharacter();
     this.captureBaselines();
     this.group.add(this.currentRig.root);
+
+    // Optionally load a real Mixamo GLTF character alongside the procedural rig.
+    // The procedural rig is hidden; the GLTF character uses its embedded animation.
+    if (useGltf) {
+      const url = gender === 'female'
+        ? '/assets/models/characters/arissa.glb'
+        : '/assets/models/characters/aj.glb';
+      const loader = new GltfCharacterLoader();
+      loader.load(url).then(({ scene, animations, mixer }) => {
+        this.currentRig.root.visible = false;
+        this.gltfMixer = mixer;
+        this.group.add(scene);
+        if (animations.length > 0 && mixer) {
+          this.gltfIdleAction = mixer.clipAction(animations[0]);
+          this.gltfIdleAction.play();
+        }
+      }).catch(() => { /* keep procedural rig on failure */ });
+    }
   }
 
   /** Replace the active rig (and re-read its animation baselines). */
@@ -244,6 +265,7 @@ export class Player {
    * it is leaving against the pose it is entering instead of snapping.
    */
   update(dt: number, speed: number): void {
+    this.gltfMixer?.update(dt);
     const r = this.currentRig;
 
     const anim = this.resolveAnim(speed);

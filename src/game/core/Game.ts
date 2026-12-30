@@ -853,7 +853,7 @@ export class Game {
     this.lightPool.refresh();
 
     // Player entity (stylized low-poly humanoid).
-    this.player = new Player();
+    this.player = new Player(undefined, true);
     scene.add(this.player.group);
 
     // New journeys begin in the golden hour on the lane by the overlook.
