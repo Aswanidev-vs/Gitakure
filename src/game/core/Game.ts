@@ -1625,7 +1625,13 @@ export class Game {
     // Find the nearest wilderness trunk within reach.
     let nearest: { x: number; z: number } | null = null;
     let best = 2.6;
-    for (const t of this.worldManager.wilderness.trunks) {
+    const allTrunks = [
+      ...this.worldManager.wilderness.trunks,
+      ...this.worldManager.village.trunks,
+      ...this.worldManager.props.trunks,
+      ...this.worldManager.vegetation.trunks,
+    ];
+    for (const t of allTrunks) {
       const d = Math.hypot(px - t.x, pz - t.z);
       if (d < best) {
         best = d;
