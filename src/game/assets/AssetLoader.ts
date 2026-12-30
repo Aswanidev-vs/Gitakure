@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
@@ -94,11 +95,20 @@ export class AssetLoader {
   private manifestPromise: Promise<AssetManifest> | null = null;
   private readonly assets = new Map<string, Promise<LoadedAsset>>();
   private readonly loader = new GLTFLoader();
+  private readonly ktx2 = new KTX2Loader();
 
   constructor() {
     // The shipped pack uses EXT_meshopt_compression; without the decoder every
     // GLB load rejects and the whole world falls back to placeholders.
     this.loader.setMeshoptDecoder(MeshoptDecoder);
+    // KTX2/Basis Universal textures stay compressed on the GPU (quarter-eighth
+    // memory). The transcoder is served from the three.js examples folder.
+    try {
+      this.ktx2.setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/basis/');
+      this.loader.setKTX2Loader(this.ktx2);
+    } catch {
+      // KTX2 support is optional; GLBs without KTX2 textures still load.
+    }
   }
 
   /** Read the manifest once. A missing file resolves to an empty manifest. */
