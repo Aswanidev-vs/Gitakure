@@ -13,6 +13,9 @@ export class Renderer {
   private baseRatio = 1;
   /** Adaptive resolution multiplier in (0, 1]; 1 means native preset ratio. */
   private renderScale = 1;
+  private contextLost = false;
+  public onContextLost: (() => void) | null = null;
+  public onContextRestored: (() => void) | null = null;
 
   constructor(container: HTMLElement, settings: GraphicsSettings) {
     this.container = container;
@@ -52,11 +55,30 @@ export class Renderer {
     // and collapses to 0x0 inside a sized container.
     this.instance.setSize(clientWidth, clientHeight);
     this.applyPixelCap();
+    // WebGL context loss recovery: a GPU reset or memory pressure can
+    // drop the context mid-session. Without handling the canvas renders black.
+    this.instance.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.onContextLost?.();
+    });
+    this.instance.domElement.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      // Re-apply renderer state that was lost with the context.
+      this.instance.shadowMap.enabled = this.settings.shadows;
+      this.instance.shadowMap.type = THREE.PCFShadowMap;
+      this.instance.outputColorSpace = THREE.SRGBColorSpace;
+      this.instance.toneMapping = THREE.NeutralToneMapping;
+      this.onContextRestored?.();
+    });
     container.appendChild(this.instance.domElement);
   }
 
   get domElement(): HTMLCanvasElement {
     return this.instance.domElement;
+  }
+  get isContextLost(): boolean {
+    return this.contextLost;
   }
 
   get renderer(): THREE.WebGLRenderer {

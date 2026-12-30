@@ -588,11 +588,11 @@ export class MovementSystem implements CollisionResolver {
     const water = this.waterField?.sample(position.x, position.z) ?? null;
     this.swimming = water?.deep ?? false;
     let maxSpeed = (hasInput ? (running ? this.cfg.runSpeed : this.cfg.walkSpeed) : 0) * this.speedMultiplier;
+    if (this.gliding) maxSpeed *= 1.35;
     if (this.swimming) maxSpeed *= 0.55;
     else maxSpeed *= slopeSpeedFactor(this.terrain.slopeAt(position.x, position.z));
 
     this.targetSpeed = damp(this.targetSpeed, maxSpeed, hasInput ? this.cfg.accel : this.cfg.decel, dt);
-    if (this.gliding) this.targetSpeed *= 1.35;
 
     if (hasInput) {
       const dir = moveInputToDir(ix, iz, cameraYaw);

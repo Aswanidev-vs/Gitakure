@@ -9,6 +9,7 @@ const emit = defineEmits<{
   jump: [];
   interact: [];
   map: [];
+  combat: [code: string];
 }>();
 
 const REST: StickVector = { x: 0, y: 0, magnitude: 0, offsetX: 0, offsetY: 0 };
@@ -99,6 +100,15 @@ function toggleRun(): void {
         @pointerdown.prevent="toggleRun"
       >
         Run
+      </button>
+      <button class="touch-btn" type="button" @pointerdown.prevent="emit('combat', 'KeyR')">
+        Strike
+      </button>
+      <button class="touch-btn" type="button" @pointerdown.prevent="emit('combat', 'KeyX')">
+        Parry
+      </button>
+      <button class="touch-btn" type="button" @pointerdown.prevent="emit('combat', 'KeyZ')">
+        Pulse
       </button>
       <button class="touch-btn" type="button" @pointerdown.prevent="emit('map')">
         Map

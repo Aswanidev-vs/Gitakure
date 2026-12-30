@@ -60,6 +60,7 @@ import type { TutorialContext } from '@/game/gameplay/TutorialQuestline';
 import type { Season } from '@/types';
 import { TutorialMarker } from '@/game/rendering/TutorialMarker';
 import { SurgeFx } from '@/game/rendering/SurgeFx';
+import { FireflyParticles } from '@/game/rendering/FireflyParticles';
 import { ScreenShake } from '@/game/rendering/ScreenShake';
 import { CombatFx } from '@/game/rendering/CombatFx';
 import { PROJECTS, WORKERS, WorkOrderSystem, type CompensationInput } from '@/game/gameplay/WorkOrderSystem';
@@ -273,6 +274,7 @@ export class Game {
   private readonly scenarioDirector = new ScenarioDirector();
   private readonly tutorialMarker = new TutorialMarker();
   private readonly surgeFx = new SurgeFx();
+  private readonly fireflies = new FireflyParticles();
   private readonly screenShake = new ScreenShake();
   private readonly combatFx = new CombatFx();
   private shakeOffset = { x: 0, y: 0 };
@@ -335,6 +337,9 @@ export class Game {
 
     this.loop = new GameLoop();
     this.renderer = new Renderer(container, resolveGraphics(this.settings.graphics.quality));
+    this.renderer.onContextLost = () => { this.playRuntime.toast('Graphics context lost — restoring...', 'warn'); };
+    this.renderer.onContextRestored = () => { this.renderer.instance.shadowMap.needsUpdate = true; this.playRuntime.toast('Graphics restored.', 'success'); };
+
     this.sceneManager = new SceneManager();
     this.camera = new CameraController(
       container.clientWidth / Math.max(1, container.clientHeight),
@@ -377,6 +382,7 @@ export class Game {
     this.sceneManager.scene.add(this.constructionVisuals.group);
     this.sceneManager.scene.add(this.tutorialMarker.group);
     this.sceneManager.scene.add(this.surgeFx.group);
+    this.sceneManager.scene.add(this.fireflies.group);
     this.sceneManager.scene.add(this.combatFx.group);
     this.combatAI.bindCombat(this.combat);
     this.waterField = new WaterField(this.worldManager.terrain);
@@ -1625,7 +1631,13 @@ export class Game {
     // Find the nearest wilderness trunk within reach.
     let nearest: { x: number; z: number } | null = null;
     let best = 2.6;
-    for (const t of this.worldManager.wilderness.trunks) {
+    const allTrunks = [
+      ...this.worldManager.wilderness.trunks,
+      ...this.worldManager.village.trunks,
+      ...this.worldManager.props.trunks,
+      ...this.worldManager.vegetation.trunks,
+    ];
+    for (const t of allTrunks) {
       const d = Math.hypot(px - t.x, pz - t.z);
       if (d < best) {
         best = d;
@@ -1993,8 +2005,6 @@ export class Game {
     this.audioSystem.playBell();
     this.playRuntime.toast('The creek bridge is whole again.', 'success');
     this.bridge.send({ type: 'dialogue', speaker: 'Hiroshi', text: 'You mended the old span. I can finally walk to the pagoda at dusk.' });
-    const favor = this.reportAction('repair' as any, {}, false);
-    if (favor?.success) this.playRuntime.toast(favor.text, 'success');
   }
 
   private onSurveyKeyDown = (e: KeyboardEvent): void => {
@@ -2480,7 +2490,7 @@ export class Game {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
       return;
     }
-    this.elapsedTime += dt;
+    if (!document.hidden) this.elapsedTime += dt;
     if (this.expressionLeft > 0) {
       this.expressionLeft -= dt;
       if (this.expressionLeft <= 0) this.player?.setExpression('neutral');
@@ -2551,6 +2561,10 @@ export class Game {
     this.sceneManager.setFogDensity(this.weatherSystem.fogDensity());
     this.updateRainGround(dt);
     this.shakeOffset = this.screenShake.update(dt);
+    const px = this.player?.group.position.x ?? 0;
+    const pz = this.player?.group.position.z ?? 0;
+    this.fireflies.update(dt, px, pz);
+    this.fireflies.group.visible = this.world.time >= 0.65 || this.world.time < 0.25;
     this.ambientMusicTimer += dt;
     if (this.ambientMusicTimer >= 5) {
       this.ambientMusicTimer = 0;
@@ -3252,6 +3266,7 @@ export class Game {
     this.constructionVisuals.dispose();
     this.screenShake.reset();
     this.combatFx.dispose();
+    this.fireflies.dispose();
     this.tutorialMarker.dispose();
     this.surgeFx.dispose();
     this.combatAI.dispose();
