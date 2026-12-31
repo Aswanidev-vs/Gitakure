@@ -62,6 +62,12 @@ import { TutorialMarker } from '@/game/rendering/TutorialMarker';
 import { SurgeFx } from '@/game/rendering/SurgeFx';
 import { FireflyParticles } from '@/game/rendering/FireflyParticles';
 import { CampfireFire } from '@/game/rendering/CampfireFire';
+import { KurosawaPass } from '@/game/rendering/KurosawaPass';
+import { GuidingWind } from '@/game/immersive/GuidingWind';
+import { WeatherDirector } from '@/game/immersive/WeatherDirector';
+import { PhotoModeController } from '@/game/immersive/PhotoModeController';
+import { AmbientAudioDirector } from '@/game/audio/AmbientAudioDirector';
+import { BambooStrike, FoxDen, HaikuSpot, HotSpring, ShrineSetPiece } from '@/game/world/setpieces';
 import { ScreenShake } from '@/game/rendering/ScreenShake';
 import { CombatFx } from '@/game/rendering/CombatFx';
 import { PROJECTS, WORKERS, WorkOrderSystem, type CompensationInput } from '@/game/gameplay/WorkOrderSystem';
@@ -219,6 +225,17 @@ export class Game {
   private readonly director = new GameDirector();
   private readonly inputContext = new InputContext();
   private readonly feedback: FeedbackSystem;
+  private kurosawaPass: KurosawaPass | null = null;
+  private kurosawaEnabled = false;
+  private readonly guidingWind = new GuidingWind();
+  private readonly weatherDirector = new WeatherDirector();
+  private readonly photoMode = new PhotoModeController();
+  private readonly ambientAudioDirector = new AmbientAudioDirector();
+  private readonly foxDen = new FoxDen();
+  private readonly hotSpring = new HotSpring();
+  private readonly bambooStrike = new BambooStrike();
+  private readonly haikuSpot = new HaikuSpot();
+  private readonly shrineSetPiece = new ShrineSetPiece();
   private playRuntime!: GameplayRuntime;
   private readonly waterField: WaterField;
   private playEmitTimer = 0;
@@ -543,6 +560,10 @@ export class Game {
       composer.addPass(bloom);
     }
     composer.addPass(new ShaderPass(PainterlyGradeShader));
+    this.kurosawaPass?.dispose();
+    this.kurosawaPass = new KurosawaPass();
+    this.kurosawaPass.setEnabled(this.kurosawaEnabled);
+    composer.addPass(this.kurosawaPass.pass);
     composer.addPass(new OutputPass());
     if (samples === 0) composer.addPass(new FXAAPass());
 
@@ -2490,6 +2511,8 @@ export class Game {
   private elapsedTime = 0;
   private update(dt: number): void {
     if (!this.running) return;
+    this.kurosawaPass?.update(dt);
+    if (this.photoMode.frozen) return;
     if (this.hitStopTimer > 0) {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
       return;
@@ -2521,6 +2544,34 @@ export class Game {
     // World ambience (water shader, grass sway, instanced props, seasonal drift,
     // atmosphere-driven fireflies/pollen and daylight wildlife).
     if (this.player) {
+      const px = this.player.group.position.x;
+      const pz = this.player.group.position.z;
+      const spCtx = {
+        playerX: px,
+        playerZ: pz,
+        time: this.elapsedTime,
+        hasItem: (id: string) => (this.inventory?.count(id) ?? 0) > 0,
+        consumeItem: (id: string, n = 1) => this.inventory?.remove(id, n) ?? false,
+        grantReward: (id: string, n = 1) => {
+          this.inventory?.add(id, n);
+        },
+      };
+      this.guidingWind.update(dt, px, pz);
+      const windVec = this.guidingWind.getWindVector();
+      this.worldManager.setGuidingWind(windVec.x, windVec.z);
+      this.weatherDirector.update(dt);
+      this.ambientAudioDirector.update(dt, {
+        timeOfDay: this.timeSystem.time,
+        weatherId: this.weatherSystem.current,
+        inCombat: false,
+      });
+      this.audioSystem.setAmbientGains(this.ambientAudioDirector.getEffectiveGains());
+      this.foxDen.update(dt, spCtx);
+      this.hotSpring.update(dt, spCtx);
+      this.bambooStrike.update(dt, spCtx);
+      this.haikuSpot.update(dt, spCtx);
+      this.shrineSetPiece.update(dt, spCtx);
+
       const raining = this.weatherSystem.current === 'lightRain' || this.weatherSystem.current === 'heavyRain';
       this.worldManager.update(
         this.elapsedTime,
@@ -2978,7 +3029,58 @@ export class Game {
         this.movement?.setInputSuppressed(this.inputContext.locked || this.manuallyPaused);
         break;
       case 'playAction': {
-        const payload = cmd.payload as { id?: unknown } | undefined;
+        const payload = cmd.payload as { id?: unknown; x?: unknown; z?: unknown } | undefined;
+        if (cmd.action === 'kurosawa.toggle') {
+          this.kurosawaEnabled = !this.kurosawaEnabled;
+          this.kurosawaPass?.setEnabled(this.kurosawaEnabled);
+          this.playRuntime.toast(this.kurosawaEnabled ? 'Kurosawa mode on' : 'Kurosawa mode off', 'info');
+          break;
+        }
+        if (cmd.action === 'photo.toggle') {
+          const active = this.photoMode.toggle();
+          this.playRuntime.toast(active ? 'Photo mode (time frozen)' : 'Photo mode closed', 'info');
+          break;
+        }
+        if (cmd.action === 'photo.filter') {
+          const filter = this.photoMode.cycleFilter();
+          this.kurosawaEnabled = filter === 'kurosawa';
+          this.kurosawaPass?.setEnabled(this.kurosawaEnabled);
+          this.playRuntime.toast(`Filter: ${filter}`, 'info');
+          break;
+        }
+        if (cmd.action === 'wind.target') {
+          if (typeof payload?.x === 'number' && typeof payload?.z === 'number') {
+            this.guidingWind.setTarget(payload.x, payload.z);
+          } else {
+            this.guidingWind.clearTarget();
+          }
+          break;
+        }
+        if (cmd.action === 'setpiece.interact' && typeof payload?.id === 'string' && this.player) {
+          const spCtx = {
+            playerX: this.player.group.position.x,
+            playerZ: this.player.group.position.z,
+            time: this.elapsedTime,
+            hasItem: (id: string) => (this.inventory?.count(id) ?? 0) > 0,
+            consumeItem: (id: string, n = 1) => this.inventory?.remove(id, n) ?? false,
+            grantReward: (id: string, n = 1) => {
+              this.inventory?.add(id, n);
+            },
+          };
+          const map: Record<string, { interact: (c: typeof spCtx) => { ok: boolean; message: string } }> = {
+            'fox-den': this.foxDen,
+            'hot-spring': this.hotSpring,
+            'bamboo-strike': this.bambooStrike,
+            'haiku-spot': this.haikuSpot,
+            'hillside-shrine': this.shrineSetPiece,
+          };
+          const target = map[payload.id];
+          if (target) {
+            const res = target.interact(spCtx);
+            this.playRuntime.toast(res.message, res.ok ? 'info' : 'warn');
+          }
+          break;
+        }
         if (cmd.action === 'life.choose' && typeof payload?.id === 'string' && this.aspirations.choose(payload.id)) {
           this.emitLifeLedger();
           break;

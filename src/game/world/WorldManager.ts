@@ -272,6 +272,10 @@ export class WorldManager {
     }
   }
 
+  setGuidingWind(x: number, z: number): void {
+    this.vegetation.setGuidingWind(x, z);
+  }
+
   update(
     elapsed: number,
     dt: number,

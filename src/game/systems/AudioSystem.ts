@@ -396,6 +396,28 @@ export class AudioSystem {
     this.windGainTarget = WIND_BASE_GAIN * (1.3 - 0.6 * riverProximity) * hush;
   }
 
+  /** Apply eased layer gains from AmbientAudioDirector onto active WebAudio nodes. */
+  setAmbientGains(gains: Partial<Record<'wind' | 'river' | 'rain' | 'music_calm' | 'music_tension' | 'music_hearth', number>>): void {
+    if (!this.started || !this.ctx) return;
+    const windGain = this.layers.wind?.gain;
+    if (windGain && typeof gains.wind === 'number') {
+      windGain.gain.value = Math.max(0, Math.min(0.6, WIND_BASE_GAIN + gains.wind * 0.22));
+    }
+    const waterGain = this.layers.water?.gain;
+    if (waterGain && typeof gains.river === 'number') {
+      waterGain.gain.value = Math.max(0, Math.min(0.5, this.waterGainTarget + gains.river * 0.05));
+    }
+    const rainGain = this.layers.rain?.gain;
+    if (rainGain && typeof gains.rain === 'number') {
+      rainGain.gain.value = Math.max(0, Math.min(0.55, gains.rain * 0.42));
+    }
+    const musicGain = this.layers.music?.gain;
+    if (musicGain && this.settings.music && typeof gains.music_calm === 'number') {
+      const musicLevel = Math.min(1, gains.music_calm + (gains.music_hearth ?? 0) * 0.35 + (gains.music_tension ?? 0) * 0.25);
+      musicGain.gain.value = Math.max(0, musicLevel);
+    }
+  }
+
   /** Proximity of the campfire (0 = far/silent, 1 = beside the fire). */
   setCampfireLevel(level: number): void {
     this.campfireLevel = Math.max(0, Math.min(1, level));
