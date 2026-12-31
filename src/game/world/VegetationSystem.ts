@@ -434,6 +434,7 @@ export class VegetationSystem {
   private instancedMeshes: THREE.InstancedMesh[] = [];
   private ownedMaterials: THREE.Material[] = [];
   private grassTime = { value: 0 };
+  private guidingWind = { value: new THREE.Vector2(0, 0) };
   private grassSwayMaterial: THREE.MeshStandardMaterial | null = null;
   private daylight = 1;
   private butterflies: Array<{
@@ -1497,13 +1498,14 @@ export class VegetationSystem {
     });
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.grassTime;
-      shader.vertexShader = `uniform float uTime;\n${shader.vertexShader}`;
+      shader.uniforms.uGuidingWind = this.guidingWind;
+      shader.vertexShader = `uniform float uTime;\nuniform vec2 uGuidingWind;\n${shader.vertexShader}`;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
          float sway = sin(uTime * 1.8 + instanceMatrix[3][0] * 0.5 + instanceMatrix[3][2] * 0.5) * 0.2 * position.y;
-         transformed.x += sway;
-         transformed.z += sway * 0.5;`,
+         transformed.x += sway + uGuidingWind.x * position.y * 0.35;
+         transformed.z += sway * 0.5 + uGuidingWind.y * position.y * 0.35;`,
       );
     };
     mat.customProgramCacheKey = () => 'grass-wind';
@@ -2564,6 +2566,10 @@ export class VegetationSystem {
   }
 
   /** Advance the grass-wind shader (called from WorldManager.update). */
+  setGuidingWind(x: number, z: number): void {
+    this.guidingWind.value.set(x, z);
+  }
+
   update(elapsed: number): void {
     this.grassTime.value = elapsed;
     const visible = this.daylight > 0.06;

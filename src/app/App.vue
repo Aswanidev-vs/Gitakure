@@ -364,6 +364,16 @@ function onKey(e: KeyboardEvent) {
     showWorkOrders.value = !showWorkOrders.value;
     return;
   }
+  if (e.code === 'KeyP' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    gameBridge.emit({ type: 'playAction', action: 'photo.toggle' });
+    return;
+  }
+  if (e.code === 'KeyK' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    gameBridge.emit({ type: 'playAction', action: 'kurosawa.toggle' });
+    return;
+  }
   if ((e.code === 'KeyI' || e.code === 'Tab') && (showInventory.value || !uiOwnsInput.value)) {
     e.preventDefault();
     showInventory.value = !showInventory.value;
