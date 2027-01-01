@@ -68,6 +68,9 @@ import { WeatherDirector } from '@/game/immersive/WeatherDirector';
 import { PhotoModeController } from '@/game/immersive/PhotoModeController';
 import { AmbientAudioDirector } from '@/game/audio/AmbientAudioDirector';
 import { BambooStrike, FoxDen, HaikuSpot, HotSpring, ShrineSetPiece } from '@/game/world/setpieces';
+import { WorldMemory } from '@/game/immersive/WorldMemory';
+import { PetalRain } from '@/game/rendering/PetalRain';
+import { SetPieceMarkers } from '@/game/rendering/SetPieceMarkers';
 import { ScreenShake } from '@/game/rendering/ScreenShake';
 import { CombatFx } from '@/game/rendering/CombatFx';
 import { PROJECTS, WORKERS, WorkOrderSystem, type CompensationInput } from '@/game/gameplay/WorkOrderSystem';
@@ -236,6 +239,10 @@ export class Game {
   private readonly bambooStrike = new BambooStrike();
   private readonly haikuSpot = new HaikuSpot();
   private readonly shrineSetPiece = new ShrineSetPiece();
+  private readonly worldMemory = new WorldMemory();
+  private petalRain: PetalRain | null = null;
+  private setPieceMarkers: SetPieceMarkers | null = null;
+  private worldMemoryTimer = 0;
   private playRuntime!: GameplayRuntime;
   private readonly waterField: WaterField;
   private playEmitTimer = 0;
@@ -404,6 +411,16 @@ export class Game {
     this.sceneManager.scene.add(this.fireflies.group);
     this.campfireFire.setPosition(this.worldManager.campfirePosition.x, this.worldManager.campfirePosition.y, this.worldManager.campfirePosition.z);
     this.sceneManager.scene.add(this.campfireFire.group);
+
+    // Immersive set-piece markers + ambient petals.
+    this.petalRain = new PetalRain(160);
+    this.petalRain.setIntensity(0.35);
+    this.sceneManager.scene.add(this.petalRain.points);
+    this.setPieceMarkers = new SetPieceMarkers(
+      [this.foxDen, this.hotSpring, this.bambooStrike, this.haikuSpot, this.shrineSetPiece],
+      (x, z) => this.worldManager.heightAt(x, z),
+    );
+    this.sceneManager.scene.add(this.setPieceMarkers.group);
     this.sceneManager.scene.add(this.combatFx.group);
     this.combatAI.bindCombat(this.combat);
     this.waterField = new WaterField(this.worldManager.terrain);
@@ -876,6 +893,15 @@ export class Game {
     // Player entity (stylized low-poly humanoid).
     this.player = new Player(undefined, true);
     scene.add(this.player.group);
+    // Wire real Mixamo GLTF clips into the animation state machine when ready.
+    const player = this.player!;
+    player.gltfReady.then((ready) => {
+      if (!ready) return;
+      const mixer = ready.mixer;
+      if (!mixer) return;
+      const ok = this.animations.bindMixer(mixer, ready.clips);
+      if (ok) { player.clipDriven = true; console.info('[Gitakure] GLTF clip backend active:', ready.clips.length, 'clips'); }
+    }).catch(() => { /* keep procedural backend */ });
 
     // New journeys begin in the golden hour on the lane by the overlook.
     // Saved journeys retain their exact position and time so returning to the
@@ -1077,6 +1103,61 @@ export class Game {
       priority: 2,
       onInteract: () => this.repairCreekBridge(),
     });
+
+    // Immersive set pieces (overhaul).
+    const addSetPiece = (id: string, label: string, x: number, z: number, radius: number, note: string, onInteract: () => void) => {
+      this.note(id, label, note);
+      this.interactions!.add({
+        id,
+        label,
+        position: new THREE.Vector3(x, this.worldManager.heightAt(x, z) + 0.5, z),
+        radius,
+        priority: 2,
+        onInteract,
+      });
+    };
+    addSetPiece('fox-den', 'Approach the fox den', FoxDen.DEN_X, FoxDen.DEN_Z, 3.0,
+      'Fox tracks lead behind the waterfall. Something small watches from the dark.',
+      () => {
+        const res = this.foxDen.interact({ playerX: this.player!.group.position.x, playerZ: this.player!.group.position.z, time: this.elapsedTime, hasItem: (id)=> (this.inventory?.count(id) ?? 0) > 0, consumeItem: (id,n=1)=> this.inventory?.remove(id,n) ?? false, grantReward: (id,n=1)=>{ this.inventory?.add(id,n); this.bridge.send({ type:'inventory', items: this.inventory!.list() }); } });
+        this.bridge.send({ type:'dialogue', speaker: res.ok ? 'You' : 'Fox Den', text: res.message });
+        if (res.ok) { this.worldMemory.record('kindness', 'Fed the fox behind the falls.', this.elapsedTime, FoxDen.DEN_X, FoxDen.DEN_Z); this.aspirations.record('giftsGiven'); }
+      });
+    addSetPiece('hot-spring', 'Soak in the hot spring', HotSpring.X, HotSpring.Z, 2.8,
+      'A warm spring steams gently. Rest here to ease your bones.',
+      () => {
+        const wasSoaking = this.hotSpring.isSoaking();
+        this.hotSpring.setSoaking(!wasSoaking);
+        if (!wasSoaking) {
+          const res = this.hotSpring.interact({ playerX: this.player!.group.position.x, playerZ: this.player!.group.position.z, time: this.elapsedTime });
+          this.bridge.send({ type:'dialogue', speaker:'You', text: res.message });
+          this.worldMemory.record('rest', 'Rested in the warm spring.', this.elapsedTime, HotSpring.X, HotSpring.Z);
+        } else {
+          this.bridge.send({ type:'dialogue', speaker:'You', text: 'You step out, warmed through.' });
+        }
+      });
+    addSetPiece('bamboo-strike', 'Practice bamboo strike', BambooStrike.X, BambooStrike.Z, 2.8,
+      'A bamboo training post. Strike in rhythm to learn its timing.',
+      () => {
+        const res = this.bambooStrike.interact({ playerX: this.player!.group.position.x, playerZ: this.player!.group.position.z, time: this.elapsedTime, grantReward: (id,n=1)=>{ this.inventory?.add(id,n); this.bridge.send({ type:'inventory', items: this.inventory!.list() }); } });
+        this.bridge.send({ type:'dialogue', speaker:'Bamboo Post', text: res.message });
+        if (res.ok && this.bambooStrike.phase === 'completed') this.worldMemory.record('discovery', 'Mastered the bamboo strike rhythm.', this.elapsedTime, BambooStrike.X, BambooStrike.Z);
+      });
+    addSetPiece('haiku-spot', 'Compose a haiku', HaikuSpot.X, HaikuSpot.Z, 2.6,
+      'A quiet vista. Words come easily here.',
+      () => {
+        const res = this.haikuSpot.interact({ playerX: this.player!.group.position.x, playerZ: this.player!.group.position.z, time: this.elapsedTime, grantReward: (id,n=1)=>{ this.inventory?.add(id,n); this.bridge.send({ type:'inventory', items: this.inventory!.list() }); } });
+        this.bridge.send({ type:'dialogue', speaker:'Haiku', text: res.message });
+        if (res.ok) this.worldMemory.record('discovery', 'Composed a haiku at the quiet vista.', this.elapsedTime, HaikuSpot.X, HaikuSpot.Z);
+      });
+    addSetPiece('hillside-shrine', 'Pray at the hillside shrine', ShrineSetPiece.X, ShrineSetPiece.Z, 2.8,
+      'A small shrine where a brass bell waits for a prayer.',
+      () => {
+        const res = this.shrineSetPiece.interact({ playerX: this.player!.group.position.x, playerZ: this.player!.group.position.z, time: this.elapsedTime, grantReward: (id,n=1)=>{ this.inventory?.add(id,n); this.bridge.send({ type:'inventory', items: this.inventory!.list() }); } });
+        this.bridge.send({ type:'dialogue', speaker:'Shrine', text: res.message });
+        this.audioSystem.playBell();
+        this.worldMemory.record('offering', 'Rang the bell at the hillside shrine.', this.elapsedTime, ShrineSetPiece.X, ShrineSetPiece.Z);
+      });
 
     const southBridgeX = this.worldManager.terrain.riverCenterAt(28);
     addLandmark('south-bridge', 'Float a river Deepam', southBridgeX, 28, 2.8,
@@ -2572,6 +2653,44 @@ export class Game {
       this.haikuSpot.update(dt, spCtx);
       this.shrineSetPiece.update(dt, spCtx);
 
+      // Guide the wind toward the most relevant nearby objective.
+      if (!this.bridgeRepair.isRepaired()) {
+        this.guidingWind.setTarget(18, -2);
+      } else {
+        const pieces = [this.foxDen, this.hotSpring, this.bambooStrike, this.haikuSpot, this.shrineSetPiece];
+        const next = pieces.find((p) => p.phase !== 'completed');
+        if (next) this.guidingWind.setTarget((next as any).X ?? (next as any).DEN_X ?? 0, (next as any).Z ?? (next as any).DEN_Z ?? 0);
+        else this.guidingWind.clearTarget();
+      }
+      this.petalRain?.setWind(windVec.x, windVec.z);
+      const petalIntensity = this.weatherSystem.current === 'lightRain' ? 0.15 : this.weatherSystem.current === 'heavyRain' ? 0.05 : 0.45;
+      this.petalRain?.setIntensity(petalIntensity);
+      this.petalRain?.update(dt, this.elapsedTime, px, pz);
+      this.setPieceMarkers?.update(this.elapsedTime, px, pz);
+
+      this.worldMemoryTimer -= dt;
+      if (this.worldMemoryTimer <= 0) {
+        this.worldMemoryTimer = 45;
+        const line = this.worldMemory.ambientLine(this.elapsedTime);
+        if (line && Math.random() < 0.35) this.playRuntime.toast(line, 'info');
+      }
+
+      // Hot spring buff: gentle stamina regen while active.
+      if (this.hotSpring.buffActive) {
+        this.stats.restore(dt * 2.5 * this.hotSpring.getBuffMultiplier());
+      }
+      if (this.hotSpring.isSoaking()) {
+        // Stay at the spring to soak; stepping away cancels.
+        const d = Math.hypot(px - HotSpring.X, pz - HotSpring.Z);
+        if (d > 3.2) {
+          this.hotSpring.setSoaking(false);
+          this.playRuntime.toast('You leave the warm water.', 'info');
+        } else {
+          this.stats.restore(dt * 4);
+          this.stats.heal(dt * 0.5);
+        }
+      }
+
       const raining = this.weatherSystem.current === 'lightRain' || this.weatherSystem.current === 'heavyRain';
       this.worldManager.update(
         this.elapsedTime,
@@ -3375,6 +3494,8 @@ export class Game {
     this.combatFx.dispose();
     this.fireflies.dispose();
     this.campfireFire.dispose();
+    this.petalRain?.dispose();
+    this.setPieceMarkers?.dispose();
     this.tutorialMarker.dispose();
     this.surgeFx.dispose();
     this.combatAI.dispose();
