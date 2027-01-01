@@ -144,20 +144,20 @@ export class Player {
         this.currentRig.root.visible = false;
         this.gltfMixer = mixer;
         this.group.add(scene);
-        const clips: THREE.AnimationClip[] = [...animations];
-        // Load baked clips (Mixamo-compatible) and add them.
+        const { loadClips, retargetClipToRig } = await import('@/game/animations/clipLoader');
+        const clips: THREE.AnimationClip[] = animations.map((c) => retargetClipToRig(c, scene));
+        // Load baked clips (Mixamo-compatible) and retarget to this skeleton.
         const bakedUrls = [
           '/assets/animations/idle_mixamo.json',
           '/assets/animations/walk_mixamo.json',
           '/assets/animations/run_mixamo.json',
         ];
         try {
-          const { loadClips } = await import('@/game/animations/clipLoader');
           const baked = await loadClips(bakedUrls);
-          clips.push(...baked);
+          for (const c of baked) clips.push(retargetClipToRig(c, scene));
         } catch { /* baked clips optional */ }
-        if (animations.length > 0 && mixer) {
-          this.gltfIdleAction = mixer.clipAction(animations[0]);
+        if (clips.length > 0 && mixer) {
+          this.gltfIdleAction = mixer.clipAction(clips[0]);
           this.gltfIdleAction.play();
         }
         if (mixer) resolveReady({ mixer, clips });
