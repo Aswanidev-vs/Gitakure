@@ -16,6 +16,7 @@ export class GameLoop {
   private readonly tickHandlers = new Set<UpdateFn>();
   private readonly renderHandlers = new Set<() => void>();
   private elapsed = 0;
+  private tickCountTotal = 0;
 
   onTick(fn: UpdateFn): () => void {
     this.tickHandlers.add(fn);
@@ -58,6 +59,7 @@ export class GameLoop {
         break;
       }
       this.elapsed += this.fixedStep;
+      this.tickCountTotal++;
       for (const fn of this.tickHandlers) fn(this.fixedStep, this.elapsed);
       this.accumulator -= this.fixedStep;
       ticks++;
@@ -65,4 +67,12 @@ export class GameLoop {
 
     for (const fn of this.renderHandlers) fn();
   };
+
+  get tickCount(): number {
+    return this.tickCountTotal;
+  }
+
+  get fixedTps(): number {
+    return 1 / this.fixedStep;
+  }
 }
