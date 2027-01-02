@@ -213,6 +213,30 @@
       "scale": 1,
       "clips": [],
       "category": "prop"
+    },
+    "big-vegas": {
+      "path": "assets/models/characters/big-vegas.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "character"
+    },
+    "castle-guard-01": {
+      "path": "assets/models/characters/castle-guard-01.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "character"
+    },
+    "akai-e-espiritu": {
+      "path": "assets/models/characters/akai-e-espiritu.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "character"
+    },
+    "claire": {
+      "path": "assets/models/characters/claire.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "character"
     }
   }
 }

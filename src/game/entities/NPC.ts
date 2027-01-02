@@ -148,8 +148,15 @@ export class NPC {
     try {
       const { GltfCharacterLoader } = await import('@/game/entities/GltfCharacterLoader');
       const { loadClips, retargetClipToRig, filterClipTracksToRig } = await import('@/game/animations/clipLoader');
-      const female = role === 'elder-woman' || role === 'maiden';
-      const url = female ? '/assets/models/characters/arissa.glb' : '/assets/models/characters/aj.glb';
+      // Distinct model per role (no shared NPC/player defaults).
+      const urlByRole: Record<NPCRole, string> = {
+        maiden: '/assets/models/characters/claire.glb',
+        'elder-woman': '/assets/models/characters/aj.glb',
+        'elder-man': '/assets/models/characters/big-vegas.glb',
+        farmer: '/assets/models/characters/castle-guard-01.glb',
+        child: '/assets/models/characters/akai-e-espiritu.glb',
+      };
+      const url = urlByRole[role];
       const loader = new GltfCharacterLoader();
       const { scene, animations, mixer } = await loader.load(url);
       if (!mixer) return;

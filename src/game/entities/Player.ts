@@ -136,9 +136,8 @@ export class Player {
     // Optionally load a real Mixamo GLTF character alongside the procedural rig.
     // The procedural rig is hidden; the GLTF character uses embedded + baked clips.
     if (useGltf) {
-      const url = gender === 'female'
-        ? '/assets/models/characters/arissa.glb'
-        : '/assets/models/characters/aj.glb';
+      // Dedicated player model (distinct from all NPC models)
+      const url = '/assets/models/characters/arissa.glb';
       const loader = new GltfCharacterLoader();
       loader.load(url).then(async ({ scene, animations, mixer }) => {
         this.currentRig.root.visible = false;
