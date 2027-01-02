@@ -109,6 +109,10 @@ export class NPC {
   private schedule: NPCScheduleEntry[] = [];
   private scheduledPos: THREE.Vector3 | null = null;
   private readonly nextPosition = new THREE.Vector3();
+  private gltfMixer: THREE.AnimationMixer | null = null;
+  private gltfIdle: THREE.AnimationAction | null = null;
+  private gltfWalk: THREE.AnimationAction | null = null;
+  private gltfActive: THREE.AnimationAction | null = null;
 
   constructor(params: NPCParams, home: THREE.Vector3) {
     this.name = params.name;
@@ -135,6 +139,59 @@ export class NPC {
     }
 
     this.group.position.copy(home);
+
+    // Optional real GLTF character visual (same Mixamo skeleton as player).
+    void this.loadGltfVisual(params.role);
+  }
+
+  private async loadGltfVisual(role: NPCRole): Promise<void> {
+    try {
+      const { GltfCharacterLoader } = await import('@/game/entities/GltfCharacterLoader');
+      const { loadClips, retargetClipToRig } = await import('@/game/animations/clipLoader');
+      const female = role === 'elder-woman' || role === 'maiden';
+      const url = female ? '/assets/models/characters/arissa.glb' : '/assets/models/characters/aj.glb';
+      const loader = new GltfCharacterLoader();
+      const { scene, animations, mixer } = await loader.load(url);
+      if (!mixer) return;
+      const clips = animations.map((c) => retargetClipToRig(c, scene));
+      try {
+        const baked = await loadClips([
+          '/assets/animations/idle_mixamo.json',
+          '/assets/animations/walk_mixamo.json',
+        ]);
+        for (const c of baked) clips.push(retargetClipToRig(c, scene));
+      } catch { /* optional */ }
+
+      // Hide procedural rig meshes but keep group for position/logic.
+      this.group.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) { (obj as THREE.Mesh).visible = false; }
+      });
+      // Keep contact shadow (first child) visible.
+      const shadow = this.group.children[0];
+      if (shadow) shadow.visible = true;
+
+      scene.name = 'npc-gltf';
+      // Scale child down a bit more for visual variety.
+      if (role === 'child') scene.scale.multiplyScalar(0.85);
+      this.group.add(scene);
+
+      this.gltfMixer = mixer;
+      const pick = (want: 'idle'|'walk') => {
+        const wantTokens = want === 'idle' ? ['idle'] : ['walk'];
+        let found: THREE.AnimationClip | null = null;
+        for (const c of clips) {
+          const n = c.name.toLowerCase();
+          if (wantTokens.some((w) => n.includes(w))) { found = c; break; }
+        }
+        return found ? mixer.clipAction(found) : null;
+      };
+      this.gltfIdle = pick('idle');
+      this.gltfWalk = pick('walk');
+      if (this.gltfIdle) { this.gltfIdle.enabled = true; this.gltfIdle.setEffectiveWeight(1).play(); this.gltfActive = this.gltfIdle; }
+      else if (this.gltfWalk) { this.gltfWalk.enabled = true; this.gltfWalk.setEffectiveWeight(1).play(); this.gltfActive = this.gltfWalk; }
+    } catch {
+      // keep procedural rig
+    }
   }
 
   private buildRoleRig(role: NPCRole, skinMat: THREE.Material) {
@@ -454,6 +511,7 @@ export class NPC {
     dynamicCylinders: readonly CylinderCollider[] = [],
     playerPos?: THREE.Vector3,
   ): void {
+    this.gltfMixer?.update(dt);
     if (this.greetCooldown > 0) this.greetCooldown -= dt;
     if (this.waveTimer > 0) this.waveTimer = Math.max(0, this.waveTimer - dt);
     if (this.expressionLeft > 0) {
@@ -492,6 +550,7 @@ export class NPC {
       // Smoothly lerp toward the player while conversing (documented dt * 5).
       this.group.rotation.y = THREE.MathUtils.lerp(this.group.rotation.y, this.talkYaw, dt * 5);
       this.animateIdle();
+      this.setGltfLocomotion(false);
       return;
     }
 
@@ -571,9 +630,20 @@ export class NPC {
     this.parts.armL.rotation.x = -legSwing * 0.7;
     this.parts.armR.rotation.x = legSwing * 0.7;
     this.parts.torso.position.y = 1.0 + Math.abs(Math.sin(this.walkPhase)) * 0.02;
+    this.setGltfLocomotion(true);
+  }
+
+  private setGltfLocomotion(walking: boolean): void {
+    if (!this.gltfMixer) return;
+    const next = walking ? (this.gltfWalk ?? this.gltfIdle) : (this.gltfIdle ?? this.gltfWalk);
+    if (!next || next === this.gltfActive) return;
+    next.reset().setEffectiveWeight(1).play();
+    if (this.gltfActive) this.gltfActive.crossFadeTo(next, 0.25, false);
+    this.gltfActive = next;
   }
 
   private animateIdle(): void {
+    this.setGltfLocomotion(false);
     const time = performance.now() * 0.0016;
     const breathe = Math.sin(time) * 0.012;
     const weight = Math.sin(time * 0.5) * 0.015;
@@ -595,6 +665,7 @@ export class NPC {
   }
 
   dispose(): void {
+    if (this.gltfMixer) { this.gltfMixer.stopAllAction(); this.gltfMixer = null; }
     this.group.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       obj.geometry?.dispose();
