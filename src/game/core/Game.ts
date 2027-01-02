@@ -413,8 +413,8 @@ export class Game {
     this.sceneManager.scene.add(this.campfireFire.group);
 
     // Immersive set-piece markers + ambient petals.
-    this.petalRain = new PetalRain(160);
-    this.petalRain.setIntensity(0.35);
+    this.petalRain = new PetalRain(90);
+    this.petalRain.setIntensity(0.25);
     this.sceneManager.scene.add(this.petalRain.points);
     this.setPieceMarkers = new SetPieceMarkers(
       [this.foxDen, this.hotSpring, this.bambooStrike, this.haikuSpot, this.shrineSetPiece],
@@ -491,6 +491,8 @@ export class Game {
       moveEnabled: () => this.movement?.isEnabled ?? false,
       menuMode: () => this.isMenuMode,
       loopRunning: () => this.loop.isRunning,
+      tickCount: () => this.loop.tickCount,
+      fixedTps: () => this.loop.fixedTps,
       scene: this.sceneManager.scene,
       countMeshes: () => { let m=0,i=0,t=0; this.sceneManager.scene.traverse((o:any)=>{ if(o instanceof THREE.Mesh){ m++; if(o instanceof THREE.InstancedMesh) i++; const g=o.geometry; const idx=g.index; t += idx ? idx.count/3 : (g.attributes.position?.count??0)/3; } }); return { meshes:m, instanced:i, tris:Math.round(t) }; },
       worldToScreen: (x:number,y:number,z:number) => { const v=new THREE.Vector3(x,y,z).project(this.camera.camera); const r=this.renderer.domElement.getBoundingClientRect(); return { x:(v.x*0.5+0.5)*r.width, y:(1-(v.y*0.5+0.5))*r.height }; },

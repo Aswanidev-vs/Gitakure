@@ -263,6 +263,42 @@ export class AnimationStateMachine {
       this.disposeMixer();
       return false;
     }
+    // Alias missing action states to nearest available clip so GLTF models
+    // don't freeze on unmapped actions (we may only have idle/walk/run baked).
+    const aliasTo: Partial<Record<AnimState, AnimState[]>> = {
+      combat_dash: ['run', 'walk', 'idle'],
+      combat_dodge: ['run', 'walk', 'idle'],
+      combat_strike: ['run', 'walk', 'idle'],
+      combat_heavy: ['run', 'walk', 'idle'],
+      combat_parry: ['idle', 'walk'],
+      combat_pulse: ['idle', 'walk'],
+      jump: ['run', 'walk', 'idle'],
+      swim: ['walk', 'run', 'idle'],
+      sit: ['idle'],
+      fish_cast: ['walk', 'idle'],
+      fish_reel: ['walk', 'idle'],
+      farm_till: ['walk', 'idle'],
+      farm_water: ['walk', 'idle'],
+      pet: ['idle', 'walk'],
+      cook: ['idle', 'walk'],
+    };
+    for (const [state, fallbacks] of Object.entries(aliasTo) as [AnimState, AnimState[]][]) {
+      if (this.actions.has(state)) continue;
+      for (const fb of fallbacks) {
+        const src = this.actions.get(fb);
+        if (!src) continue;
+        // Reuse the same underlying clip via a new action.
+        const clip = src.getClip();
+        const action = mixer.clipAction(clip);
+        const loops = ONE_SHOT_STATES.includes(state) && !LOOPING_ONE_SHOTS.includes(state);
+        action.loop = loops ? THREE.LoopOnce : THREE.LoopRepeat;
+        action.clampWhenFinished = loops;
+        action.enabled = true;
+        action.setEffectiveWeight(1);
+        this.actions.set(state, action);
+        break;
+      }
+    }
     this.active = this.actions.get(this.to) ?? this.actions.get('idle') ?? null;
     this.active?.reset().play();
     return true;
