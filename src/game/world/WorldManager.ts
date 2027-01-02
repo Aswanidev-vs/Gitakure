@@ -15,6 +15,7 @@ import { MAT } from '@/game/procedural/materials';
 import { getGroundDetailTextures } from '@/game/procedural/textures';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { WildernessSystem, WILDERNESS_CHUNK_SIZE } from './WildernessSystem';
+import { WorldPropPlacer } from './WorldPropPlacer';
 
 // Coordinates the procedural world: terrain, river water, vegetation, the
 // instanced GLB prop layer, and the village. Owns the height sampler used by
@@ -48,6 +49,7 @@ export class WorldManager {
   private riverLanterns: Array<{ group: THREE.Group; phase: number; age: number }> = [];
   /** Durable quest consequences: planted beds, keyed so they never duplicate. */
   private readonly plantedBeds = new Map<string, THREE.Group>();
+  private readonly glbProps: WorldPropPlacer;
 
   constructor(seed = 1) {
     this.group.name = 'world';
@@ -102,6 +104,9 @@ export class WorldManager {
     ];
     this.wildlife = new WildlifeFx(this.terrain, wildlifeCenters, seed + 707);
     this.group.add(this.wildlife.mesh);
+
+    this.glbProps = new WorldPropPlacer((x, z) => this.heightAt(x, z));
+    this.group.add(this.glbProps.group);
   }
 
   emitFx(kind: FxKind, x: number, y: number, z: number, scale = 1): void {
@@ -122,6 +127,7 @@ export class WorldManager {
     await this.vegetation.build();
     await onPhase?.('props');
     await this.props.build();
+    await this.glbProps.loadAll();
     this.registerGrassTint();
     await onPhase?.('village');
     // The home region never streams, so its foliage and buildings can be merged
@@ -314,6 +320,7 @@ export class WorldManager {
   }
 
   dispose(): void {
+    this.glbProps.dispose();
     this.particles?.dispose();
     this.particles = null;
     this.seasonal?.dispose();

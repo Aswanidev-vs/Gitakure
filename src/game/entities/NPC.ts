@@ -122,7 +122,7 @@ export class NPC {
     this.group.name = `npc-${params.name}`;
     this.group.add(createContactShadow(0.95, 0.42));
 
-    const skinMat = new THREE.MeshToonMaterial({ color: 0xfce4c8 });
+    const skinMat = new THREE.MeshToonMaterial({ color: 0xfce4c8, gradientMap: TOON_GRADIENT_MAP });
 
     // Build specific clothing and hair based on Role from Image 4
     const rig = this.buildRoleRig(params.role, skinMat);
@@ -191,10 +191,8 @@ export class NPC {
       part(head, blob(0.15, 0.9, 8), white, 0, -0.16, 0.16);
       // Three swept beard tufts fanning out from the beard.
       for (const a of [-0.3, 0, 0.3]) part(head, blob(0.06, 0.7, 6), white, a, 0.2, 0.2, 0, 0, -a);
-      // Hiroshi's wide kasa hat.
-      const hatStraw = toon(0xc9b07a);
-      part(head, cone(0.34, 0.1, 12), hatStraw, 0, 0.3, 0);
-      part(head, taperedCylinder(0.3, 0.26, 0.04, 12), toon(0x8a6a3a), 0, 0.3, 0);
+      // Hiroshi walks with a slight stoop.
+      torso.rotation.x = 0.08;
       for (const a of [armL, armR]) {
         part(a, taperedCylinder(0.15, 0.1, 0.4, 8), kimono, 0, -0.4);
         part(a, blob(0.055, 1, 6), skinMat, 0, -0.46);
@@ -215,8 +213,6 @@ export class NPC {
       part(torso, taperedCylinder(0.37, 0.22, 0.62, 10), lavender, 0, -0.78);
       pleatRing(torso, lavender, lavenderShade, 10, 0.372, -0.775, 0.54, 0.03, 0.24);
       part(torso, taperedCylinder(0.375, 0.375, 0.05, 10), plum, 0, -0.78);
-      // Yuki's shawl.
-      part(torso, box(0.5, 0.1, 0.32), toon(0x9b6b8a), 0, 0.26, -0.05, 0, 0, 0.05);
       part(torso, box(0.09, 0.25, 0.035), toon(0xe8d9cc), -0.07, 0.12, 0.235, 0, 0, -0.5);
       part(torso, box(0.09, 0.25, 0.035), toon(0xe8d9cc), 0.07, 0.12, 0.245, 0, 0, 0.5);
       part(head, blob(0.27, 0.72, 10), silver, 0, 0.1, -0.04);
@@ -228,9 +224,6 @@ export class NPC {
         part(a, taperedCylinder(0.15, 0.1, 0.4, 8), plum, 0, -0.4);
         part(a, blob(0.055, 1, 6), skinMat, 0, -0.46);
       }
-      // Tea tray in hand.
-      part(armR, box(0.18, 0.02, 0.14), toon(0x6b4a2f), 0, -0.48, 0.08);
-      part(armR, taperedCylinder(0.03, 0.03, 0.06, 6), toon(0xf0e6d8), 0.02, -0.44, 0.08);
       for (const l of [legL, legR]) part(l, taperedCylinder(0.08, 0.06, 0.5, 6), skinMat, 0, -0.5);
       feet(legL, legR, -0.52);
     } else if (role === 'child') {
@@ -239,8 +232,6 @@ export class NPC {
       const shorts = toon(0x6a513c);
       part(torso, taperedCylinder(0.21, 0.24, 0.44, 9), teal, 0, -0.15);
       part(torso, taperedCylinder(0.23, 0.23, 0.1, 9), shorts, 0, -0.2);
-      // Haru's little satchel on the back.
-      part(torso, box(0.14, 0.12, 0.08), toon(0x8b6a3f), 0, -0.05, -0.2);
       part(head, blob(0.27, 0.74, 10), hairDark, 0, 0.11, -0.04);
       part(head, blob(0.16, 0.85, 9), hairDark, 0, -0.05, -0.11);
       const tufts = [
@@ -252,7 +243,6 @@ export class NPC {
         part(a, taperedCylinder(0.12, 0.09, 0.38, 7), teal, 0, -0.38);
         part(a, blob(0.05, 1, 6), skinMat, 0, -0.44);
       }
-      part(armR, blob(0.05, 1, 6), toon(0xf2a2b8), 0, -0.48, 0.05);
       for (const l of [legL, legR]) part(l, taperedCylinder(0.1, 0.075, 0.6, 7), shorts, 0, -0.6);
       feet(legL, legR, -0.62);
     } else if (role === 'maiden') {
@@ -273,17 +263,13 @@ export class NPC {
       part(head, blob(0.16, 0.85, 9), hairDark, 0, -0.05, -0.11);
       for (let i = -2; i <= 2; i++) part(head, blob(0.075, 0.6, 6), hairDark, i * 0.085, 0.2, 0.2, 0, 0, i * 0.12);
       part(head, blob(0.13, 0.9, 8), hairDark, 0.22, 0.04, -0.14);
-      part(head, taperedCylinder(0.045, 0.022, 0.3, 6), hairDark, -0.225, -0.32, 0.12, 0, 0, 0.06);
-      part(head, taperedCylinder(0.045, 0.022, 0.3, 6), hairDark, 0.225, -0.32, 0.12, 0, 0, -0.06);
+      part(head, taperedCylinder(0.045, 0.022, 0.4, 6), hairDark, -0.225, -0.32, 0.12, 0, 0, 0.06);
+      part(head, taperedCylinder(0.045, 0.022, 0.4, 6), hairDark, 0.225, -0.32, 0.12, 0, 0, -0.06);
       part(head, blob(0.05, 0.6, 7), pink, 0.19, 0.14, 0.12);
       for (const a of [armL, armR]) {
         part(a, taperedCylinder(0.13, 0.1, 0.38, 8), white, 0, -0.38);
         part(a, blob(0.055, 1, 6), skinMat, 0, -0.44);
       }
-      // Aoi's flower basket.
-      part(armR, box(0.16, 0.12, 0.14), toon(0x6b4a2f), 0, -0.46, 0.08);
-      part(armR, blob(0.04, 0.8, 6), toon(0xf2a2b8), 0.04, -0.42, 0.12);
-      part(armR, blob(0.035, 0.8, 6), toon(0xf2d44a), -0.03, -0.4, 0.1);
       for (const l of [legL, legR]) part(l, taperedCylinder(0.08, 0.06, 0.5, 6), skinMat, 0, -0.5);
       feet(legL, legR, -0.52);
     } else {
@@ -295,9 +281,6 @@ export class NPC {
       // Tan wrap top showing at the neckline beneath the work vest.
       part(torso, taperedCylinder(0.22, 0.25, 0.12, 10), toon(0xc2a06f), 0, 0.22);
       part(torso, taperedCylinder(0.24, 0.27, 0.5, 10), vest, 0, -0.18);
-      // Devan's neck towel.
-      part(torso, box(0.46, 0.06, 0.06), toon(0xf0e6d8), 0, 0.28, 0.18);
-      part(torso, taperedCylinder(0.255, 0.255, 0.08, 10), wood, 0, -0.22);
       part(head, blob(0.27, 0.74, 10), hairDark, 0, 0.08, -0.04);
       part(head, cone(0.46, 0.22, 10), straw, 0, 0.24);
       part(head, taperedCylinder(0.44, 0.3, 0.05, 10), straw, 0, 0.235);

@@ -159,6 +159,48 @@
       "scale": 1,
       "clips": [],
       "category": "prop"
+    },
+    "painted_wooden_bench": {
+      "path": "assets/models/props/painted_wooden_bench.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "prop"
+    },
+    "wooden_crate_01": {
+      "path": "assets/models/props/wooden_crate_01.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "prop"
+    },
+    "wooden_lantern_01": {
+      "path": "assets/models/props/wooden_lantern_01.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "prop"
+    },
+    "wooden_barrels_01": {
+      "path": "assets/models/props/wooden_barrels_01.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "prop"
+    },
+    "planter_pot_clay": {
+      "path": "assets/models/props/planter_pot_clay.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "prop"
+    },
+    "ceramic_pot": {
+      "path": "assets/models/props/ceramic_pot.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "prop"
+    },
+    "brass_pan_01": {
+      "path": "assets/models/props/brass_pan_01.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "prop"
     }
   }
 }

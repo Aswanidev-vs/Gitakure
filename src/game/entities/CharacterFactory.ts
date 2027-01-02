@@ -420,8 +420,8 @@ export function buildFemaleCharacter(): CharacterRig {
   const cream = toon(0xf4e7d0);
   const skirtRed = toon(0x9b2d3c);
   const skirtDark = toon(0x7a2130);
-  const obi = toon(0x5b5b3f);
-  const obiLight = toon(0x6c6c4a);
+  const obi = toon(0x3a3634);
+  const obiLight = toon(0x4a4644);
   const hair = toon(0x2b2223);
   const hairLight = toon(0x3d2e2e);
   const pink = toon(0xf2a2b8);
@@ -441,7 +441,7 @@ export function buildFemaleCharacter(): CharacterRig {
   // Torso: tapered kimono body, crossed collar, obi with back bow.
   const torso = new THREE.Group();
   torso.position.y = 1.16;
-  add(torso, taperedCylinder(0.22, 0.27, 0.46, 10), red, 0, -0.16);
+  add(torso, taperedCylinder(0.27, 0.22, 0.46, 10), red, 0, -0.16);
   add(torso, taperedCylinder(0.235, 0.235, 0.055, 10), redDark, 0, -0.19);
   // Layered haori over the kimono: open front, slightly larger silhouette.
   add(torso, taperedCylinder(0.245, 0.29, 0.4, 10), haori, 0, -0.12);
@@ -478,12 +478,12 @@ export function buildFemaleCharacter(): CharacterRig {
   // across the obi back, and longer ribbon tails that clear the skirt cone
   // (r ≈ 0.27 at that height) by hanging at z ≈ -0.30.
   add(torso, blob(0.05, 0.8, 7), obiLight, 0, -0.13, -0.29);
-  for (const [wx, hex] of [[-0.06, 0x6c6c4a], [0, 0x4f4f38], [0.06, 0x6c6c4a]] as const) {
+  for (const [wx, hex] of [[-0.06, 0x4a4644], [0, 0x2a2624], [0.06, 0x4a4644]] as const) {
     fold(torso, foldMat, box(0.024, 0.15, 0.012), hex, wx, -0.28, -0.246, 0, wx * -3.2, 0);
   }
   for (const sx of [-1, 1]) {
-    fold(torso, foldMat, box(0.04, 0.2, 0.016), 0x5b5b3f, sx * 0.055, -0.3, -0.3, 0.18, 0, sx * -0.1);
-    fold(torso, foldMat, box(0.042, 0.045, 0.018), 0x6c6c4a, sx * 0.055, -0.3, -0.3, 0.18, 0, sx * -0.1);
+    fold(torso, foldMat, box(0.04, 0.2, 0.016), 0x3a3634, sx * 0.055, -0.3, -0.3, 0.18, 0, sx * -0.1);
+    fold(torso, foldMat, box(0.042, 0.045, 0.018), 0x4a4644, sx * 0.055, -0.3, -0.3, 0.18, 0, sx * -0.1);
   }
 
   // Pleated A-line skirt in the same crimson as the kimono top.
@@ -625,8 +625,8 @@ export function buildFemaleCharacter(): CharacterRig {
   fold(armL, foldMat, box(0.035, 0.18, 0.014), 0x8f2f3e, -0.045, -0.3, 0.108, -0.12, 0, 0.05);
   fold(armL, foldMat, box(0.03, 0.15, 0.014), 0xb23c4c, 0.05, -0.29, 0.1, -0.12, 0, -0.04);
   add(armL, blob(0.055, 1, 7), skin, 0, -0.36);
-  blossom(armL, pink, cream, -0.04, -0.24, 0.075, 0.55);
-  blossom(armL, pink, cream, 0.05, -0.19, 0.07, 0.42);
+  blossom(armL, pink, gold, -0.04, -0.24, 0.075, 0.55);
+  blossom(armL, pink, gold, 0.05, -0.19, 0.07, 0.42);
   torso.add(armL);
 
   const armR = new THREE.Group();
@@ -638,8 +638,8 @@ export function buildFemaleCharacter(): CharacterRig {
   fold(armR, foldMat, box(0.035, 0.18, 0.014), 0x8f2f3e, -0.045, -0.3, 0.108, -0.12, 0, 0.05);
   fold(armR, foldMat, box(0.03, 0.15, 0.014), 0xb23c4c, 0.05, -0.29, 0.1, -0.12, 0, -0.04);
   add(armR, blob(0.055, 1, 7), skin, 0, -0.36);
-  blossom(armR, pink, cream, -0.04, -0.24, 0.075, 0.55);
-  blossom(armR, pink, cream, 0.05, -0.19, 0.07, 0.42);
+  blossom(armR, pink, gold, -0.04, -0.24, 0.075, 0.55);
+  blossom(armR, pink, gold, 0.05, -0.19, 0.07, 0.42);
   torso.add(armR);
 
   // Legs with strapped sandals and tabi.

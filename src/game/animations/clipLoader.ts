@@ -103,6 +103,47 @@ export async function loadClips(urls: readonly string[]): Promise<THREE.Animatio
   return loaded.filter((clip): clip is THREE.AnimationClip => clip !== null);
 }
 
+
+
+/**
+ * Remap clip track node names to match a skeleton's naming convention.
+ * Mixamo exports vary: "Hips" vs "mixamorig:Hips" vs "mixamorigHips".
+ * Detect the rig's prefix from its nodes and rewrite tracks accordingly.
+ */
+export function retargetClipToRig(clip: THREE.AnimationClip, root: THREE.Object3D): THREE.AnimationClip {
+  const names = new Set<string>();
+  root.traverse((o) => { if (o.name) names.add(o.name); });
+  const hasMixamoColon = names.has('mixamorig:Hips');
+  const hasMixamoPlain = names.has('mixamorigHips');
+  const hasPlain = names.has('Hips');
+
+  const remapName = (name: string): string => {
+    const dot = name.indexOf('.');
+    if (dot <= 0) return name;
+    const node = name.slice(0, dot);
+    const prop = name.slice(dot);
+    const stripped = node.replace(/^mixamorig[:_]?/, '');
+    if (names.has(node)) return name;
+    if (hasMixamoColon && names.has('mixamorig:' + stripped)) return 'mixamorig:' + stripped + prop;
+    if (hasMixamoPlain && names.has('mixamorig' + stripped)) return 'mixamorig' + stripped + prop;
+    if (hasPlain && names.has(stripped)) return stripped + prop;
+    const lower = stripped.toLowerCase();
+    for (const n of names) {
+      const nStripped = n.replace(/^mixamorig[:_]?/, '').toLowerCase();
+      if (nStripped === lower) return n + prop;
+    }
+    return name;
+  };
+
+  const tracks = clip.tracks.map((tr) => {
+    const newName = remapName(tr.name);
+    if (newName === tr.name) return tr;
+    const cloned = tr.clone();
+    cloned.name = newName;
+    return cloned;
+  });
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks, clip.blendMode);
+}
 export function clearClipCache(): void {
   clipCache.clear();
 }

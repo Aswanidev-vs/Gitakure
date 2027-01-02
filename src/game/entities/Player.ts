@@ -87,6 +87,10 @@ export class Player {
   private currentRig: CharacterRig;
   private gltfMixer: THREE.AnimationMixer | null = null;
   private gltfIdleAction: THREE.AnimationAction | null = null;
+  /** Resolves once the GLTF character (and its baked clips) have loaded. */
+  public gltfReady: Promise<{ mixer: THREE.AnimationMixer; clips: THREE.AnimationClip[] } | null>;
+  /** True once the animation state machine owns the GLTF mixer (no double update). */
+  public clipDriven = false;
   private gender: CharacterGender;
   private anim: PlayerAnim = 'idle';
   private walkPhase = 0;
@@ -125,22 +129,42 @@ export class Player {
     this.captureBaselines();
     this.group.add(this.currentRig.root);
 
+    // Promise tracking for GLTF readiness (resolved even on failure with null).
+    let resolveReady: (v: { mixer: THREE.AnimationMixer; clips: THREE.AnimationClip[] } | null) => void = () => {};
+    this.gltfReady = new Promise((res) => { resolveReady = res; });
+
     // Optionally load a real Mixamo GLTF character alongside the procedural rig.
-    // The procedural rig is hidden; the GLTF character uses its embedded animation.
+    // The procedural rig is hidden; the GLTF character uses embedded + baked clips.
     if (useGltf) {
       const url = gender === 'female'
         ? '/assets/models/characters/arissa.glb'
         : '/assets/models/characters/aj.glb';
       const loader = new GltfCharacterLoader();
-      loader.load(url).then(({ scene, animations, mixer }) => {
+      loader.load(url).then(async ({ scene, animations, mixer }) => {
         this.currentRig.root.visible = false;
         this.gltfMixer = mixer;
         this.group.add(scene);
-        if (animations.length > 0 && mixer) {
-          this.gltfIdleAction = mixer.clipAction(animations[0]);
+        const { loadClips, retargetClipToRig } = await import('@/game/animations/clipLoader');
+        const clips: THREE.AnimationClip[] = animations.map((c) => retargetClipToRig(c, scene));
+        // Load baked clips (Mixamo-compatible) and retarget to this skeleton.
+        const bakedUrls = [
+          '/assets/animations/idle_mixamo.json',
+          '/assets/animations/walk_mixamo.json',
+          '/assets/animations/run_mixamo.json',
+        ];
+        try {
+          const baked = await loadClips(bakedUrls);
+          for (const c of baked) clips.push(retargetClipToRig(c, scene));
+        } catch { /* baked clips optional */ }
+        if (clips.length > 0 && mixer) {
+          this.gltfIdleAction = mixer.clipAction(clips[0]);
           this.gltfIdleAction.play();
         }
-      }).catch(() => { /* keep procedural rig on failure */ });
+        if (mixer) resolveReady({ mixer, clips });
+        else resolveReady(null);
+      }).catch(() => { resolveReady(null); /* keep procedural rig on failure */ });
+    } else {
+      resolveReady(null);
     }
   }
 
@@ -265,7 +289,7 @@ export class Player {
    * it is leaving against the pose it is entering instead of snapping.
    */
   update(dt: number, speed: number): void {
-    this.gltfMixer?.update(dt);
+    if (!this.clipDriven) this.gltfMixer?.update(dt);
     const r = this.currentRig;
 
     const anim = this.resolveAnim(speed);
