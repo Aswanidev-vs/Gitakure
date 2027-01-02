@@ -413,8 +413,8 @@ export class Game {
     this.sceneManager.scene.add(this.campfireFire.group);
 
     // Immersive set-piece markers + ambient petals.
-    this.petalRain = new PetalRain(160);
-    this.petalRain.setIntensity(0.35);
+    this.petalRain = new PetalRain(90);
+    this.petalRain.setIntensity(0.25);
     this.sceneManager.scene.add(this.petalRain.points);
     this.setPieceMarkers = new SetPieceMarkers(
       [this.foxDen, this.hotSpring, this.bambooStrike, this.haikuSpot, this.shrineSetPiece],
