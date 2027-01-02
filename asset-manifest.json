@@ -201,6 +201,18 @@
       "scale": 1,
       "clips": [],
       "category": "prop"
+    },
+    "antique_katana_01": {
+      "path": "assets/models/props/antique_katana_01.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "prop"
+    },
+    "ArmChair_01": {
+      "path": "assets/models/props/ArmChair_01.glb",
+      "scale": 1,
+      "clips": [],
+      "category": "prop"
     }
   }
 }

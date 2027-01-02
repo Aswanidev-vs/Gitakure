@@ -50,6 +50,9 @@ export class WorldPropPlacer {
       { id: 'fish_knife', path: 'assets/models/props/fish_knife.glb', x: 20.5, z: -3.5, scale: 0.7, rotY: 1.4 },
       { id: 'fishermans_hat', path: 'assets/models/props/fishermans_hat.glb', x: 21.5, z: -4.2, scale: 0.8, rotY: 0.2 },
       { id: 'wooden_crate_01c', path: 'assets/models/props/wooden_crate_01.glb', x: 19.5, z: -4.8, scale: 0.7, rotY: 0.3 },
+      // Shrine / combat flavor
+      { id: 'antique_katana_01', path: 'assets/models/props/antique_katana_01.glb', x: 8.8, z: -33.2, scale: 1.0, rotY: 0.8 },
+      { id: 'ArmChair_01', path: 'assets/models/props/ArmChair_01.glb', x: -14, z: -9.5, scale: 1.0, rotY: 1.2 },
     ];
 
     const loader = new GLTFLoader();
