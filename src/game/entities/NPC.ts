@@ -147,19 +147,19 @@ export class NPC {
   private async loadGltfVisual(role: NPCRole): Promise<void> {
     try {
       const { GltfCharacterLoader } = await import('@/game/entities/GltfCharacterLoader');
-      const { loadClips, retargetClipToRig } = await import('@/game/animations/clipLoader');
+      const { loadClips, retargetClipToRig, filterClipTracksToRig } = await import('@/game/animations/clipLoader');
       const female = role === 'elder-woman' || role === 'maiden';
       const url = female ? '/assets/models/characters/arissa.glb' : '/assets/models/characters/aj.glb';
       const loader = new GltfCharacterLoader();
       const { scene, animations, mixer } = await loader.load(url);
       if (!mixer) return;
-      const clips = animations.map((c) => retargetClipToRig(c, scene));
+      const clips = animations.map((c) => filterClipTracksToRig(retargetClipToRig(c, scene), scene));
       try {
         const baked = await loadClips([
           '/assets/animations/idle_mixamo.json',
           '/assets/animations/walk_mixamo.json',
         ]);
-        for (const c of baked) clips.push(retargetClipToRig(c, scene));
+        for (const c of baked) clips.push(filterClipTracksToRig(retargetClipToRig(c, scene), scene));
       } catch { /* optional */ }
 
       // Hide procedural rig meshes but keep group for position/logic.

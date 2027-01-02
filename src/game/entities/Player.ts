@@ -144,17 +144,24 @@ export class Player {
         this.currentRig.root.visible = false;
         this.gltfMixer = mixer;
         this.group.add(scene);
-        const { loadClips, retargetClipToRig } = await import('@/game/animations/clipLoader');
-        const clips: THREE.AnimationClip[] = animations.map((c) => retargetClipToRig(c, scene));
+        const { loadClips, retargetClipToRig, filterClipTracksToRig } = await import('@/game/animations/clipLoader');
+        const clips: THREE.AnimationClip[] = animations.map((c) => filterClipTracksToRig(retargetClipToRig(c, scene), scene));
         // Load baked clips (Mixamo-compatible) and retarget to this skeleton.
         const bakedUrls = [
           '/assets/animations/idle_mixamo.json',
           '/assets/animations/walk_mixamo.json',
           '/assets/animations/run_mixamo.json',
+          '/assets/animations/swim.json',
+          '/assets/animations/swim_idle.json',
+          '/assets/animations/fish_cast.json',
+          '/assets/animations/fish_reel.json',
+          '/assets/animations/fish_catch.json',
+          '/assets/animations/farm_harvest.json',
+          '/assets/animations/farm_plant.json',
         ];
         try {
           const baked = await loadClips(bakedUrls);
-          for (const c of baked) clips.push(retargetClipToRig(c, scene));
+          for (const c of baked) clips.push(filterClipTracksToRig(retargetClipToRig(c, scene), scene));
         } catch { /* baked clips optional */ }
         if (clips.length > 0 && mixer) {
           this.gltfIdleAction = mixer.clipAction(clips[0]);

@@ -144,6 +144,16 @@ export function retargetClipToRig(clip: THREE.AnimationClip, root: THREE.Object3
   });
   return new THREE.AnimationClip(clip.name, clip.duration, tracks, clip.blendMode);
 }
+
+
+/** Drop tracks that don't resolve on the given rig (prevents binding warnings). */
+export function filterClipTracksToRig(clip: THREE.AnimationClip, root: THREE.Object3D): THREE.AnimationClip {
+  const tracks = clip.tracks.filter((tr) => {
+    const nodeName = tr.name.split('.')[0];
+    return !!(nodeName && THREE.PropertyBinding.findNode(root, nodeName));
+  });
+  return tracks.length === clip.tracks.length ? clip : new THREE.AnimationClip(clip.name, clip.duration, tracks, clip.blendMode);
+}
 export function clearClipCache(): void {
   clipCache.clear();
 }
